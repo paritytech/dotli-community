@@ -51,10 +51,11 @@ describe('acceptWebRtcLends', () => {
     // When the first lender's page goes away
     await worker.locks.free(toLenderLockName('a'));
 
-    // Then the newer lend stays, and the replaced one ended once
+    // Then the relay was told to release the replaced lend, which it leaves alone, and the replaced one ended once
     expect(worker.calls).toEqual([
       { kind: 'lend', lenderId: 'a', certificateSha256: [] },
       { kind: 'lend', lenderId: 'b', certificateSha256: [] },
+      { kind: 'release', lenderId: 'a' },
     ]);
     expect(worker.metrics.counted('webrtc.lend')).toEqual([
       { outcome: 'started', reason: 'handed_over' },
@@ -123,6 +124,7 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
   const calls: RelayCall[] = [];
   const locks = createFakeLocks(lockFailure);
   const metrics = bindRecordingSentry({ onFinished: onTestFinished });
+  let current: string | null = null;
 
   const { dispose } = acceptWebRtcLends({
     scope: {
@@ -136,9 +138,17 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
     relay: {
       lend: ({ lenderId, certificateSha256 }: WebRtcLender) => {
         calls.push({ kind: 'lend', lenderId, certificateSha256: [...certificateSha256] });
+        const replaced = current !== null;
+        current = lenderId;
+        return replaced;
       },
       release: (lenderId: string) => {
         calls.push({ kind: 'release', lenderId });
+        const ended = current === lenderId;
+        if (ended) {
+          current = null;
+        }
+        return ended;
       },
     },
     locks: locks.manager,
@@ -153,8 +163,9 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
     connect() {
       const listeners = new Set<MessageListener>();
       const port = {
-        addEventListener: (_type: string, listener: MessageListener) => {
+        addEventListener: (_type: string, listener: MessageListener, options?: { signal?: AbortSignal }) => {
           listeners.add(listener);
+          options?.signal?.addEventListener('abort', () => listeners.delete(listener));
         },
         removeEventListener: (_type: string, listener: MessageListener) => {
           listeners.delete(listener);
