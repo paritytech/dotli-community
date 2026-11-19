@@ -6,6 +6,8 @@
  * port, and posts each connection event back.
  */
 
+import { createDeferred } from '@dotli/shared';
+
 import type { BrowserWebRtcDialer, ConnectionEvents } from './createWebRtcDialer.js';
 import type { LenderCall, LenderEvent, LenderPort } from './webRtcLenderMessages.js';
 
@@ -19,20 +21,25 @@ type Params = {
 };
 
 /**
- * Lends `dialer` over `port` until the returned stop is called, which closes the port and every connection the lend
- * dialed. Calling the stop again does nothing.
+ * Lends `dialer` over `port` until the returned `stop` is called or the relay ends the lend. Either closes the port and
+ * every connection the lend dialed, and settles `ended`. Calling the stop again does nothing.
  */
-export function lendWebRtcDialer({ dialer, port }: Params): () => void {
+export function lendWebRtcDialer({ dialer, port }: Params) {
   const connections = new Set<number>();
+  const ended = createDeferred<undefined>();
 
   port.addEventListener('message', ({ data }) => {
     run(data);
   });
   port.start();
 
-  return stop;
+  return { ended: ended.promise, stop };
 
   function run(call: LenderCall): void {
+    if (call.kind === 'end') {
+      stop();
+      return;
+    }
     // A call can cross a reset the lender already posted.
     if (call.kind !== 'dial' && !connections.has(call.connectionId)) {
       return;
@@ -101,5 +108,6 @@ export function lendWebRtcDialer({ dialer, port }: Params): () => void {
     for (const connectionId of held) {
       dialer.close(connectionId);
     }
+    ended.resolve(undefined);
   }
 }

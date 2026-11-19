@@ -76,7 +76,7 @@ describe('acceptWebRtcLends', () => {
     expect(worker.calls).toEqual([]);
   });
 
-  it('As a dotli operator, I see a lender lock that cannot be watched reported, and the lend ended so the next tab can lend', async () => {
+  it('As a dotli operator, I see a lender lock that cannot be watched reported, and the lend released', async () => {
     // Given a worker whose lock requests fail
     const failure = new DOMException('denied', 'SecurityError');
     const worker = startWorker({ lockFailure: failure });

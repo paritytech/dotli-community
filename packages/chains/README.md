@@ -78,12 +78,13 @@ flowchart LR
   certificate, which resolves with the hash, or with `null` once generating it failed.
 - **Relay dialer:** a light client with no peer connection, such as one in a worker, dials WebRTC through a tab that
   lends its WebRTC dialer over a port. The relay holds at most one lender and dials nothing while it holds none. A new
-  lender replaces the old one, and the old lender's connections reset when it is replaced or released. Bytes cross the
-  port as transferred `ArrayBuffer`s. It touches no peer connection, so a worker imports it from the entry.
+  lender replaces the old one, and the old lender's connections reset when it is replaced or released. The relay then
+  posts `end` on the old lender's port and leaves the port for the lender to close. Bytes cross the port as transferred
+  `ArrayBuffer`s. It touches no peer connection, so a worker imports it from the entry.
 - **Lender side:** the lending tab runs each call it hears on its port on its own WebRTC dialer, and posts each
-  connection event back. It drops calls and events of a connection it no longer holds. Stopping the lend closes the port
-  and every connection the lend dialed. It loads with the WebRTC dialer through `loadWebRtcLender`, so a tab that never
-  lends loads neither.
+  connection event back. It drops calls and events of a connection it no longer holds. Stopping the lend, or hearing
+  `end` from the relay, closes the port and every connection the lend dialed, and settles the lend's end for its caller.
+  It loads with the WebRTC dialer through `loadWebRtcLender`, so a tab that never lends loads neither.
 - **Gateway providers:** reconnect and replay subscriptions. They never import smoldot.
 - **Pool:** each lease is a consumer. A chain closes after its last lease, or at once when it halts. Watchers hear each
   change once the call that made it has returned, so one that asks the pool for a chain finds the pool settled.

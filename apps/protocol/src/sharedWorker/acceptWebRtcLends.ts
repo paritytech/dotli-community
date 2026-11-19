@@ -54,7 +54,8 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): void {
         }
       })
       .catch((error: unknown) => {
-        // Unwatched, the lend would outlive its lender, so it ends now and the next tab that lends takes over.
+        // Unwatched, the lend would outlive its lender, so it ends now. The relay tells the lender, which steps down so
+        // the next tab lends.
         report.defect(error, {
           step: 'lender_lock',
           metric: webRtcLendMetric,

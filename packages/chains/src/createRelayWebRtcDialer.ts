@@ -14,7 +14,7 @@ import type { LenderCall, LenderEvent, LenderPort } from './webRtcLenderMessages
 export type WebRtcLender = {
   /** Names this lend, so a release of an earlier one leaves it alone. */
   lenderId: string;
-  /** The relay's end of the lend's port. The relay closes it once the lend ends. */
+  /** The relay's end of the lend's port. The relay posts `end` on it once the lend ends, and the lender closes it. */
   port: LenderPort<LenderCall, LenderEvent>;
   /** The hash of the certificate the lender's dialer presents. */
   certificateSha256: Uint8Array;
@@ -84,7 +84,10 @@ export function createRelayWebRtcDialer() {
     next.port.start();
   }
 
-  /** Ends the lend named `lenderId` and resets its connections. Does nothing once another lend replaced it. */
+  /**
+   * Ends the lend named `lenderId`, resets its connections and tells its lender. Does nothing once another lend
+   * replaced it.
+   */
   function release(lenderId: string): void {
     if (current?.lenderId === lenderId) {
       end();
@@ -97,7 +100,7 @@ export function createRelayWebRtcDialer() {
     }
     const ended = current;
     current = null;
-    ended.port.close();
+    ended.port.postMessage({ kind: 'end' }, []);
     for (const events of ended.connections.values()) {
       events.connectionReset();
     }

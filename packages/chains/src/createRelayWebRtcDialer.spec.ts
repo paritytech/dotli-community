@@ -1,7 +1,6 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { once } from 'node:events';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createRelayWebRtcDialer, type RelayWebRtcDialer } from './createRelayWebRtcDialer.js';
 import type { ConnectionEvents } from './createWebRtcDialer.js';
@@ -53,6 +52,7 @@ function readCall(call: LenderCall): unknown {
     case 'openOutSubstream':
     case 'closeSubstream':
     case 'close':
+    case 'end':
       return call;
   }
 }
@@ -151,13 +151,12 @@ describe('createRelayWebRtcDialer', () => {
     expect(closed.reported).toEqual([]);
   });
 
-  it('As the light client, I hear my connections reset and stop dialing once the lending tab is released', async () => {
+  it('As the light client, I hear my connections reset, stop dialing and tell the tab its lend ended once it is released', async () => {
     // Given
     const relay = createRelayWebRtcDialer();
     const tab = lendTab(relay, 'a');
     const { events, reported } = createRecordingEvents();
     relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, events);
-    const portClosed = once(tab.port, 'close');
 
     // When
     relay.release('a');
@@ -165,16 +164,17 @@ describe('createRelayWebRtcDialer', () => {
     // Then
     expect(reported).toEqual([['connectionReset']]);
     expect(relay.localCertificateSha256()).toBeNull();
-    await portClosed;
+    await vi.waitFor(() => {
+      expect(tab.calls.at(-1)).toEqual({ kind: 'end' });
+    });
   });
 
-  it('As the light client, I hear the old tab connections reset and dial through a tab that lends in its place', async () => {
+  it('As the light client, I hear the connections of the old tab reset, tell it its lend ended, and dial through a tab that lends in its place', async () => {
     // Given
     const relay = createRelayWebRtcDialer();
     const oldTab = lendTab(relay, 'a');
     const old = createRecordingEvents();
     relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, old.events);
-    const oldPortClosed = once(oldTab.port, 'close');
 
     // When
     const newTab = lendTab(relay, 'b', Uint8Array.of(8));
@@ -183,7 +183,9 @@ describe('createRelayWebRtcDialer', () => {
     // Then
     expect(old.reported).toEqual([['connectionReset']]);
     expect(relay.localCertificateSha256()).toEqual(Uint8Array.of(8));
-    await oldPortClosed;
+    await vi.waitFor(() => {
+      expect(oldTab.calls.at(-1)).toEqual({ kind: 'end' });
+    });
     await vi.waitFor(() => {
       expect(newTab.calls).toEqual([expect.objectContaining({ kind: 'dial', connectionId: 8 })]);
     });

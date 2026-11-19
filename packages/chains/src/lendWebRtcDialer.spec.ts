@@ -51,11 +51,12 @@ function startLend() {
     heard.push(data.kind === 'data' ? { ...data, data: Array.from(new Uint8Array(data.data)) } : data);
   });
   relayPort.start();
-  const stop = lendWebRtcDialer({ dialer: fake.dialer, port: lenderPort });
+  const { ended, stop } = lendWebRtcDialer({ dialer: fake.dialer, port: lenderPort });
   return {
     ...fake,
     relayPort,
     heard,
+    ended,
     stop,
     ask(call: LenderCall, transfer: ArrayBuffer[] = []) {
       relayPort.postMessage(call, transfer);
@@ -159,7 +160,7 @@ describe('lendWebRtcDialer', () => {
     });
   });
 
-  it('As a lending tab, I close the port and every connection I dialed when the lend stops, and post nothing more', async () => {
+  it('As a lending tab, I close the port and every connection I dialed when the lend stops, let my caller know, and post nothing more', async () => {
     // Given
     const lend = startLend();
     lend.dial(7);
@@ -175,7 +176,7 @@ describe('lendWebRtcDialer', () => {
     lend.events(7).connectionReset();
 
     // Then
-    await portClosed;
+    await Promise.all([portClosed, lend.ended]);
     expect({ calls: lend.calls.slice(2), heard: lend.heard }).toEqual({
       calls: [
         ['close', 7],
@@ -183,5 +184,22 @@ describe('lendWebRtcDialer', () => {
       ],
       heard: [],
     });
+  });
+
+  it('As a lending tab, I close the port and every connection I dialed when the relay ends the lend, and let my caller know', async () => {
+    // Given
+    const lend = startLend();
+    lend.dial(7);
+    await vi.waitFor(() => {
+      expect(lend.calls).toHaveLength(1);
+    });
+    const portClosed = once(lend.relayPort, 'close');
+
+    // When
+    lend.ask({ kind: 'end' });
+
+    // Then
+    await Promise.all([portClosed, lend.ended]);
+    expect(lend.calls.slice(1)).toEqual([['close', 7]]);
   });
 });

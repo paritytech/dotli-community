@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The tab's side of a WebRTC lend: of the tabs linked to one worker, the one that gets the election lock lends the
-// worker its browser dialer over a port of its own, until its page goes away or its link to the worker ends. A tab
-// makes its dialer only once it holds the lock, so a tab that never lends never pays for a certificate.
+// worker its browser dialer over a port of its own, until its page goes away, its link to the worker ends or the worker
+// ends the lend. A tab makes its dialer only once it holds the lock, so a tab that never lends never pays for a
+// certificate.
 
 import type { WebRtcLenderModule } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
@@ -34,7 +35,8 @@ type Params = {
 
 /**
  * Stands this tab for the election of the worker's lender, and lends the worker this tab's dialer once elected, until
- * the link ends. A tab whose dialer has no certificate steps down for good, so the next tab tries.
+ * the link ends or the worker ends the lend. A tab whose dialer has no certificate, or whose lend the worker ended,
+ * steps down for good, so the next tab tries.
  *
  * Resolves once the tab is out of the election: its lend ended, it had no certificate, it withdrew as the link ended,
  * or it failed, which is reported. Never rejects.
@@ -69,7 +71,7 @@ export async function lendWebRtcToWorker({
     });
   }
 
-  /** Lends until the link ends, holding the election lock as long. */
+  /** Lends until the link or the lend ends, holding the election lock as long. */
   async function lend(): Promise<void> {
     let lender: Awaited<ReturnType<typeof loadLender>>;
     try {
@@ -108,12 +110,12 @@ export async function lendWebRtcToWorker({
     };
     // A lend that fails to start frees the lender lock too.
     try {
-      const stop = lender.lendWebRtcDialer({ dialer, port: port1 });
+      const lending = lender.lendWebRtcDialer({ dialer, port: port1 });
       try {
         workerPort.postMessage(handOver, [port2]);
-        await linkEnd.promise;
+        await Promise.race([linkEnd.promise, lending.ended]);
       } finally {
-        stop();
+        lending.stop();
       }
     } finally {
       lendEnd.resolve(undefined);

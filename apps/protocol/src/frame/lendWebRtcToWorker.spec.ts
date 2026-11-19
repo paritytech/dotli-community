@@ -49,6 +49,20 @@ describe('lendWebRtcToWorker', () => {
     expect(tab.locks.held()).toEqual([]);
   });
 
+  it('As a tab elected lender whose lend the worker ends, I stop lending and free both locks so the next tab can lend', async () => {
+    // Given a tab that lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+
+    // When the worker ends its lend
+    tab.endLend();
+    await tab.done;
+
+    // Then its lend stopped, and the next tab can be elected
+    expect(tab.lends.map(lend => lend.stopped)).toEqual([true]);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
   it('As a tab whose dialer has no certificate, I step down so the next tab can lend', async () => {
     // Given a tab whose dialer has no certificate
     const tab = startTab({ certificateSha256: null });
@@ -122,7 +136,7 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
   const locks = createFakeLocks();
   const releaseOther = electionHeldByAnother ? locks.occupy(ELECTION_LOCK) : () => undefined;
   const posted = createDeferred<Posted>();
-  const lends: { port: unknown; stopped: boolean }[] = [];
+  const lends: { port: unknown; stopped: boolean; end: () => void }[] = [];
   const linkEnds: ((end: WorkerEnd) => void)[] = [];
   let loads = 0;
 
@@ -140,10 +154,20 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
       if (lendFailure !== undefined) {
         throw lendFailure;
       }
-      const lend = { port, stopped: false };
+      const ended = createDeferred<undefined>();
+      const lend = {
+        port,
+        stopped: false,
+        end: () => {
+          ended.resolve(undefined);
+        },
+      };
       lends.push(lend);
-      return () => {
-        lend.stopped = true;
+      return {
+        ended: ended.promise,
+        stop: () => {
+          lend.stopped = true;
+        },
       };
     },
   };
@@ -181,6 +205,12 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
     /** Settles once the tab is out of the election. */
     done,
     releaseOther,
+    /** Ends the tab's lend as the worker does. */
+    endLend() {
+      for (const lend of lends) {
+        lend.end();
+      }
+    },
     /** Ends the tab's link to the worker. */
     endLink() {
       for (const listener of linkEnds) {
