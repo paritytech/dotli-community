@@ -1,0 +1,201 @@
+// Copyright 2026 Parity Technologies (UK) Ltd.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it, onTestFinished } from 'vitest';
+import type { WebRtcLender } from '@dotli/chains';
+import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
+import { createDeferred } from '@dotli/shared';
+
+import { toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import { acceptWebRtcLends } from './acceptWebRtcLends.js';
+import type { ConnectEvent } from './createPortServer.js';
+
+type MessageListener = (event: { readonly data: unknown }) => void;
+
+/** What the relay was asked, in order. */
+type RelayCall =
+  { kind: 'lend'; lenderId: string; certificateSha256: number[] } | { kind: 'release'; lenderId: string };
+
+describe('acceptWebRtcLends', () => {
+  it('As a light client in the SharedWorker, I dial through the tab that hands over its dialer, and stop once its page goes away', async () => {
+    // Given a worker that accepts lends, and a tab that hands over its dialer
+    const worker = startWorker();
+    const tab = worker.connect();
+    tab.post({
+      kind: 'webrtc-lend',
+      lenderId: 'a',
+      certificateSha256: new Uint8Array([1, 2]).buffer,
+      port: fakePort(),
+    });
+
+    // When the tab's page goes away
+    await worker.locks.free(toLenderLockName('a'));
+
+    // Then the relay held the lend until then, and the lend counted its start and end
+    expect(worker.calls).toEqual([
+      { kind: 'lend', lenderId: 'a', certificateSha256: [1, 2] },
+      { kind: 'release', lenderId: 'a' },
+    ]);
+    expect(worker.metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'ended', reason: 'lender_gone' },
+    ]);
+  });
+
+  it('As a light client in the SharedWorker, I keep dialing through the newer lender when the page of one it replaced goes away', async () => {
+    // Given a lend from one tab replaced by a lend from another
+    const worker = startWorker();
+    worker.connect().post(handOver('a'));
+    worker.connect().post(handOver('b'));
+
+    // When the first lender's page goes away
+    await worker.locks.free(toLenderLockName('a'));
+
+    // Then the newer lend stays, and the replaced one ended once
+    expect(worker.calls).toEqual([
+      { kind: 'lend', lenderId: 'a', certificateSha256: [] },
+      { kind: 'lend', lenderId: 'b', certificateSha256: [] },
+    ]);
+    expect(worker.metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'ended', reason: 'replaced' },
+      { outcome: 'started', reason: 'handed_over' },
+    ]);
+  });
+
+  it('As a SharedWorker, I ignore what else a tab posts on its port', () => {
+    // Given a worker that accepts lends
+    const worker = startWorker();
+    const tab = worker.connect();
+
+    // When the tab posts a transport frame and an object of another kind
+    tab.post(new ArrayBuffer(4));
+    tab.post({ kind: 'other' });
+
+    // Then nothing is lent
+    expect(worker.calls).toEqual([]);
+  });
+
+  it('As a dotli operator, I see a lender lock that cannot be watched reported, and the lend ended so the next tab can lend', async () => {
+    // Given a worker whose lock requests fail
+    const failure = new DOMException('denied', 'SecurityError');
+    const worker = startWorker({ lockFailure: failure });
+    const reports = recordReports({ onFinished: onTestFinished });
+
+    // When a tab hands over its dialer
+    worker.connect().post(handOver('a'));
+    await worker.locks.settled();
+
+    // Then the failure is reported, and the lend is released
+    expect(reports.exceptions).toMatchObject([{ step: 'lender_lock', error: failure }]);
+    expect(worker.calls).toEqual([
+      { kind: 'lend', lenderId: 'a', certificateSha256: [] },
+      { kind: 'release', lenderId: 'a' },
+    ]);
+  });
+});
+
+type StartWorkerParams = {
+  /** What every lock request rejects with. Unset, each is granted once its holder frees it. */
+  lockFailure?: Error;
+};
+
+function startWorker({ lockFailure }: StartWorkerParams = {}) {
+  const connectListeners: ((event: ConnectEvent) => void)[] = [];
+  const calls: RelayCall[] = [];
+  const locks = createFakeLocks(lockFailure);
+  const metrics = bindRecordingSentry({ onFinished: onTestFinished });
+
+  acceptWebRtcLends({
+    scope: {
+      addEventListener: (_type, listener) => {
+        connectListeners.push(listener);
+      },
+    },
+    relay: {
+      lend: ({ lenderId, certificateSha256 }: WebRtcLender) => {
+        calls.push({ kind: 'lend', lenderId, certificateSha256: [...certificateSha256] });
+      },
+      release: (lenderId: string) => {
+        calls.push({ kind: 'release', lenderId });
+      },
+    },
+    locks: locks.manager,
+  });
+
+  return {
+    calls,
+    locks,
+    metrics,
+    /** Connects a tab, and returns how it posts on its worker port. */
+    connect() {
+      const listeners: MessageListener[] = [];
+      const port = {
+        addEventListener: (_type: string, listener: MessageListener) => {
+          listeners.push(listener);
+        },
+        removeEventListener: () => undefined,
+        postMessage: () => undefined,
+        start: () => undefined,
+        close: () => undefined,
+      };
+      for (const listener of connectListeners) {
+        listener({ ports: [port] });
+      }
+      return {
+        post(data: unknown) {
+          for (const listener of listeners) {
+            listener({ data });
+          }
+        },
+      };
+    },
+  };
+}
+
+/** Web Locks where each lender's lock is held by its page until the test frees it. */
+function createFakeLocks(failure: Error | undefined) {
+  const held = new Map<string, { page: ReturnType<typeof createDeferred<undefined>>; granted: Promise<unknown> }>();
+  const failed: Promise<unknown>[] = [];
+
+  const manager = {
+    request: ((name: string, callback: () => unknown) => {
+      if (failure !== undefined) {
+        const rejected = Promise.reject(failure);
+        failed.push(rejected.catch(() => undefined));
+        return rejected;
+      }
+      const page = createDeferred<undefined>();
+      const granted = page.promise.then(callback);
+      held.set(name, { page, granted });
+      return granted;
+    }) as LockManager['request'],
+  };
+
+  return {
+    manager,
+    /** Frees `name` as its holder's page goes away, and waits for the grant to run. */
+    async free(name: string) {
+      const lock = held.get(name);
+      lock?.page.resolve(undefined);
+      await lock?.granted;
+    },
+    /** Waits for every failed request to be heard. */
+    async settled() {
+      await Promise.all(failed);
+    },
+  };
+}
+
+function handOver(lenderId: string): WebRtcLendHandOver {
+  return { kind: 'webrtc-lend', lenderId, certificateSha256: new ArrayBuffer(0), port: fakePort() };
+}
+
+function fakePort(): WebRtcLender['port'] {
+  return {
+    postMessage: () => undefined,
+    addEventListener: () => undefined,
+    start: () => undefined,
+    close: () => undefined,
+  };
+}
