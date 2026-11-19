@@ -92,6 +92,9 @@ The owner may change or remove any rule. A change here lands in the same commit 
   hold while a protocol core has begun work it has not ended, the core's runtime never ends that work at teardown or on
   a fault, and the question is what releases the hold.
 - [import-cycle-between-folders](import-cycle-between-folders.md): two folders import each other.
+- [messages-between-contexts-of-one-build](messages-between-contexts-of-one-build.md): two contexts that always load
+  from one build, such as a page and its content-hashed worker, exchange plain-object messages on a port, and the style
+  guide asks for a versioned, validated format.
 - [moved-helper-reads-what-its-new-home-holds](moved-helper-reads-what-its-new-home-holds.md): a helper moves into
   another feature with its only caller, and it still reads and caches data itself that the new feature already holds for
   as long as the helper can be asked.
