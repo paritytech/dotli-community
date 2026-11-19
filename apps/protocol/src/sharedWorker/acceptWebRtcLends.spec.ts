@@ -76,6 +76,20 @@ describe('acceptWebRtcLends', () => {
     expect(worker.calls).toEqual([]);
   });
 
+  it('As a SharedWorker that was disposed, I take no lend from a tab connected before or after', () => {
+    // Given a tab connected to a worker that accepts lends
+    const worker = startWorker();
+    const earlier = worker.connect();
+
+    // When the worker is disposed, and each tab then hands over its dialer
+    worker.dispose();
+    earlier.post(handOver('a'));
+    worker.connect().post(handOver('b'));
+
+    // Then nothing is lent
+    expect(worker.calls).toEqual([]);
+  });
+
   it('As a dotli operator, I see a lender lock that cannot be watched reported, and the lend released', async () => {
     // Given a worker whose lock requests fail
     const failure = new DOMException('denied', 'SecurityError');
@@ -101,15 +115,18 @@ type StartWorkerParams = {
 };
 
 function startWorker({ lockFailure }: StartWorkerParams = {}) {
-  const connectListeners: ((event: ConnectEvent) => void)[] = [];
+  const connectListeners = new Set<(event: ConnectEvent) => void>();
   const calls: RelayCall[] = [];
   const locks = createFakeLocks(lockFailure);
   const metrics = bindRecordingSentry({ onFinished: onTestFinished });
 
-  acceptWebRtcLends({
+  const { dispose } = acceptWebRtcLends({
     scope: {
       addEventListener: (_type, listener) => {
-        connectListeners.push(listener);
+        connectListeners.add(listener);
+      },
+      removeEventListener: (_type, listener) => {
+        connectListeners.delete(listener);
       },
     },
     relay: {
@@ -127,14 +144,17 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
     calls,
     locks,
     metrics,
+    dispose,
     /** Connects a tab, and returns how it posts on its worker port. */
     connect() {
-      const listeners: MessageListener[] = [];
+      const listeners = new Set<MessageListener>();
       const port = {
         addEventListener: (_type: string, listener: MessageListener) => {
-          listeners.push(listener);
+          listeners.add(listener);
         },
-        removeEventListener: () => undefined,
+        removeEventListener: (_type: string, listener: MessageListener) => {
+          listeners.delete(listener);
+        },
         postMessage: () => undefined,
         start: () => undefined,
         close: () => undefined,

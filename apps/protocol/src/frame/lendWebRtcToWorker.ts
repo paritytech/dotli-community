@@ -51,7 +51,7 @@ export async function lendWebRtcToWorker({
 }: Params): Promise<void> {
   const linkEnd = createDeferred<undefined>();
   const withdraw = new AbortController();
-  workerStatus.onEnd(() => {
+  const stopWatchingLink = workerStatus.onEnd(() => {
     linkEnd.resolve(undefined);
     withdraw.abort();
   });
@@ -69,6 +69,8 @@ export async function lendWebRtcToWorker({
       metric: webRtcLenderElectionMetric,
       message: `${FRAME_LOG_TAG} Could not lend the worker this tab's WebRTC dialer`,
     });
+  } finally {
+    stopWatchingLink();
   }
 
   /** Lends until the link or the lend ends, holding the election lock as long. */

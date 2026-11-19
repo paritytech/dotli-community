@@ -75,6 +75,17 @@ describe('lendWebRtcToWorker', () => {
     expect(tab.locks.held()).toEqual([]);
   });
 
+  it('As a tab out of the election, I stop hearing my link to the worker', async () => {
+    // Given a tab whose dialer has no certificate
+    const tab = startTab({ certificateSha256: null });
+
+    // When it steps down
+    await tab.done;
+
+    // Then it no longer listens for its link's end
+    expect(tab.linkWatchers).toBe(0);
+  });
+
   it('As a tab waiting to lend whose link to the worker ends, I withdraw from the election and load nothing', async () => {
     // Given a tab that waits while another tab lends
     const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
@@ -137,7 +148,7 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
   const releaseOther = electionHeldByAnother ? locks.occupy(ELECTION_LOCK) : () => undefined;
   const posted = createDeferred<Posted>();
   const lends: { port: unknown; stopped: boolean; end: () => void }[] = [];
-  const linkEnds: ((end: WorkerEnd) => void)[] = [];
+  const linkEnds = new Set<(end: WorkerEnd) => void>();
   let loads = 0;
 
   const lender: Lender = {
@@ -181,8 +192,10 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
     },
     workerStatus: {
       onEnd: listener => {
-        linkEnds.push(listener);
-        return () => undefined;
+        linkEnds.add(listener);
+        return () => {
+          linkEnds.delete(listener);
+        };
       },
     },
     network: 'previewnet',
@@ -196,6 +209,10 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
   return {
     locks,
     lends,
+    /** How many listeners hear the link's end. */
+    get linkWatchers() {
+      return linkEnds.size;
+    },
     /** How many times the tab loaded its lender. */
     get loads() {
       return loads;

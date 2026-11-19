@@ -8,6 +8,8 @@ import type { RelayWebRtcDialer } from '@dotli/chains';
 import { createReporter, defineCount } from '@dotli/metrics';
 
 import { isWebRtcLendHandOver, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import type { ConnectEvent } from './createPortServer.js';
+import type { WorkerPort } from './createWorkerLifecycle.js';
 import type { WorkerScope } from './startProtocolWorker.js';
 import { WORKER_LOG_TAG } from './workerLogTag.js';
 
@@ -18,26 +20,48 @@ const report = createReporter({ flow: 'protocol' });
 
 type Params = {
   /** The worker global, which hands the worker each tab's port. */
-  scope: Pick<WorkerScope, 'addEventListener'>;
+  scope: Pick<WorkerScope, 'addEventListener' | 'removeEventListener'>;
   /** The dialer the light client dials through, which holds the lend. */
   relay: Pick<RelayWebRtcDialer, 'lend' | 'release'>;
   /** Grants the worker a lender's lock once the lender's page lets it go. */
   locks: Pick<LockManager, 'request'>;
 };
 
-/** Lends `relay` the dialer of each tab that hands one over, until that tab's page goes away or another tab lends. */
-export function acceptWebRtcLends({ scope, relay, locks }: Params): void {
+/**
+ * Lends `relay` the dialer of each tab that hands one over, until that tab's page goes away or another tab lends. Its
+ * `dispose` stops hearing tabs and their hand-overs, and is safe to call twice.
+ */
+export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: () => void } {
   // Mirrors the relay's one lend, so a lend ends once in the count however it ends.
   let currentLenderId: string | null = null;
+  const heardPorts: WorkerPort[] = [];
 
-  scope.addEventListener('connect', event => {
+  scope.addEventListener('connect', hearTab);
+
+  return { dispose };
+
+  function hearTab(event: ConnectEvent): void {
+    const port = event.ports[0];
+    if (port === undefined) {
+      return;
+    }
     // The transport's own listener on the same port ignores the hand-over, and this one ignores the transport's frames.
-    event.ports[0]?.addEventListener('message', ({ data }) => {
-      if (isWebRtcLendHandOver(data)) {
-        lend(data);
-      }
-    });
-  });
+    port.addEventListener('message', hearHandOver);
+    heardPorts.push(port);
+  }
+
+  function hearHandOver({ data }: { readonly data: unknown }): void {
+    if (isWebRtcLendHandOver(data)) {
+      lend(data);
+    }
+  }
+
+  function dispose(): void {
+    scope.removeEventListener('connect', hearTab);
+    for (const port of heardPorts.splice(0)) {
+      port.removeEventListener('message', hearHandOver);
+    }
+  }
 
   function lend({ lenderId, port, certificateSha256 }: WebRtcLendHandOver): void {
     if (currentLenderId !== null) {
