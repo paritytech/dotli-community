@@ -48,6 +48,9 @@ The owner may change or remove any rule. A change here lands in the same commit 
 
 ## Code structure
 
+- [caller-mirrors-state-another-layer-holds](caller-mirrors-state-another-layer-holds.md): a caller keeps its own copy
+  of state an object in another layer holds, to act once per change, and deriving it means widening that object's
+  methods.
 - [cap-how-often-readings-reach-state](cap-how-often-readings-reach-state.md): a page component caps how often a stream
   of input readings, from one or more sources, reaches its state, latest reading winning, and the question is where the
   cap lives when the rules ban hand-rolled timers and point at the task pool.

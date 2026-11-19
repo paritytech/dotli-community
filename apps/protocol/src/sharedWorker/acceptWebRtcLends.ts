@@ -10,7 +10,6 @@ import { createReporter } from '@dotli/metrics';
 import { isWebRtcLendHandOver, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
 import { webRtcLendMetric } from '../kit/webRtcLendMetric.js';
 import type { ConnectEvent } from './createPortServer.js';
-import type { WorkerPort } from './createWorkerLifecycle.js';
 import type { WorkerScope } from './startProtocolWorker.js';
 import { WORKER_LOG_TAG } from './workerLogTag.js';
 
@@ -30,9 +29,7 @@ type Params = {
  * `dispose` stops hearing tabs and their hand-overs, and is safe to call twice.
  */
 export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: () => void } {
-  // Mirrors the relay's one lend, so a lend ends once in the count however it ends.
-  let currentLenderId: string | null = null;
-  const heardPorts: WorkerPort[] = [];
+  const stopHearing = new AbortController();
 
   scope.addEventListener('connect', hearTab);
 
@@ -44,8 +41,7 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: (
       return;
     }
     // A tab's port also carries byte frames, so only a hand-over's `kind` is acted on.
-    port.addEventListener('message', hearHandOver);
-    heardPorts.push(port);
+    port.addEventListener('message', hearHandOver, { signal: stopHearing.signal });
   }
 
   function hearHandOver({ data }: { readonly data: unknown }): void {
@@ -56,22 +52,18 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: (
 
   function dispose(): void {
     scope.removeEventListener('connect', hearTab);
-    for (const port of heardPorts.splice(0)) {
-      port.removeEventListener('message', hearHandOver);
-    }
+    stopHearing.abort();
   }
 
   function lend({ lenderId, port, certificateSha256 }: WebRtcLendHandOver): void {
-    if (currentLenderId !== null) {
+    if (relay.lend({ lenderId, port, certificateSha256: new Uint8Array(certificateSha256) })) {
       webRtcLendMetric.count({ outcome: 'ended', reason: 'replaced' });
     }
-    currentLenderId = lenderId;
-    relay.lend({ lenderId, port, certificateSha256: new Uint8Array(certificateSha256) });
     webRtcLendMetric.count({ outcome: 'started', reason: 'handed_over' });
     locks
       .request(toLenderLockName(lenderId), () => {
         // A lender already replaced was counted as it was replaced.
-        if (endLend(lenderId)) {
+        if (relay.release(lenderId)) {
           webRtcLendMetric.count({ outcome: 'ended', reason: 'lender_gone' });
         }
       })
@@ -84,17 +76,7 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: (
           reason: 'lender_lock',
           message: `${WORKER_LOG_TAG} Could not watch the WebRTC lender's lock`,
         });
-        endLend(lenderId);
+        relay.release(lenderId);
       });
-  }
-
-  /** Ends the lend of `lenderId`, and tells whether it was still the current one. */
-  function endLend(lenderId: string): boolean {
-    if (currentLenderId !== lenderId) {
-      return false;
-    }
-    currentLenderId = null;
-    relay.release(lenderId);
-    return true;
   }
 }

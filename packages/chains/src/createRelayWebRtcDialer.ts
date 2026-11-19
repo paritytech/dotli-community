@@ -71,9 +71,12 @@ export function createRelayWebRtcDialer() {
     current.port.postMessage({ kind: 'dial', connectionId, ip, port, remoteCertificateSha256: hash }, [hash]);
   }
 
-  /** Takes `lender` as the one lender, in place of any earlier one, whose connections are reset. */
-  function lend(lender: WebRtcLender): void {
-    end();
+  /**
+   * Takes `lender` as the one lender, in place of any earlier one, whose connections are reset. Returns whether it
+   * replaced an earlier lend.
+   */
+  function lend(lender: WebRtcLender): boolean {
+    const replaced = end();
     const next: Lend = { ...lender, connections: new Map() };
     current = next;
     next.port.addEventListener('message', ({ data }) => {
@@ -82,21 +85,21 @@ export function createRelayWebRtcDialer() {
       }
     });
     next.port.start();
+    return replaced;
   }
 
   /**
-   * Ends the lend named `lenderId`, resets its connections and tells its lender. Does nothing once another lend
-   * replaced it.
+   * Ends the lend named `lenderId`, resets its connections and tells its lender. Returns whether it ended the current
+   * lend, and does nothing, returning false, once another lend replaced it.
    */
-  function release(lenderId: string): void {
-    if (current?.lenderId === lenderId) {
-      end();
-    }
+  function release(lenderId: string): boolean {
+    return current?.lenderId === lenderId && end();
   }
 
-  function end(): void {
+  /** Ends the current lend, and tells whether there was one. */
+  function end(): boolean {
     if (current === null) {
-      return;
+      return false;
     }
     const ended = current;
     current = null;
@@ -104,6 +107,7 @@ export function createRelayWebRtcDialer() {
     for (const events of ended.connections.values()) {
       events.connectionReset();
     }
+    return true;
   }
 
   function post(connectionId: number, call: LenderCall, transfer: ArrayBuffer[]): void {

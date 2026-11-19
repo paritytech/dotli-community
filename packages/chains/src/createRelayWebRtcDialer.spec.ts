@@ -191,6 +191,19 @@ describe('createRelayWebRtcDialer', () => {
     });
   });
 
+  it('As the light client, I am told whether a lend replaced one and whether a release ended the current lend', () => {
+    // Given
+    const relay = createRelayWebRtcDialer();
+    const lend = (lenderId: string) =>
+      relay.lend({ lenderId, port: new MessageChannel().port1, certificateSha256: Uint8Array.of(1) });
+
+    // When
+    const results = [lend('a'), lend('b'), relay.release('a'), relay.release('b'), relay.release('b')];
+
+    // Then
+    expect(results).toEqual([false, true, false, true, false]);
+  });
+
   it('As the light client, I keep dialing through the current tab when an earlier lend is released', () => {
     // Given
     const relay = createRelayWebRtcDialer();
