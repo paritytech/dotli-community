@@ -102,6 +102,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
   joins a signal an existing flow already turns into an outcome, such as a failure screen, and the question is whether
   it gets a module of its own or a state of its own, where its action runs, and where a choice that needs a call with a
   side effect, such as a one-time claim, is made.
+- [one-end-of-a-port-ends-the-link](one-end-of-a-port-ends-the-link.md): one end of a dedicated `MessagePort` ends the
+  link on its own, and the other end holds a lock or role it must release, but a closed port fires nothing.
 - [optional-chunk-fails-after-the-page-is-ready](optional-chunk-fails-after-the-page-is-ready.md): a page-wide
   asset-failure handler fails the page's boot, and an optional feature loads its lazy chunk after the page is ready.
 - [page-wide-behaviour-on-an-island-page](page-wide-behaviour-on-an-island-page.md): an Astro page of static markup and
