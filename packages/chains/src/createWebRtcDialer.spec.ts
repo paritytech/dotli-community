@@ -242,6 +242,25 @@ describe('createWebRtcDialer', () => {
     },
   );
 
+  it.each([
+    { kind: 'its hash once it is ready', options: {}, expected: LOCAL_SHA256 },
+    {
+      kind: 'null when the browser cannot generate one',
+      options: { certificate: () => Promise.reject(new Error('WebRTC is disabled')) },
+      expected: null,
+    },
+  ])('As a lending tab, I wait for the certificate and get $kind', async ({ options, expected }) => {
+    // Given
+    recordReports({ onFinished: onTestFinished });
+    const { browser } = createFakeBrowser(options);
+
+    // When
+    const sha256 = await createWebRtcDialer({ browser }).waitForCertificateSha256();
+
+    // Then
+    expect(sha256).toEqual(expected);
+  });
+
   it('As the light client, I see a dial before the certificate is ready reset', () => {
     // Given
     const { browser } = createFakeBrowser({ certificate: () => new Promise(() => undefined) });

@@ -88,6 +88,8 @@ const webRtcCertificateMetric = defineCount<'error'>('webrtc.certificate');
 /** Negotiating a connection failed. It talks to no remote, so the dialer's SDP or the browser is at fault. */
 const webRtcNegotiateMetric = defineCount<'error'>('webrtc.negotiate');
 
+export type BrowserWebRtcDialer = ReturnType<typeof createWebRtcDialer>;
+
 /**
  * Builds the WebRTC dialer the light client dials through. It starts generating its certificate at once, and
  * `localCertificateSha256` returns `null` until that is done, or for good when it failed.
@@ -96,9 +98,10 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
   let ready: { certificate: LocalCertificate; sha256: Uint8Array } | null = null;
   const connections = new Map<number, Connection>();
 
-  loadCertificate(browser).then(
+  const certificateSha256 = loadCertificate(browser).then(
     loaded => {
       ready = loaded;
+      return loaded.sha256;
     },
     (error: unknown) => {
       report.expected(error, {
@@ -106,10 +109,11 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
         metric: webRtcCertificateMetric,
         message: '[dot.li webrtc] No WebRTC certificate, so the light client dials no WebRTC peer',
       });
+      return null;
     },
   );
 
-  return {
+  const dialer = {
     localCertificateSha256: () => ready?.sha256 ?? null,
     dial,
     openOutSubstream,
@@ -117,6 +121,12 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
     closeSubstream,
     close,
   } satisfies WebRtcDialer;
+
+  return {
+    ...dialer,
+    /** Resolves with the certificate's hash once it is ready, or with `null` when generating it failed. */
+    waitForCertificateSha256: () => certificateSha256,
+  };
 
   // eslint-disable-next-line @typescript-eslint/max-params -- WebRtcDialer fixes the signature
   function dial(

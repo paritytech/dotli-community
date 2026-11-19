@@ -27,7 +27,8 @@ export type { RelayWebRtcDialer, WebRtcLender } from './createRelayWebRtcDialer.
 export { createRelayWebRtcDialer } from './createRelayWebRtcDialer.js';
 export { createLightClient, createLightClientDeps } from './createLightClient.js';
 export { SMOLDOT_DB_NAME } from './createSmoldotDb.js';
-export { loadProvider } from './lazy.js';
+export type { WebRtcLenderModule } from './lazy.js';
+export { loadProvider, loadWebRtcLender } from './lazy.js';
 export { requireBrokerLocalProvider } from './requireBrokerLocalProvider.js';
 export type { ChainTransport, ChainTransportHooks, ConnectionStatus } from './transportHooks.js';
 export { RPC_FOLLOW_LIMIT } from './transportHooks.js';
