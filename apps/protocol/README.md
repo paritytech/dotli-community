@@ -67,6 +67,13 @@ The page entry composes the source, which is grouped by runtime responsibility:
 - The worker runs smoldot and serves each tab port with its own transport and engine scope.
 - The worker beats each port. A port silent for too many beats is released, and its tab rebuilds the frame on thaw.
 - A fatal light client ends every port's status, then the worker closes.
+- One tab lends the worker its browser's WebRTC dialer. The tab whose iframe gets the election Web Lock makes the dialer
+  and hands the worker's relay a port of its own with the dialer's certificate hash. The lock's name carries the network
+  and the worker's build, since Web Locks are shared by the whole origin.
+- The lender holds a second lock for as long as it lends. The worker waits on it, and when it frees, the worker resets
+  every lent connection and drops the lend. The next tab in line then gets the election lock and lends.
+- A tab with no certificate steps out of the election, so the next tab tries. A tab whose link to the worker ends stops
+  lending.
 
 **Trap:** the worker core may read only the fixed services config. The runtime network config never reaches a worker
 that serves every tab. Lint enforces it.
@@ -79,12 +86,15 @@ flowchart LR
     serving -- direct or gateway --> engine --> pool[chain pool]
     pool --> smoldot
     serving -- shared worker --> relay["relay, forwards over its own transport that opens toward the worker"]
+    serving -- shared worker --> election["WebRTC election, one tab by Web Lock"] --> lender["lender, the browser dialer"]
   end
   pool --> gateway[WSS gateway]
   relay -- port --> portServing
+  lender -- own port --> webRtcRelay
   subgraph worker[SharedWorker]
     portServing["transport per port, accepts the tab"] --> scope[engine scope per port] --> workerPool[chain pool]
     workerPool --> workerSmoldot[smoldot]
+    workerSmoldot -- dials WebRTC --> webRtcRelay["WebRTC relay, reset when the lender's lock frees"]
   end
 ```
 
