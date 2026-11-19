@@ -90,7 +90,7 @@ describe('acceptWebRtcLends', () => {
     expect(worker.calls).toEqual([]);
   });
 
-  it('As a dotli operator, I see a lender lock that cannot be watched reported, and the lend released', async () => {
+  it('As a dotli operator, I see a lender lock that cannot be watched reported and counted, and the lend released', async () => {
     // Given a worker whose lock requests fail
     const failure = new DOMException('denied', 'SecurityError');
     const worker = startWorker({ lockFailure: failure });
@@ -100,8 +100,12 @@ describe('acceptWebRtcLends', () => {
     worker.connect().post(handOver('a'));
     await worker.locks.settled();
 
-    // Then the failure is reported, and the lend is released
+    // Then the failure is reported under the lend's count, and the lend is released
     expect(reports.exceptions).toMatchObject([{ step: 'lender_lock', error: failure }]);
+    expect(worker.metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'error', reason: 'lender_lock' },
+    ]);
     expect(worker.calls).toEqual([
       { kind: 'lend', lenderId: 'a', certificateSha256: [] },
       { kind: 'release', lenderId: 'a' },

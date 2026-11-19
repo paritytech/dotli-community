@@ -3,7 +3,7 @@
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 import type { WebRtcLenderModule } from '@dotli/chains';
-import { recordReports } from '@dotli/metrics/testing';
+import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { createDeferred } from '@dotli/shared';
 
 import { toElectionLockName, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
@@ -107,29 +107,33 @@ describe('lendWebRtcToWorker', () => {
   it('As a tab whose lender chunk fails to load, I count it as expected and step down so the next tab can lend', async () => {
     // Given a tab whose lender chunk fails to load
     const failure = new TypeError('Failed to fetch dynamically imported module');
+    const metrics = bindRecordingSentry({ onFinished: onTestFinished });
     const tab = startTab({ certificateSha256: null, loadFailure: failure });
     const reports = recordReports({ onFinished: onTestFinished });
 
     // When it is elected
     await tab.done;
 
-    // Then the failure is counted as expected, and the election lock is free
+    // Then the failure is counted as expected under the lend's count, and the election lock is free
     expect(reports.expected).toMatchObject([{ step: 'load_lender', error: failure }]);
     expect(reports.exceptions).toEqual([]);
+    expect(metrics.counted('webrtc.lend')).toEqual([{ outcome: 'error', reason: 'load_lender' }]);
     expect(tab.locks.held()).toEqual([]);
   });
 
   it('As a dotli operator, I see a tab whose lend failed to start reported, and both of its locks freed', async () => {
     // Given a tab whose lender throws as it starts
     const failure = new Error('lender broke');
+    const metrics = bindRecordingSentry({ onFinished: onTestFinished });
     const tab = startTab({ certificateSha256: new Uint8Array([1]), lendFailure: failure });
     const reports = recordReports({ onFinished: onTestFinished });
 
     // When it is elected
     await tab.done;
 
-    // Then the failure is reported as a defect, and the next tab can be elected
+    // Then the failure is reported as a defect under the lend's count, and the next tab can be elected
     expect(reports.exceptions).toMatchObject([{ step: 'lend', error: failure }]);
+    expect(metrics.counted('webrtc.lend')).toEqual([{ outcome: 'error', reason: 'lend' }]);
     expect(tab.locks.held()).toEqual([]);
   });
 });

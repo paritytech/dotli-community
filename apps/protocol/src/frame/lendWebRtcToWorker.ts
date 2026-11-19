@@ -8,15 +8,13 @@
 
 import type { WebRtcLenderModule } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
-import { createReporter, defineCount } from '@dotli/metrics';
+import { createReporter } from '@dotli/metrics';
 import { createDeferred } from '@dotli/shared';
 
 import { FRAME_LOG_TAG } from '../kit/frameLogTag.js';
 import { toElectionLockName, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import { webRtcLendMetric } from '../kit/webRtcLendMetric.js';
 import type { WorkerStatus } from './watchWorkerStatus.js';
-
-/** A tab that won the election but could not lend, its lender chunk failing to load included. */
-const webRtcLenderElectionMetric = defineCount<'error'>('webrtc.lender_election');
 
 const report = createReporter({ flow: 'protocol' });
 
@@ -69,7 +67,8 @@ export async function lendWebRtcToWorker({
     }
     report.defect(error, {
       step: 'lend',
-      metric: webRtcLenderElectionMetric,
+      metric: webRtcLendMetric,
+      reason: 'lend',
       message: `${FRAME_LOG_TAG} Could not lend the worker this tab's WebRTC dialer`,
     });
   } finally {
@@ -85,7 +84,8 @@ export async function lendWebRtcToWorker({
       // The network or a deploy lost the chunk. Stepping down frees the lock, so the next tab tries.
       report.expected(error, {
         step: 'load_lender',
-        metric: webRtcLenderElectionMetric,
+        metric: webRtcLendMetric,
+        reason: 'load_lender',
         message: `${FRAME_LOG_TAG} Could not load the WebRTC lender, so this tab steps down`,
       });
       return;

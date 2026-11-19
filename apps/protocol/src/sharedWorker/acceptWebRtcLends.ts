@@ -5,16 +5,14 @@
 // tab's dialer, and ends the lend once the lender's page goes away, which frees the lock the lender held.
 
 import type { RelayWebRtcDialer } from '@dotli/chains';
-import { createReporter, defineCount } from '@dotli/metrics';
+import { createReporter } from '@dotli/metrics';
 
 import { isWebRtcLendHandOver, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import { webRtcLendMetric } from '../kit/webRtcLendMetric.js';
 import type { ConnectEvent } from './createPortServer.js';
 import type { WorkerPort } from './createWorkerLifecycle.js';
 import type { WorkerScope } from './startProtocolWorker.js';
 import { WORKER_LOG_TAG } from './workerLogTag.js';
-
-/** A lend starting, a lend ending with its reason, or a lender whose lock could not be watched. */
-const webRtcLendMetric = defineCount<'started' | 'ended' | 'error'>('webrtc.lend');
 
 const report = createReporter({ flow: 'protocol' });
 
@@ -83,6 +81,7 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: (
         report.defect(error, {
           step: 'lender_lock',
           metric: webRtcLendMetric,
+          reason: 'lender_lock',
           message: `${WORKER_LOG_TAG} Could not watch the WebRTC lender's lock`,
         });
         endLend(lenderId);
