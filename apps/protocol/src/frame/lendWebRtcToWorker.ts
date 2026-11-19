@@ -39,7 +39,7 @@ type Params = {
  * steps down for good, so the next tab tries.
  *
  * Resolves once the tab is out of the election: its lend ended, it had no certificate, it withdrew as the link ended,
- * or it failed, which is reported. Never rejects.
+ * or it failed, which is reported.
  */
 export async function lendWebRtcToWorker({
   locks,
@@ -117,7 +117,7 @@ export async function lendWebRtcToWorker({
     try {
       const lending = lender.lendWebRtcDialer({ dialer, port: port1 });
       try {
-        workerPort.postMessage(handOver, [port2]);
+        workerPort.postMessage(handOver, [port2, handOver.certificateSha256]);
         await Promise.race([linkEnd.promise, lending.ended]);
       } finally {
         lending.stop();

@@ -30,7 +30,9 @@ describe('lendWebRtcToWorker', () => {
     // Then the hand-over carries the certificate and the worker's end of the lend, and the lender lock was held first
     expect(handOver.kind).toBe('webrtc-lend');
     expect([...new Uint8Array(handOver.certificateSha256)]).toEqual([1, 2, 3]);
-    expect(transfer).toEqual([handOver.port]);
+    expect(transfer).toHaveLength(2);
+    expect(transfer.includes(handOver.port)).toBe(true);
+    expect(transfer.includes(handOver.certificateSha256)).toBe(true);
     expect(tab.lends).toHaveLength(1);
     expect(tab.lends[0]?.port).not.toBe(handOver.port);
     expect(handOver.lenderId).toBe(LENDER_ID);

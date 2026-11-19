@@ -11,9 +11,6 @@ import { createDeferred } from '@dotli/shared';
 import type { BrowserWebRtcDialer, ConnectionEvents } from './createWebRtcDialer.js';
 import type { LenderCall, LenderEvent, LenderPort } from './webRtcLenderMessages.js';
 
-// Reached through `loadWebRtcLender`, so a tab that never lends keeps the browser dialer off its boot path.
-export { createWebRtcDialer } from './createWebRtcDialer.js';
-
 type Params = {
   dialer: Pick<BrowserWebRtcDialer, 'dial' | 'openOutSubstream' | 'send' | 'closeSubstream' | 'close'>;
   /** The lender's end of the lend's port. */

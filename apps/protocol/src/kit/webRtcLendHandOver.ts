@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // How a tab's protocol iframe hands the SharedWorker its WebRTC lend. It travels on the tab's worker port beside the
-// transport's byte frames, which the transport ignores, so only its `kind` tells it apart. Both ends ship in one
+// transport's byte frames, so only its `kind` tells it apart. Both ends ship in one
 // build, so it has no version field and its reader trusts its shape.
 
 import type { WebRtcLender } from '@dotli/chains';

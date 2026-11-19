@@ -13,14 +13,14 @@ import type { TelemetryHandler } from '../telemetry/createTelemetryHandler.js';
 /** What the host hears of this frame's boot. */
 export type FrameBoot = ReturnType<typeof createFrameBoot>;
 
-/** A frame's boot, booting until it is told ready or failed. Never throws. */
+/** A frame's boot, booting until it is told ready or failed. */
 export function createFrameBoot() {
   const status = createFrameStatus();
   const telemetry = createDeferredSubscription<undefined, TelemetryEvent, undefined>();
   let ready = false;
 
   return {
-    /** Serves the frame's status, which ends once the frame fails or is interrupted. Never throws. */
+    /** Serves the frame's status, which ends once the frame fails or is interrupted. */
     handleStatus: status.handler,
     /**
      * Serves the telemetry, each subscription waiting until a source is served. Throws what the source throws on start
@@ -29,24 +29,21 @@ export function createFrameBoot() {
     handleTelemetry: telemetry.accept,
     /**
      * Feeds the telemetry from the mode's light client. Only the first source, or the idle feed of `markReady`, counts.
-     * Never throws.
      */
     serveTelemetry,
     /**
      * The frame serves from now on. A mode that runs no light client of its own has served none, so it reports nothing.
-     * Never throws.
      */
     markReady,
-    /** Whether the frame was told ready, even if it failed since. Never throws. */
+    /** Whether the frame was told ready, even if it failed since. */
     isReady: () => ready,
     /**
      * The frame will never serve, or has stopped for good. A telemetry subscription still waiting ends with `error`.
-     * Never throws.
      */
     fail,
     /**
      * Ends the status with another frame's end as it is. A telemetry subscription still waiting keeps waiting. Only the
-     * first end is heard. Never throws.
+     * first end is heard.
      */
     interrupt,
   };

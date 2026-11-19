@@ -43,7 +43,7 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: (
     if (port === undefined) {
       return;
     }
-    // The transport's own listener on the same port ignores the hand-over, and this one ignores the transport's frames.
+    // A tab's port also carries byte frames, so only a hand-over's `kind` is acted on.
     port.addEventListener('message', hearHandOver);
     heardPorts.push(port);
   }
