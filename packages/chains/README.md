@@ -35,6 +35,7 @@ pool.
 | `ChainHaltError`, `getHaltReason`, `RemoteChainHalt`, `createChainHaltedError`              | Chain halts.                       |
 | `createJsonRpcError`                                                                        | Every transport's error answer.    |
 | `loadProvider`                                                                              | Lazy light client and its dialer.  |
+| `createRelayWebRtcDialer`, `RelayWebRtcDialer`, `WebRtcLender`                              | WebRTC through a lending tab.      |
 
 ### `@dotli/chains/testing`
 
@@ -73,6 +74,10 @@ flowchart LR
 - **WebRTC dialer:** dials WebRTC direct peers for the light client over the browser's peer connection. One certificate
   serves every connection, so its hash is known before a dial. A context hands the dialer to its light client, and one
   that hands none dials no WebRTC peer. It loads with the light client, off the boot path.
+- **Relay dialer:** a light client with no peer connection, such as one in a worker, dials WebRTC through a tab that
+  lends its WebRTC dialer over a port. The relay holds at most one lender and dials nothing while it holds none. A new
+  lender replaces the old one, and the old lender's connections reset when it is replaced or released. Bytes cross the
+  port as transferred `ArrayBuffer`s. It touches no peer connection, so a worker imports it from the entry.
 - **Gateway providers:** reconnect and replay subscriptions. They never import smoldot.
 - **Pool:** each lease is a consumer. A chain closes after its last lease, or at once when it halts. Watchers hear each
   change once the call that made it has returned, so one that asks the pool for a chain finds the pool settled.
