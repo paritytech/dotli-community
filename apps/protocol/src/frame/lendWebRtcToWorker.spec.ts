@@ -77,7 +77,7 @@ describe('lendWebRtcToWorker', () => {
     expect(reports.exceptions).toEqual([]);
   });
 
-  it('As a dotli operator, I see a tab that could not load its lender reported, and the election lock freed', async () => {
+  it('As a tab whose lender chunk fails to load, I count it as expected and step down so the next tab can lend', async () => {
     // Given a tab whose lender chunk fails to load
     const failure = new TypeError('Failed to fetch dynamically imported module');
     const tab = startTab({ certificateSha256: null, loadFailure: failure });
@@ -86,7 +86,22 @@ describe('lendWebRtcToWorker', () => {
     // When it is elected
     await tab.done;
 
-    // Then the failure is reported, and the next tab can be elected
+    // Then the failure is counted as expected, and the election lock is free
+    expect(reports.expected).toMatchObject([{ step: 'load_lender', error: failure }]);
+    expect(reports.exceptions).toEqual([]);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it('As a dotli operator, I see a tab whose lend failed to start reported, and both of its locks freed', async () => {
+    // Given a tab whose lender throws as it starts
+    const failure = new Error('lender broke');
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), lendFailure: failure });
+    const reports = recordReports({ onFinished: onTestFinished });
+
+    // When it is elected
+    await tab.done;
+
+    // Then the failure is reported as a defect, and the next tab can be elected
     expect(reports.exceptions).toMatchObject([{ step: 'lend', error: failure }]);
     expect(tab.locks.held()).toEqual([]);
   });
@@ -99,9 +114,11 @@ type StartTabParams = {
   electionHeldByAnother?: boolean;
   /** What loading the lender rejects with. */
   loadFailure?: Error;
+  /** What starting the lend throws. */
+  lendFailure?: Error;
 };
 
-function startTab({ certificateSha256, electionHeldByAnother = false, loadFailure }: StartTabParams) {
+function startTab({ certificateSha256, electionHeldByAnother = false, loadFailure, lendFailure }: StartTabParams) {
   const locks = createFakeLocks();
   const releaseOther = electionHeldByAnother ? locks.occupy(ELECTION_LOCK) : () => undefined;
   const posted = createDeferred<Posted>();
@@ -120,6 +137,9 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
       close: () => undefined,
     }),
     lendWebRtcDialer: ({ port }) => {
+      if (lendFailure !== undefined) {
+        throw lendFailure;
+      }
       const lend = { port, stopped: false };
       lends.push(lend);
       return () => {

@@ -17,6 +17,7 @@ export type FrameBoot = ReturnType<typeof createFrameBoot>;
 export function createFrameBoot() {
   const status = createFrameStatus();
   const telemetry = createDeferredSubscription<undefined, TelemetryEvent, undefined>();
+  let ready = false;
 
   return {
     /** Serves the frame's status, which ends once the frame fails or is interrupted. Never throws. */
@@ -36,6 +37,8 @@ export function createFrameBoot() {
      * Never throws.
      */
     markReady,
+    /** Whether the frame was told ready, even if it failed since. Never throws. */
+    isReady: () => ready,
     /**
      * The frame will never serve, or has stopped for good. A telemetry subscription still waiting ends with `error`.
      * Never throws.
@@ -53,6 +56,7 @@ export function createFrameBoot() {
   }
 
   function markReady(): void {
+    ready = true;
     telemetry.serve(startIdleTelemetry);
     status.markReady();
   }

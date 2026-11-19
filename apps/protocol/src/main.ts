@@ -82,6 +82,11 @@ window.addEventListener('vite:preloadError', event => {
   // Typed as an Error, but the loader hands on whatever the import rejected with.
   const payload: unknown = event.payload;
   log.error(`${FRAME_LOG_TAG} Asset failed to load`, payload);
+  // A chunk loaded after ready is off the boot path, and Vite rethrows the failure to its import, whose caller handles
+  // it. A `preventDefault` would resolve that import as undefined instead.
+  if (boot.isReady()) {
+    return;
+  }
   // The browser's message names the chunk. Only Safari omits it.
   const message = payload === undefined ? 'no detail from the loader' : serializeError(payload);
   boot.fail(new ProtocolFatalError(`Protocol iframe asset failed to load: ${message}`, { cause: payload }));

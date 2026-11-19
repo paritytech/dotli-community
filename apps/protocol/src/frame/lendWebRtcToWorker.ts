@@ -14,7 +14,7 @@ import { FRAME_LOG_TAG } from '../kit/frameLogTag.js';
 import { toElectionLockName, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
 import type { WorkerStatus } from './watchWorkerStatus.js';
 
-/** A tab that won the election but could not lend. */
+/** A tab that won the election but could not lend, its lender chunk failing to load included. */
 const webRtcLenderElectionMetric = defineCount<'error'>('webrtc.lender_election');
 
 const report = createReporter({ flow: 'protocol' });
@@ -71,7 +71,18 @@ export async function lendWebRtcToWorker({
 
   /** Lends until the link ends, holding the election lock as long. */
   async function lend(): Promise<void> {
-    const lender = await loadLender();
+    let lender: Awaited<ReturnType<typeof loadLender>>;
+    try {
+      lender = await loadLender();
+    } catch (error: unknown) {
+      // The network or a deploy lost the chunk. Stepping down frees the lock, so the next tab tries.
+      report.expected(error, {
+        step: 'load_lender',
+        metric: webRtcLenderElectionMetric,
+        message: `${FRAME_LOG_TAG} Could not load the WebRTC lender, so this tab steps down`,
+      });
+      return;
+    }
     const dialer = lender.createWebRtcDialer();
     const certificateSha256 = await dialer.waitForCertificateSha256();
     // The dialer reported why it has none, and a link that ended has no worker left to lend to.
@@ -89,18 +100,22 @@ export async function lendWebRtcToWorker({
     await Promise.race([lenderLockHeld.promise, lenderLock]);
 
     const { port1, port2 } = new MessageChannel();
-    const stop = lender.lendWebRtcDialer({ dialer, port: port1 });
     const handOver: WebRtcLendHandOver = {
       kind: 'webrtc-lend',
       lenderId,
       certificateSha256: certificateSha256.slice().buffer,
       port: port2,
     };
+    // A lend that fails to start frees the lender lock too.
     try {
-      workerPort.postMessage(handOver, [port2]);
-      await linkEnd.promise;
+      const stop = lender.lendWebRtcDialer({ dialer, port: port1 });
+      try {
+        workerPort.postMessage(handOver, [port2]);
+        await linkEnd.promise;
+      } finally {
+        stop();
+      }
     } finally {
-      stop();
       lendEnd.resolve(undefined);
     }
   }
