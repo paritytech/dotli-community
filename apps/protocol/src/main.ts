@@ -268,9 +268,10 @@ async function initDirectMode(network: Network): Promise<void> {
   ]);
   const session = readSessionTuning(() => sessionStorage);
   const stackReader = createStackOfferReader();
-  const lightClient = provider.createLightClient(
-    provider.createLightClientDeps(session, isLocalhost, () => stackReader.read(network)),
-  );
+  const lightClient = provider.createLightClient({
+    ...provider.createLightClientDeps(session, isLocalhost, () => stackReader.read(network)),
+    webRtcDialer: provider.createWebRtcDialer(),
+  });
   const service = lightClientService.startLightClientService({
     lightClient,
     resolver: {
