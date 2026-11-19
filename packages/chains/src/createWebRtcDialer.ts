@@ -85,6 +85,9 @@ const report = createReporter({ flow: 'protocol' });
 /** The dialer got no certificate, so the light client dials no WebRTC peer. */
 const webRtcCertificateMetric = defineCount<'error'>('webrtc.certificate');
 
+/** Negotiating a connection failed. It talks to no remote, so the dialer's SDP or the browser is at fault. */
+const webRtcNegotiateMetric = defineCount<'error'>('webrtc.negotiate');
+
 /**
  * Builds the WebRTC dialer the light client dials through. It starts generating its certificate at once, and
  * `localCertificateSha256` returns `null` until that is done, or for good when it failed.
@@ -151,6 +154,14 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
     });
     peerConnection.addEventListener('negotiationneeded', () => {
       negotiate(peerConnection, target).catch((error: unknown) => {
+        // A connection closed while it negotiates rejects as it ends, which is no defect.
+        if (connections.get(connectionId) === connection && peerConnection.signalingState !== 'closed') {
+          report.defect(error, {
+            step: 'webrtc_negotiate',
+            metric: webRtcNegotiateMetric,
+            message: '[dot.li webrtc] Negotiating a WebRTC connection failed',
+          });
+        }
         reset(connection, error);
       });
     });

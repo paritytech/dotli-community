@@ -64,11 +64,11 @@ function buildAnswer({ ip, port, remoteCertificateSha256, ufragPwd }: BuildAnswe
     't=0 0',
     // The peer has a public address and answers ICE checks only.
     'a=ice-lite',
-    // The protocol must match the offer's, which mungeOffer checked is UDP.
+    // The protocol must match the offer's.
     `m=application ${udpPort} UDP/DTLS/SCTP webrtc-datachannel`,
     `c=IN IP${ipVersion} ${ip}`,
     'a=mid:0',
-    // RFC 8839 ICE, not the legacy RFC 5245.
+    // The peer runs current ICE, not the legacy variant.
     'a=ice-options:ice2',
     `a=ice-ufrag:${ufragPwd}`,
     `a=ice-pwd:${ufragPwd}`,
@@ -77,7 +77,7 @@ function buildAnswer({ ip, port, remoteCertificateSha256, ufragPwd }: BuildAnswe
     'a=setup:passive',
     // The SCTP port, apart from the UDP port of the m-line.
     'a=sctp-port:5000',
-    // Required by the libp2p WebRTC spec.
+    // The peer accepts messages up to this size.
     'a=max-message-size:16384',
     `a=candidate:1 1 UDP 1 ${ip} ${udpPort} typ host`,
   ];

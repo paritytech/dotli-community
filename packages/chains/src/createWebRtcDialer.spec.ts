@@ -300,8 +300,9 @@ describe('createWebRtcDialer', () => {
     ]);
   });
 
-  it('As the light client, I see a connection whose offer the dialer cannot munge reset and closed', async () => {
+  it('As the light client, I see a connection whose offer the dialer cannot munge reset and closed, and the failure is reported', async () => {
     // Given
+    const reports = recordReports({ onFinished: onTestFinished });
     const { peerConnection, reported } = await dialPeer({ offerSdp: 'v=0\r\n' });
 
     // When
@@ -311,7 +312,29 @@ describe('createWebRtcDialer', () => {
     await vi.waitFor(() => {
       expect(reported).toEqual([['connectionReset']]);
     });
-    expect(peerConnection.closed).toBe(true);
+    expect({ closed: peerConnection.closed, exceptions: reports.exceptions }).toMatchObject({
+      closed: true,
+      exceptions: [{ step: 'webrtc_negotiate' }],
+    });
+  });
+
+  it('As the light client, I see a connection the browser closes while it negotiates reset, and no failure is reported', async () => {
+    // Given
+    const reports = recordReports({ onFinished: onTestFinished });
+    const { peerConnection, reported } = await dialPeer();
+    peerConnection.setLocalDescription = () => {
+      peerConnection.signalingState = 'closed';
+      return Promise.reject(new Error('The peer connection is closed'));
+    };
+
+    // When
+    peerConnection.emit('negotiationneeded');
+
+    // Then
+    await vi.waitFor(() => {
+      expect(reported).toEqual([['connectionReset']]);
+    });
+    expect(reports.exceptions).toEqual([]);
   });
 
   it.each(['disconnected', 'failed', 'closed'] as const)(
