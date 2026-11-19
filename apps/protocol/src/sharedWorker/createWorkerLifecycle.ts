@@ -42,7 +42,7 @@ const workerLifecycleTransitionMetric = defineCount<'error'>('protocol.worker_li
 
 /** A tab's port, as much of it as the worker uses. A `MessagePort` is one. */
 export type WorkerPort = {
-  /** Hears each message the tab posts on the port, until `options.signal` aborts. Never throws. */
+  /** Hears each message the tab posts on the port, until `options.signal` aborts. */
   addEventListener(
     type: 'message',
     listener: (event: { readonly data: unknown }) => void,
