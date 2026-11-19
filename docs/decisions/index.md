@@ -86,6 +86,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [grouping-source-into-folders](grouping-source-into-folders.md): an app's source gets folders, and the question is how
   much structure, or files that serve one feature sit in a top-level folder filed by kind, or a helper's only caller
   moves to another feature, or several features come to read through a helper built on a low feature's infrastructure.
+- [hand-over-beside-a-port-transport](hand-over-beside-a-port-transport.md): a page must hand a worker a transferable,
+  such as a second port, over a port whose transport accepts only its own byte frames.
 - [hold-kept-while-a-core-has-open-work](hold-kept-while-a-core-has-open-work.md): a callback adapter takes a page-wide
   hold while a protocol core has begun work it has not ended, the core's runtime never ends that work at teardown or on
   a fault, and the question is what releases the hold.
