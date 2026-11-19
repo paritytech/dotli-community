@@ -31,6 +31,8 @@ type Params = {
   /** The script URL the worker was built from. */
   workerUrl: string;
   loadLender: () => Promise<Pick<WebRtcLenderModule, 'createWebRtcDialer' | 'lendWebRtcDialer'>>;
+  /** Names a lend, unique across the tabs of the origin. */
+  createLenderId?: () => string;
 };
 
 /**
@@ -48,6 +50,7 @@ export async function lendWebRtcToWorker({
   network,
   workerUrl,
   loadLender,
+  createLenderId = () => crypto.randomUUID(),
 }: Params): Promise<void> {
   const linkEnd = createDeferred<undefined>();
   const withdraw = new AbortController();
@@ -93,7 +96,7 @@ export async function lendWebRtcToWorker({
     if (certificateSha256 === null || signal.aborted) {
       return;
     }
-    const lenderId = crypto.randomUUID();
+    const lenderId = createLenderId();
     // Held before the hand-over, so the worker's request for it waits until this page goes away or the lend ends.
     const lenderLockHeld = createDeferred<undefined>();
     const lendEnd = createDeferred<undefined>();

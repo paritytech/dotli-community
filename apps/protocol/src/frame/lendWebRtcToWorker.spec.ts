@@ -12,6 +12,7 @@ import { lendWebRtcToWorker } from './lendWebRtcToWorker.js';
 
 const WORKER_URL = 'https://protocol.example/assets/protocolSharedWorker-abc123.js';
 const ELECTION_LOCK = toElectionLockName('previewnet', WORKER_URL);
+const LENDER_ID = 'lender-1';
 
 type Lender = Pick<WebRtcLenderModule, 'createWebRtcDialer' | 'lendWebRtcDialer'>;
 
@@ -32,7 +33,8 @@ describe('lendWebRtcToWorker', () => {
     expect(transfer).toEqual([handOver.port]);
     expect(tab.lends).toHaveLength(1);
     expect(tab.lends[0]?.port).not.toBe(handOver.port);
-    expect(heldLocks).toEqual([ELECTION_LOCK, toLenderLockName(handOver.lenderId)]);
+    expect(handOver.lenderId).toBe(LENDER_ID);
+    expect(heldLocks).toEqual([ELECTION_LOCK, toLenderLockName(LENDER_ID)]);
   });
 
   it('As a tab elected lender, I stop lending and free both locks once my link to the worker ends', async () => {
@@ -204,6 +206,7 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
       loads += 1;
       return loadFailure === undefined ? Promise.resolve(lender) : Promise.reject(loadFailure);
     },
+    createLenderId: () => LENDER_ID,
   });
 
   return {
