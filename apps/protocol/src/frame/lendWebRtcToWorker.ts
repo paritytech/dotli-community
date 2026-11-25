@@ -97,24 +97,16 @@ export async function lendWebRtcToWorker({
       return;
     }
     const lenderId = createLenderId();
-    // Held before the hand-over, so the worker's request for it waits until this page goes away or the lend ends.
-    const lenderLockHeld = createDeferred<undefined>();
-    const lendEnd = createDeferred<undefined>();
-    const lenderLock = locks.request(toLenderLockName(lenderId), () => {
-      lenderLockHeld.resolve(undefined);
-      return lendEnd.promise;
-    });
-    await Promise.race([lenderLockHeld.promise, lenderLock]);
-
-    const { port1, port2 } = new MessageChannel();
-    const handOver: WebRtcLendHandOver = {
-      kind: 'webrtc-lend',
-      lenderId,
-      certificateSha256: certificateSha256.slice().buffer,
-      port: port2,
-    };
-    // A lend that fails to start frees the lender lock too.
-    try {
+    // The hand-over goes out while this tab holds its lender lock, so the worker's request for it waits until this page
+    // goes away or the lend ends. A lend that fails to start frees it too.
+    await locks.request(toLenderLockName(lenderId), async () => {
+      const { port1, port2 } = new MessageChannel();
+      const handOver: WebRtcLendHandOver = {
+        kind: 'webrtc-lend',
+        lenderId,
+        certificateSha256: certificateSha256.slice().buffer,
+        port: port2,
+      };
       const lending = lender.lendWebRtcDialer({ dialer, port: port1 });
       try {
         workerPort.postMessage(handOver, [port2, handOver.certificateSha256]);
@@ -122,8 +114,6 @@ export async function lendWebRtcToWorker({
       } finally {
         lending.stop();
       }
-    } finally {
-      lendEnd.resolve(undefined);
-    }
+    });
   }
 }
