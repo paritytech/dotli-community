@@ -57,8 +57,9 @@ Goal, as checks against the code:
 ## Failure paths
 
 - No file, or an unknown heading or an empty list: the reader exits with a one-line error before the build.
-- A malformed build value, or `addBootnodes` rejecting a genesis: the engine start rejects and the light client turns
-  fatal. That shows in the spec as a failed load, never as a silent run with no WebRTC.
+- A malformed build value throws where the deps are built, so the worker fails to start. `addBootnodes` rejecting a
+  genesis makes the engine start reject, and the light client turns fatal. Either shows in the spec as a failed load,
+  never as a silent run with no WebRTC.
 - No listed node answers: the spec fails on its `connected` wait, naming the addresses it tried. It is a by-hand check
   of live nodes, so that failure is the expected report.
 
