@@ -3,8 +3,8 @@
 
 // The tab that lends the SharedWorker its WebRTC dialer connects live WebRTC peers, and the next tab of the same app
 // does once it closes. Run by hand with `npm run test:webrtc`, which builds with the bootnodes of the file at
-// WEBRTC_BOOTNODES. Tabs of every name share one SharedWorker, so a name no tab opened before loads through the light
-// client the remaining tab lends to.
+// WEBRTC_BOOTNODES, a JSON object of genesis hash to multiaddrs. Tabs of every name share one SharedWorker, so a name no
+// tab opened before loads through the light client the remaining tab lends to.
 
 import { expect, type Frame } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
