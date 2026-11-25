@@ -5,7 +5,7 @@
 // does once it closes. Run by hand with `npm run test:webrtc`, which builds with the bootnodes of the file at
 // WEBRTC_BOOTNODES. Two tabs of one URL share one SharedWorker, where two app subdomains would get one each.
 
-import { expect, type Frame, type Page } from '@playwright/test';
+import { expect, type Frame } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
 import { setupTest } from '../../../../tests/functional/helpers/context.js';
 import {
@@ -45,30 +45,18 @@ async function waitForPeerData(frame: Frame, tab: string): Promise<void> {
   }).toPass({ timeout: TIMEOUT_MS * 2 });
 }
 
-/** The newest block of each chain the open network panel shows a bar for, by chain name. */
-async function readChainTips(page: Page): Promise<Record<string, number>> {
-  return page.getByTestId('chains-group').evaluateAll(groups =>
-    Object.fromEntries(
-      groups.flatMap(group => {
-        const name = group.querySelector('[data-testid="chains-group-name"]')?.textContent ?? '';
-        const blocks = [...group.querySelectorAll<HTMLElement>('[data-testid="chains-bar"]')].map(bar =>
-          Number(bar.dataset['block']),
-        );
-        return blocks.length === 0 ? [] : [[name, Math.max(...blocks)]];
-      }),
-    ),
-  );
+/** What the connected peers of `frame` have sent it so far. */
+async function readConnectedBytes(frame: Frame): Promise<number> {
+  const seen = await readPeerConnections(frame);
+  return seen.reduce((sum, c) => sum + (c.state === 'connected' ? (c.bytesReceived ?? 0) : 0), 0);
 }
 
-/** Whether a chain in `tips` has a newer block than it had in `before`. */
-function hasAdvanced(before: Record<string, number>, tips: Record<string, number>): boolean {
-  return Object.entries(tips).some(([name, tip]) => tip > (before[name] ?? Infinity));
-}
-
-test('As a user who closes the tab whose WebRTC peers my light client syncs through, my other tab connects peers in its place and my chains keep advancing', async ({
+// The app holds no chain, so the network panel draws no blocks for it. A connected peer keeps sending block
+// announcements and the light client's requests' answers, so bytes that go on arriving show the sync goes on.
+test('As a user who closes the tab whose WebRTC peers my light client syncs through, my other tab connects peers in its place that keep sending data', async ({
   browser,
 }) => {
-  // Given: the first tab lends its dialer and its peers send data, and a second tab of the same app shows its chains
+  // Given: the first tab lends its dialer and its peers send data, and a second tab of the same app has no peer yet
   const { context, page: first } = await setupTest(browser, { backend: 'smoldot-shared-worker' });
   try {
     await recordPeerConnections(context);
@@ -81,10 +69,6 @@ test('As a user who closes the tab whose WebRTC peers my light client syncs thro
     await waitForRenderedSandbox(second, TIMEOUT_MS);
     const secondProtocol = await waitForFrame(second, isProtocolFrameUrl, TIMEOUT_MS);
     expect(await readPeerConnections(secondProtocol)).toEqual([]);
-    await second.getByRole('button', { name: 'Network' }).click();
-    await expect
-      .poll(async () => Object.keys(await readChainTips(second)).length, { timeout: TIMEOUT_MS })
-      .toBeGreaterThan(0);
 
     // When: the first tab leaves through `pagehide`, as a closed tab does
     const closed = first.waitForEvent('close');
@@ -93,13 +77,13 @@ test('As a user who closes the tab whose WebRTC peers my light client syncs thro
 
     // Then
     await waitForPeerData(secondProtocol, 'the tab that took the lend');
-    const tipsAtHandover = await readChainTips(second);
+    const bytesAtHandover = await readConnectedBytes(secondProtocol);
     await expect
-      .poll(async () => hasAdvanced(tipsAtHandover, await readChainTips(second)), {
-        message: `no chain advanced past ${JSON.stringify(tipsAtHandover)} after the second tab took the lend`,
+      .poll(() => readConnectedBytes(secondProtocol), {
+        message: `the connected peers stopped at ${String(bytesAtHandover)} bytes after the second tab took the lend`,
         timeout: TIMEOUT_MS,
       })
-      .toBe(true);
+      .toBeGreaterThan(bytesAtHandover);
   } finally {
     await context.close();
   }
