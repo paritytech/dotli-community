@@ -14,7 +14,7 @@ const WORKER_URL = 'https://protocol.example/assets/protocolSharedWorker-abc123.
 const ELECTION_LOCK = toElectionLockName('previewnet', WORKER_URL);
 const LENDER_ID = 'lender-1';
 
-type Lender = Pick<WebRtcLenderModule, 'createWebRtcDialer' | 'lendWebRtcDialer'>;
+type LenderModule = Pick<WebRtcLenderModule, 'createWebRtcLender'>;
 
 /** What the tab posted on its worker port, with the locks held as it posted. */
 type Posted = { handOver: WebRtcLendHandOver; transfer: Transferable[]; heldLocks: string[] };
@@ -159,37 +159,30 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
   const linkEnds = new Set<(end: WorkerEnd) => void>();
   let loads = 0;
 
-  const lender: Lender = {
-    createWebRtcDialer: () => ({
-      localCertificateSha256: () => certificateSha256,
-      waitForCertificateSha256: () => Promise.resolve(certificateSha256),
-      dial: () => undefined,
-      openOutSubstream: () => undefined,
-      send: () => undefined,
-      closeSubstream: () => undefined,
-      close: () => undefined,
-      dispose: () => undefined,
+  const lenderModule: LenderModule = {
+    createWebRtcLender: () => ({
+      certificateSha256: Promise.resolve(certificateSha256),
+      lend: port => {
+        if (lendFailure !== undefined) {
+          throw lendFailure;
+        }
+        const ended = createDeferred<undefined>();
+        const lend = {
+          port,
+          stopped: false,
+          end: () => {
+            ended.resolve(undefined);
+          },
+        };
+        lends.push(lend);
+        return {
+          ended: ended.promise,
+          stop: () => {
+            lend.stopped = true;
+          },
+        };
+      },
     }),
-    lendWebRtcDialer: ({ port }) => {
-      if (lendFailure !== undefined) {
-        throw lendFailure;
-      }
-      const ended = createDeferred<undefined>();
-      const lend = {
-        port,
-        stopped: false,
-        end: () => {
-          ended.resolve(undefined);
-        },
-      };
-      lends.push(lend);
-      return {
-        ended: ended.promise,
-        stop: () => {
-          lend.stopped = true;
-        },
-      };
-    },
   };
 
   const done = lendWebRtcToWorker({
@@ -211,7 +204,7 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
     workerUrl: WORKER_URL,
     loadLender: () => {
       loads += 1;
-      return loadFailure === undefined ? Promise.resolve(lender) : Promise.reject(loadFailure);
+      return loadFailure === undefined ? Promise.resolve(lenderModule) : Promise.reject(loadFailure);
     },
     createLenderId: () => LENDER_ID,
   });

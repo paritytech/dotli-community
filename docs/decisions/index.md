@@ -49,8 +49,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 ## Code structure
 
 - [caller-mirrors-state-another-layer-holds](caller-mirrors-state-another-layer-holds.md): a caller keeps its own copy
-  of state an object in another layer holds, to act once per change, and deriving it means widening that object's
-  methods.
+  of state an object in another layer holds, to act once per change or to name its own item back by id, and deriving it
+  means widening that object's methods.
 - [cap-how-often-readings-reach-state](cap-how-often-readings-reach-state.md): a page component caps how often a stream
   of input readings, from one or more sources, reaches its state, latest reading winning, and the question is where the
   cap lives when the rules ban hand-rolled timers and point at the task pool.
@@ -69,6 +69,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [code-reads-or-writes-web-storage](code-reads-or-writes-web-storage.md): code keeps a value in local or session
   storage through direct `SafeStorage` calls, and the existing persist adapter lacks something the value needs, such as
   telling whether a write stuck.
+- [collaborator-of-a-lazily-loaded-unit](collaborator-of-a-lazily-loaded-unit.md): a lazily loaded unit needs a
+  collaborator from its own package, and the caller builds and injects it, so the lazy entry joins two modules.
 - [component-reports-before-it-restores](component-reports-before-it-restores.md): a component that boots asynchronously
   reports an empty state before it restores what it stored, and a display, a cache or a watcher reading the layer above
   acts on that gap, including when the layer above's own store-changed nudge causes it.

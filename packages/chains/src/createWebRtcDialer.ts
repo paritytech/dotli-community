@@ -88,8 +88,6 @@ const webRtcCertificateMetric = defineCount<'error'>('webrtc.certificate');
 /** Negotiating a connection failed. It talks to no remote, so the dialer's SDP or the browser is at fault. */
 const webRtcNegotiateMetric = defineCount<'error'>('webrtc.negotiate');
 
-export type BrowserWebRtcDialer = ReturnType<typeof createWebRtcDialer>;
-
 /**
  * Builds the WebRTC dialer the light client dials through. It starts generating its certificate at once, and
  * `localCertificateSha256` returns `null` until that is done, or for good when it failed.

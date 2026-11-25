@@ -36,7 +36,7 @@ pool.
 | `createJsonRpcError`                                                                        | Every transport's error answer.    |
 | `loadProvider`                                                                              | Lazy light client and its dialer.  |
 | `createRelayWebRtcDialer`, `RelayWebRtcDialer`, `WebRtcLender`                              | WebRTC through a lending tab.      |
-| `loadWebRtcLender`, `WebRtcLenderModule`                                                    | Lazy browser dialer and its lend.  |
+| `loadWebRtcLender`, `WebRtcLenderModule`                                                    | Lazy lender of a lend.             |
 
 ### `@dotli/chains/testing`
 
@@ -83,10 +83,11 @@ flowchart LR
   lender replaces the old one, and the old lender's connections reset when it is replaced or released. The relay then
   posts `end` on the old lender's port and leaves the port for the lender to close. Bytes cross the port as transferred
   `ArrayBuffer`s. It touches no peer connection, so a worker imports it from the entry.
-- **Lender side:** the lending tab runs each call it hears on its port on its own WebRTC dialer, and posts each
-  connection event back. It drops calls and events of a connection it no longer holds. Stopping the lend, or hearing
-  `end` from the relay, closes the port and every connection the lend dialed, and settles the lend's end for its caller.
-  It loads with the WebRTC dialer through `loadWebRtcLender`, so a tab that never lends loads neither.
+- **Lender side:** the lending tab builds a lender, which builds its own WebRTC dialer and gives its caller the dialer's
+  certificate. The lender runs each call it hears on its port on that dialer, and posts each connection event back.
+  Calls and events of a connection the dialer no longer holds go nowhere. Stopping the lend, or hearing `end` from the
+  relay, closes the port and every connection the dialer holds, and settles the lend's end for its caller. It loads with
+  its dialer through `loadWebRtcLender`, so a tab that never lends loads neither.
 - **Gateway providers:** reconnect and replay subscriptions. They never import smoldot.
 - **Pool:** each lease is a consumer. A chain closes after its last lease, or at once when it halts. Watchers hear each
   change once the call that made it has returned, so one that asks the pool for a chain finds the pool settled.

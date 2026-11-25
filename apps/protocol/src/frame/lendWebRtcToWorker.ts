@@ -3,8 +3,8 @@
 
 // The tab's side of a WebRTC lend: of the tabs linked to one worker, the one that gets the election lock lends the
 // worker its browser dialer over a port of its own, until its page goes away, its link to the worker ends or the worker
-// ends the lend. A tab makes its dialer only once it holds the lock, so a tab that never lends never pays for a
-// certificate.
+// ends the lend. A tab makes its lender, and with it its dialer, only once it holds the lock, so a tab that never lends
+// never pays for a certificate.
 
 import type { WebRtcLenderModule } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
@@ -28,7 +28,7 @@ type Params = {
   network: Network;
   /** The script URL the worker was built from. */
   workerUrl: string;
-  loadLender: () => Promise<Pick<WebRtcLenderModule, 'createWebRtcDialer' | 'lendWebRtcDialer'>>;
+  loadLender: () => Promise<Pick<WebRtcLenderModule, 'createWebRtcLender'>>;
   /** Names a lend, unique across the tabs of the origin. */
   createLenderId?: () => string;
 };
@@ -77,9 +77,9 @@ export async function lendWebRtcToWorker({
 
   /** Lends until the link or the lend ends, holding the election lock as long. */
   async function lend(): Promise<void> {
-    let lender: Awaited<ReturnType<typeof loadLender>>;
+    let lenderModule: Awaited<ReturnType<typeof loadLender>>;
     try {
-      lender = await loadLender();
+      lenderModule = await loadLender();
     } catch (error: unknown) {
       // The network or a deploy lost the chunk. Stepping down frees the lock, so the next tab tries.
       report.expected(error, {
@@ -90,8 +90,8 @@ export async function lendWebRtcToWorker({
       });
       return;
     }
-    const dialer = lender.createWebRtcDialer();
-    const certificateSha256 = await dialer.waitForCertificateSha256();
+    const lender = lenderModule.createWebRtcLender();
+    const certificateSha256 = await lender.certificateSha256;
     // The dialer reported why it has none, and a link that ended has no worker left to lend to.
     if (certificateSha256 === null || signal.aborted) {
       return;
@@ -107,7 +107,7 @@ export async function lendWebRtcToWorker({
         certificateSha256: certificateSha256.slice().buffer,
         port: port2,
       };
-      const lending = lender.lendWebRtcDialer({ dialer, port: port1 });
+      const lending = lender.lend(port1);
       try {
         workerPort.postMessage(handOver, [port2, handOver.certificateSha256]);
         await Promise.race([linkEnd.promise, lending.ended]);

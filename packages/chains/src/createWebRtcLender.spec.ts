@@ -4,7 +4,7 @@
 import { once } from 'node:events';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ConnectionEvents } from './createWebRtcDialer.js';
-import { lendWebRtcDialer } from './lendWebRtcDialer.js';
+import { createWebRtcLender } from './createWebRtcLender.js';
 import type { LenderCall, LenderEvent } from './webRtcLenderMessages.js';
 
 const REMOTE_SHA256 = Uint8Array.from({ length: 32 }, (_, index) => 255 - index);
@@ -14,6 +14,7 @@ function createFakeDialer() {
   const calls: unknown[][] = [];
   const connections = new Map<number, ConnectionEvents>();
   const dialer = {
+    waitForCertificateSha256: () => Promise.resolve(null),
     dial(connectionId: number, ip: string, port: number, remoteSha256: Uint8Array, events: ConnectionEvents) {
       connections.set(connectionId, events);
       calls.push(['dial', connectionId, ip, port, Array.from(remoteSha256)]);
@@ -59,7 +60,7 @@ function startLend() {
     heard.push(data.kind === 'data' ? { ...data, data: Array.from(new Uint8Array(data.data)) } : data);
   });
   relayPort.start();
-  const { ended, stop } = lendWebRtcDialer({ dialer: fake.dialer, port: lenderPort });
+  const { ended, stop } = createWebRtcLender({ dialer: fake.dialer }).lend(lenderPort);
   return {
     ...fake,
     relayPort,
@@ -79,7 +80,7 @@ function startLend() {
   };
 }
 
-describe('lendWebRtcDialer', () => {
+describe('createWebRtcLender', () => {
   it('As a lending tab, I run each call the relay sends on my dialer', async () => {
     // Given
     const lend = startLend();
