@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // One tab lends the SharedWorker its WebRTC dialer, and the next tab takes over when it closes. Web Locks are per
-// origin, so a query from any protocol frame sees every tab's election and the worker's watch of its lender. No peer
-// of the chain specs accepts WebRTC, so a lend only needs the browser to make a certificate. Real network: the first
-// tab syncs Asset Hub from cold.
+// origin, so a query from any protocol frame sees every tab's election and the worker's watch of its lender. Real
+// network: the first tab syncs Asset Hub from cold.
 
 import { expect, type Frame } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
