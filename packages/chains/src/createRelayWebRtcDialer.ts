@@ -12,8 +12,6 @@ import type { LenderCall, LenderEvent, LenderPort } from './webRtcLenderMessages
 
 /** A tab that lends its dialer. */
 export type WebRtcLender = {
-  /** Names this lend, so a release of an earlier one leaves it alone. */
-  lenderId: string;
   /** The relay's end of the lend's port. The relay posts `end` on it once the lend ends, and the lender closes it. */
   port: LenderPort<LenderCall, LenderEvent>;
   /** The hash of the certificate the lender's dialer presents. */
@@ -51,7 +49,7 @@ export function createRelayWebRtcDialer() {
     },
   } satisfies WebRtcDialer;
 
-  return { ...dialer, lend, release };
+  return { ...dialer, lend };
 
   // eslint-disable-next-line @typescript-eslint/max-params -- WebRtcDialer fixes the signature
   function dial(
@@ -73,9 +71,9 @@ export function createRelayWebRtcDialer() {
 
   /**
    * Takes `lender` as the one lender, in place of any earlier one, whose connections are reset. Returns whether it
-   * replaced an earlier lend.
+   * replaced an earlier lend, and the release of this lend.
    */
-  function lend(lender: WebRtcLender): boolean {
+  function lend(lender: WebRtcLender) {
     const replaced = end();
     const next: Lend = { ...lender, connections: new Map() };
     current = next;
@@ -85,15 +83,14 @@ export function createRelayWebRtcDialer() {
       }
     });
     next.port.start();
-    return replaced;
-  }
-
-  /**
-   * Ends the lend named `lenderId`, resets its connections and tells its lender. Returns whether it ended the current
-   * lend, and does nothing, returning false, once another lend replaced it.
-   */
-  function release(lenderId: string): boolean {
-    return current?.lenderId === lenderId && end();
+    return {
+      replaced,
+      /**
+       * Ends this lend, resets its connections and tells its lender. Returns whether it ended the current lend, and does
+       * nothing, returning false, once the lend ended or another lend replaced it.
+       */
+      release: () => current === next && end(),
+    };
   }
 
   /** Ends the current lend, and tells whether there was one. */

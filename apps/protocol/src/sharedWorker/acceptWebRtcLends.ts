@@ -19,7 +19,7 @@ type Params = {
   /** The worker global, which hands the worker each tab's port. */
   scope: Pick<WorkerScope, 'addEventListener' | 'removeEventListener'>;
   /** The dialer the light client dials through, which holds the lend. */
-  relay: Pick<RelayWebRtcDialer, 'lend' | 'release'>;
+  relay: Pick<RelayWebRtcDialer, 'lend'>;
   /** Grants the worker a lender's lock once the lender's page lets it go. */
   locks: Pick<LockManager, 'request'>;
 };
@@ -56,14 +56,15 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: (
   }
 
   function lend({ lenderId, port, certificateSha256 }: WebRtcLendHandOver): void {
-    if (relay.lend({ lenderId, port, certificateSha256: new Uint8Array(certificateSha256) })) {
+    const { replaced, release } = relay.lend({ port, certificateSha256: new Uint8Array(certificateSha256) });
+    if (replaced) {
       webRtcLendMetric.count({ outcome: 'ended', reason: 'replaced' });
     }
     webRtcLendMetric.count({ outcome: 'started', reason: 'handed_over' });
     locks
       .request(toLenderLockName(lenderId), () => {
         // A lender already replaced was counted as it was replaced.
-        if (relay.release(lenderId)) {
+        if (release()) {
           webRtcLendMetric.count({ outcome: 'ended', reason: 'lender_gone' });
         }
       })
@@ -76,7 +77,7 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params): { dispose: (
           reason: 'lender_lock',
           message: `${WORKER_LOG_TAG} Could not watch the WebRTC lender's lock`,
         });
-        relay.release(lenderId);
+        release();
       });
   }
 }

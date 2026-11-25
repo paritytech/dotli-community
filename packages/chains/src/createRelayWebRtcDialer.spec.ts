@@ -21,7 +21,7 @@ function createRecordingEvents() {
 }
 
 /** Lends `relay` a tab played by the test, which records each call it hears and reports events back. */
-function lendTab(relay: RelayWebRtcDialer, lenderId: string, certificateSha256 = Uint8Array.of(1, 2, 3)) {
+function lendTab(relay: RelayWebRtcDialer, certificateSha256 = Uint8Array.of(1, 2, 3)) {
   const { port1, port2 } = new MessageChannel();
   onTestFinished(() => {
     port1.close();
@@ -32,9 +32,10 @@ function lendTab(relay: RelayWebRtcDialer, lenderId: string, certificateSha256 =
     calls.push(readCall(data));
   });
   port2.start();
-  relay.lend({ lenderId, port: port1, certificateSha256 });
+  const { release } = relay.lend({ port: port1, certificateSha256 });
   return {
     port: port2,
+    release,
     calls,
     report(event: LenderEvent) {
       port2.postMessage(event);
@@ -74,7 +75,7 @@ describe('createRelayWebRtcDialer', () => {
   it('As the light client, I dial through the lending tab and hear its connection events', async () => {
     // Given
     const relay = createRelayWebRtcDialer();
-    const tab = lendTab(relay, 'a', Uint8Array.of(9, 9));
+    const tab = lendTab(relay, Uint8Array.of(9, 9));
     const { events, reported } = createRecordingEvents();
     relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, events);
     relay.openOutSubstream(7);
@@ -112,7 +113,7 @@ describe('createRelayWebRtcDialer', () => {
   it('As the light client, I send bytes the tab receives as they were when I sent them', async () => {
     // Given
     const relay = createRelayWebRtcDialer();
-    const tab = lendTab(relay, 'a');
+    const tab = lendTab(relay);
     relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, createRecordingEvents().events);
     const wasmMemory = Uint8Array.of(1, 2, 3);
 
@@ -133,7 +134,7 @@ describe('createRelayWebRtcDialer', () => {
   it('As the light client, I hear nothing more of a connection I closed', async () => {
     // Given
     const relay = createRelayWebRtcDialer();
-    const tab = lendTab(relay, 'a');
+    const tab = lendTab(relay);
     const closed = createRecordingEvents();
     const open = createRecordingEvents();
     relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, closed.events);
@@ -154,12 +155,12 @@ describe('createRelayWebRtcDialer', () => {
   it('As the light client, I hear my connections reset, stop dialing and tell the tab its lend ended once it is released', async () => {
     // Given
     const relay = createRelayWebRtcDialer();
-    const tab = lendTab(relay, 'a');
+    const tab = lendTab(relay);
     const { events, reported } = createRecordingEvents();
     relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, events);
 
     // When
-    relay.release('a');
+    tab.release();
 
     // Then
     expect(reported).toEqual([['connectionReset']]);
@@ -172,12 +173,12 @@ describe('createRelayWebRtcDialer', () => {
   it('As the light client, I hear the connections of the old tab reset, tell it its lend ended, and dial through a tab that lends in its place', async () => {
     // Given
     const relay = createRelayWebRtcDialer();
-    const oldTab = lendTab(relay, 'a');
+    const oldTab = lendTab(relay);
     const old = createRecordingEvents();
     relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, old.events);
 
     // When
-    const newTab = lendTab(relay, 'b', Uint8Array.of(8));
+    const newTab = lendTab(relay, Uint8Array.of(8));
     relay.dial(8, '192.0.2.8', 30333, REMOTE_SHA256, createRecordingEvents().events);
 
     // Then
@@ -194,11 +195,12 @@ describe('createRelayWebRtcDialer', () => {
   it('As the light client, I am told whether a lend replaced one and whether a release ended the current lend', () => {
     // Given
     const relay = createRelayWebRtcDialer();
-    const lend = (lenderId: string) =>
-      relay.lend({ lenderId, port: new MessageChannel().port1, certificateSha256: Uint8Array.of(1) });
+    const lend = () => relay.lend({ port: new MessageChannel().port1, certificateSha256: Uint8Array.of(1) });
 
     // When
-    const results = [lend('a'), lend('b'), relay.release('a'), relay.release('b'), relay.release('b')];
+    const a = lend();
+    const b = lend();
+    const results = [a.replaced, b.replaced, a.release(), b.release(), b.release()];
 
     // Then
     expect(results).toEqual([false, true, false, true, false]);
@@ -207,13 +209,13 @@ describe('createRelayWebRtcDialer', () => {
   it('As the light client, I keep dialing through the current tab when an earlier lend is released', () => {
     // Given
     const relay = createRelayWebRtcDialer();
-    lendTab(relay, 'a');
-    lendTab(relay, 'b', Uint8Array.of(8));
+    const earlier = lendTab(relay);
+    lendTab(relay, Uint8Array.of(8));
     const { events, reported } = createRecordingEvents();
     relay.dial(8, '192.0.2.8', 30333, REMOTE_SHA256, events);
 
     // When
-    relay.release('a');
+    earlier.release();
 
     // Then
     expect(relay.localCertificateSha256()).toEqual(Uint8Array.of(8));

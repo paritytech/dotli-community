@@ -12,9 +12,8 @@ import type { ConnectEvent } from './createPortServer.js';
 
 type MessageListener = (event: { readonly data: unknown }) => void;
 
-/** What the relay was asked, in order. */
-type RelayCall =
-  { kind: 'lend'; lenderId: string; certificateSha256: number[] } | { kind: 'release'; lenderId: string };
+/** What the relay was asked, in order, with a release naming its lend by the order the lends came in. */
+type RelayCall = { kind: 'lend'; certificateSha256: number[] } | { kind: 'release'; lend: number };
 
 describe('acceptWebRtcLends', () => {
   it('As a light client in the SharedWorker, I dial through the tab that hands over its dialer, and stop once its page goes away', async () => {
@@ -33,8 +32,8 @@ describe('acceptWebRtcLends', () => {
 
     // Then the relay held the lend until then, and the lend counted its start and end
     expect(worker.calls).toEqual([
-      { kind: 'lend', lenderId: 'a', certificateSha256: [1, 2] },
-      { kind: 'release', lenderId: 'a' },
+      { kind: 'lend', certificateSha256: [1, 2] },
+      { kind: 'release', lend: 0 },
     ]);
     expect(worker.metrics.counted('webrtc.lend')).toEqual([
       { outcome: 'started', reason: 'handed_over' },
@@ -53,9 +52,9 @@ describe('acceptWebRtcLends', () => {
 
     // Then the relay was told to release the replaced lend, which it leaves alone, and the replaced one ended once
     expect(worker.calls).toEqual([
-      { kind: 'lend', lenderId: 'a', certificateSha256: [] },
-      { kind: 'lend', lenderId: 'b', certificateSha256: [] },
-      { kind: 'release', lenderId: 'a' },
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'release', lend: 0 },
     ]);
     expect(worker.metrics.counted('webrtc.lend')).toEqual([
       { outcome: 'started', reason: 'handed_over' },
@@ -108,8 +107,8 @@ describe('acceptWebRtcLends', () => {
       { outcome: 'error', reason: 'lender_lock' },
     ]);
     expect(worker.calls).toEqual([
-      { kind: 'lend', lenderId: 'a', certificateSha256: [] },
-      { kind: 'release', lenderId: 'a' },
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'release', lend: 0 },
     ]);
   });
 });
@@ -124,7 +123,8 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
   const calls: RelayCall[] = [];
   const locks = createFakeLocks(lockFailure);
   const metrics = bindRecordingSentry({ onFinished: onTestFinished });
-  let current: string | null = null;
+  let lends = 0;
+  let current: number | null = null;
 
   const { dispose } = acceptWebRtcLends({
     scope: {
@@ -136,19 +136,23 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
       },
     },
     relay: {
-      lend: ({ lenderId, certificateSha256 }: WebRtcLender) => {
-        calls.push({ kind: 'lend', lenderId, certificateSha256: [...certificateSha256] });
+      lend: ({ certificateSha256 }: WebRtcLender) => {
+        calls.push({ kind: 'lend', certificateSha256: [...certificateSha256] });
+        const lend = lends;
+        lends += 1;
         const replaced = current !== null;
-        current = lenderId;
-        return replaced;
-      },
-      release: (lenderId: string) => {
-        calls.push({ kind: 'release', lenderId });
-        const ended = current === lenderId;
-        if (ended) {
-          current = null;
-        }
-        return ended;
+        current = lend;
+        return {
+          replaced,
+          release: () => {
+            calls.push({ kind: 'release', lend });
+            const ended = current === lend;
+            if (ended) {
+              current = null;
+            }
+            return ended;
+          },
+        };
       },
     },
     locks: locks.manager,
