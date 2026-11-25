@@ -72,6 +72,8 @@ flowchart LR
   The start keeps a copy at one of these points:
   - once the start opened it
   - once it started again from it after a refusal, or a refresh checked its specs
+- **Test bootnodes:** a by-hand test build may name extra bootnodes per genesis hash in a build value. The light client
+  adds them to its chains, and a build without the value carries no code for it.
 - **WebRTC dialer:** dials WebRTC direct peers for the light client over the browser's peer connection. One certificate
   serves every connection, so its hash is known before a dial. A context hands the dialer to its light client, and one
   that hands none dials no WebRTC peer. It loads with the light client, off the boot path. A caller can wait for its

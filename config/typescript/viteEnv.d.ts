@@ -10,6 +10,7 @@ interface ImportMetaEnv {
   readonly VITE_COMMIT_SHA?: string;
   readonly VITE_SENTRY_RELEASE?: string;
   readonly VITE_DESKTOP_DOWNLOAD_URL?: string;
+  readonly VITE_LIGHT_CLIENT_BOOTNODES?: string;
   readonly VITE_METRICS?: string;
   readonly VITE_NETWORKS?: string;
   readonly VITE_RESOLUTION_SAMPLE_RATE?: string;

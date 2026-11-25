@@ -4,7 +4,7 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { bindRecordingSentry } from '@dotli/metrics/testing';
 import type { LightClientDeps } from './createLightClient.js';
-import { createLightClientDeps } from './createLightClientDeps.js';
+import { createLightClientDeps, parseBootnodes } from './createLightClientDeps.js';
 
 describe('createLightClientDeps', () => {
   // No case starts the light client, so none loads the stack.
@@ -58,5 +58,26 @@ describe('createLightClientDeps', () => {
 
     // Then
     expect(metrics.gauges).toEqual([{ name: 'dotli.smoldot.active', value: 1, unit: 'none', attributes: undefined }]);
+  });
+
+  it('As a tester, I build with bootnodes as a JSON object of genesis hash to multiaddrs and read them back', () => {
+    // When
+    const bootnodes = parseBootnodes('{"0xab":["/ip4/1.2.3.4/udp/30333/webrtc-direct"]}');
+
+    // Then
+    expect(bootnodes).toEqual({ '0xab': ['/ip4/1.2.3.4/udp/30333/webrtc-direct'] });
+  });
+
+  it.each([
+    { shape: 'text that is not JSON', raw: 'relay', message: /not JSON: relay/ },
+    { shape: 'an array', raw: '["/ip4/1.2.3.4"]', message: /must be an object/ },
+    { shape: 'a chain with no address list', raw: '{"0xab":"/ip4/1.2.3.4"}', message: /0xab must be an array/ },
+    { shape: 'a chain with a non-string address', raw: '{"0xab":[1]}', message: /0xab must be an array/ },
+  ])('As a tester, I build with bootnodes given as $shape and the parse throws naming it', ({ raw, message }) => {
+    // When
+    const parse = () => parseBootnodes(raw);
+
+    // Then
+    expect(parse).toThrow(message);
   });
 });

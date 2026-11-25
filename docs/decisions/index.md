@@ -165,6 +165,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [a11y-check-a-story-file-does-not-need](a11y-check-a-story-file-does-not-need.md): a story file's axe check costs time
   or fails where it has nothing to find, such as stories that drive a component at capacity near the test timeout, or
   the contrast rule on text inside a decorative, `aria-hidden` background graphic.
+- [by-hand-spec-kept-out-of-ci](by-hand-spec-kept-out-of-ci.md): a Playwright spec run by hand needs a special build
+  or live third-party network nodes, and CI must not run it.
 - [check-scores-an-input-it-cannot-fully-read](check-scores-an-input-it-cannot-fully-read.md): a check that scores a
   measured value, such as text contrast, meets an input it cannot fully read, such as what shows through a translucent
   blurred layer, and the question is when it gives up and when it still scores.
@@ -181,6 +183,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [test-for-where-a-view-keeps-its-scroll](test-for-where-a-view-keeps-its-scroll.md): a scrolled view keeps the reader
   at a place, such as the newest message, as its content or size changes, and the only story test needs heavy browser
   setup, so the question is whether to keep the plays, move the logic behind a unit spec or test it not at all.
+- [test-only-setting-in-a-worker](test-only-setting-in-a-worker.md): a test needs a setting production must never act
+  on, read by code in a worker that has no session storage and no page globals.
 - [tooling-package-extends-storybook](tooling-package-extends-storybook.md): a local tooling package adds behaviour to
   the repo's one Storybook, such as a custom rule an addon runs, and the question is how the Storybook takes it in and
   where else it may be imported.

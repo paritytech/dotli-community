@@ -298,6 +298,20 @@ describe('createLightClient', () => {
     expect(chainHooks.onHalt).not.toHaveBeenCalled();
   });
 
+  it('As a tester on a build with extra bootnodes, I open a chain and the engine starts with those bootnodes', async () => {
+    // Given
+    const bootnodes = { [relay]: ['/dns/relay.example/tcp/443/wss/p2p/12D3KooW'] };
+    client = createLightClient(createDeps(engine, { bootnodes }));
+    const chainHooks = createMockHooks();
+
+    // When
+    open(chainHooks);
+    await chainHooks.reported('connected');
+
+    // Then
+    expect(engine.options?.bootnodes).toEqual(bootnodes);
+  });
+
   it('As a dotli integrator, I open two connections to one chain and only the first reports its sync', async () => {
     // Given a light client whose sync reporter counts the taps it attaches
     const attachChainSync = createCountingAttach();
