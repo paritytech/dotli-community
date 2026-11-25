@@ -9,7 +9,6 @@
 import type { WebRtcLenderModule } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
 import { createReporter } from '@dotli/metrics';
-import { createDeferred } from '@dotli/shared';
 
 import { FRAME_LOG_TAG } from '../kit/frameLogTag.js';
 import { toElectionLockName, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
@@ -50,10 +49,8 @@ export async function lendWebRtcToWorker({
   loadLender,
   createLenderId = () => crypto.randomUUID(),
 }: Params): Promise<void> {
-  const linkEnd = createDeferred<undefined>();
   const withdraw = new AbortController();
   const stopWatchingLink = workerStatus.onEnd(() => {
-    linkEnd.resolve(undefined);
     withdraw.abort();
   });
   const { signal } = withdraw;
@@ -61,7 +58,7 @@ export async function lendWebRtcToWorker({
   try {
     await locks.request(toElectionLockName(network, workerUrl), { signal }, lend);
   } catch (error: unknown) {
-    // A tab still waiting for the lock as its link ended withdrew, which is no failure.
+    // A tab whose link ended withdrew, whether it still waited for the lock or lent, which is no failure.
     if (signal.aborted && error === signal.reason) {
       return;
     }
@@ -107,13 +104,8 @@ export async function lendWebRtcToWorker({
         certificateSha256: certificateSha256.slice().buffer,
         port: port2,
       };
-      const lending = lender.lend(port1);
-      try {
-        workerPort.postMessage(handOver, [port2, handOver.certificateSha256]);
-        await Promise.race([linkEnd.promise, lending.ended]);
-      } finally {
-        lending.stop();
-      }
+      workerPort.postMessage(handOver, [port2, handOver.certificateSha256]);
+      await lender.lend(port1, { signal });
     });
   }
 }

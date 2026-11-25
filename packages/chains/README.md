@@ -85,9 +85,10 @@ flowchart LR
   `ArrayBuffer`s. It touches no peer connection, so a worker imports it from the entry.
 - **Lender side:** the lending tab builds a lender, which builds its own WebRTC dialer and gives its caller the dialer's
   certificate. The lender runs each call it hears on its port on that dialer, and posts each connection event back.
-  Calls and events of a connection the dialer no longer holds go nowhere. Stopping the lend, or hearing `end` from the
-  relay, closes the port and every connection the dialer holds, and settles the lend's end for its caller. It loads with
-  its dialer through `loadWebRtcLender`, so a tab that never lends loads neither.
+  Calls and events of a connection the dialer no longer holds go nowhere. Its caller's signal firing, or hearing `end`
+  from the relay, closes the port and every connection the dialer holds. The lend resolves on `end` and rejects with the
+  signal's reason on an abort. It loads with its dialer through `loadWebRtcLender`, so a tab that never lends loads
+  neither.
 - **Gateway providers:** reconnect and replay subscriptions. They never import smoldot.
 - **Pool:** each lease is a consumer. A chain closes after its last lease, or at once when it halts. Watchers hear each
   change once the call that made it has returned, so one that asks the pool for a chain finds the pool settled.

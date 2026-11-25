@@ -28,19 +28,25 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
   };
 
   /**
-   * Lends the dialer over `port`, the lender's end of the lend's port, until the returned `stop` is called or the relay
-   * ends the lend. Either closes the port and every connection the lend dialed, and settles `ended`. Calling the stop
-   * again does nothing.
+   * Lends the dialer over `port`, the lender's end of the lend's port, until the relay ends the lend or `signal`
+   * fires. Either closes the port and every connection the lend dialed.
+   *
+   * Resolves once the relay ended the lend. Rejects with `signal.reason` once the signal fires, at once when it already
+   * has.
    */
-  function lend(port: LenderPort<LenderEvent, LenderCall>) {
+  function lend(port: LenderPort<LenderEvent, LenderCall>, { signal }: { signal: AbortSignal }): Promise<void> {
     const ended = createDeferred<undefined>();
 
     port.addEventListener('message', ({ data }) => {
       run(data);
     });
     port.start();
+    signal.addEventListener('abort', withdraw);
+    if (signal.aborted) {
+      withdraw();
+    }
 
-    return { ended: ended.promise, stop };
+    return ended.promise;
 
     function run(call: LenderCall): void {
       switch (call.kind) {
@@ -67,6 +73,7 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
           return;
         case 'end':
           stop();
+          ended.resolve(undefined);
           return;
       }
     }
@@ -93,10 +100,15 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
       };
     }
 
+    function withdraw(): void {
+      stop();
+      ended.reject(signal.reason);
+    }
+
     function stop(): void {
+      signal.removeEventListener('abort', withdraw);
       port.close();
       dialer.dispose();
-      ended.resolve(undefined);
     }
   }
 }

@@ -47,8 +47,8 @@ function createFakeDialer() {
   };
 }
 
-/** Starts a lend of a fake dialer, with the relay's end played by the test. */
-function startLend() {
+/** Starts a lend of a fake dialer, with the relay's end and the caller's signal played by the test. */
+function startLend({ withdrawn = false }: { withdrawn?: boolean } = {}) {
   const fake = createFakeDialer();
   const { port1: relayPort, port2: lenderPort } = new MessageChannel();
   onTestFinished(() => {
@@ -60,13 +60,23 @@ function startLend() {
     heard.push(data.kind === 'data' ? { ...data, data: Array.from(new Uint8Array(data.data)) } : data);
   });
   relayPort.start();
-  const { ended, stop } = createWebRtcLender({ dialer: fake.dialer }).lend(lenderPort);
+  const caller = new AbortController();
+  const reason = new Error('the caller withdrew');
+  if (withdrawn) {
+    caller.abort(reason);
+  }
+  const portClosed = once(relayPort, 'close');
+  const ended = createWebRtcLender({ dialer: fake.dialer }).lend(lenderPort, { signal: caller.signal });
   return {
     ...fake,
     relayPort,
     heard,
     ended,
-    stop,
+    reason,
+    portClosed,
+    withdraw() {
+      caller.abort(reason);
+    },
     ask(call: LenderCall, transfer: ArrayBuffer[] = []) {
       relayPort.postMessage(call, transfer);
     },
@@ -133,7 +143,7 @@ describe('createWebRtcLender', () => {
     });
   });
 
-  it('As a lending tab, I close the port and every connection I dialed when the lend stops, let my caller know, and post nothing more', async () => {
+  it('As a lending tab whose caller withdraws, I close the port and every connection I dialed, reject with its reason, and post nothing more', async () => {
     // Given
     const lend = startLend();
     lend.dial(7);
@@ -142,15 +152,13 @@ describe('createWebRtcLender', () => {
       expect(lend.calls).toHaveLength(2);
     });
     const events = lend.events(7);
-    const portClosed = once(lend.relayPort, 'close');
 
     // When
-    lend.stop();
-    lend.stop();
+    lend.withdraw();
     events.connectionReset();
 
     // Then
-    await Promise.all([portClosed, lend.ended]);
+    await Promise.all([lend.portClosed, expect(lend.ended).rejects.toBe(lend.reason)]);
     expect({ calls: lend.calls.slice(2), heard: lend.heard }).toEqual({
       calls: [
         ['close', 7],
@@ -167,13 +175,22 @@ describe('createWebRtcLender', () => {
     await vi.waitFor(() => {
       expect(lend.calls).toHaveLength(1);
     });
-    const portClosed = once(lend.relayPort, 'close');
 
     // When
     lend.ask({ kind: 'end' });
 
     // Then
-    await Promise.all([portClosed, lend.ended]);
+    await Promise.all([lend.portClosed, lend.ended]);
     expect(lend.calls.slice(1)).toEqual([['close', 7]]);
+  });
+
+  it('As a lending tab whose caller already withdrew, I close the port at once and reject with its reason', async () => {
+    // Given a caller that withdrew before the lend started
+
+    // When
+    const lend = startLend({ withdrawn: true });
+
+    // Then
+    await Promise.all([lend.portClosed, expect(lend.ended).rejects.toBe(lend.reason)]);
   });
 });

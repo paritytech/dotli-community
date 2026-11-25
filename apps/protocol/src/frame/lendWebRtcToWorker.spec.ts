@@ -48,12 +48,12 @@ describe('lendWebRtcToWorker', () => {
     tab.endLink();
     await tab.done;
 
-    // Then its lend stopped, and the next tab can be elected
-    expect(tab.lends.map(lend => lend.stopped)).toEqual([true]);
+    // Then its lend was withdrawn, and the next tab can be elected
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true]);
     expect(tab.locks.held()).toEqual([]);
   });
 
-  it('As a tab elected lender whose lend the worker ends, I stop lending and free both locks so the next tab can lend', async () => {
+  it('As a tab elected lender whose lend the worker ends, I free both locks so the next tab can lend', async () => {
     // Given a tab that lends
     const tab = startTab({ certificateSha256: new Uint8Array([1]) });
     await tab.posted;
@@ -62,8 +62,7 @@ describe('lendWebRtcToWorker', () => {
     tab.endLend();
     await tab.done;
 
-    // Then its lend stopped, and the next tab can be elected
-    expect(tab.lends.map(lend => lend.stopped)).toEqual([true]);
+    // Then the next tab can be elected
     expect(tab.locks.held()).toEqual([]);
   });
 
@@ -155,32 +154,35 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
   const locks = createFakeLocks();
   const releaseOther = electionHeldByAnother ? locks.occupy(ELECTION_LOCK) : () => undefined;
   const posted = createDeferred<Posted>();
-  const lends: { port: unknown; stopped: boolean; end: () => void }[] = [];
+  const lends: { port: unknown; withdrawn: boolean; end: () => void }[] = [];
   const linkEnds = new Set<(end: WorkerEnd) => void>();
   let loads = 0;
 
   const lenderModule: LenderModule = {
     createWebRtcLender: () => ({
       certificateSha256: Promise.resolve(certificateSha256),
-      lend: port => {
+      lend: (port, { signal }) => {
         if (lendFailure !== undefined) {
           throw lendFailure;
         }
         const ended = createDeferred<undefined>();
         const lend = {
           port,
-          stopped: false,
+          withdrawn: false,
           end: () => {
             ended.resolve(undefined);
           },
         };
         lends.push(lend);
-        return {
-          ended: ended.promise,
-          stop: () => {
-            lend.stopped = true;
-          },
+        const withdraw = () => {
+          lend.withdrawn = true;
+          ended.reject(signal.reason);
         };
+        signal.addEventListener('abort', withdraw);
+        if (signal.aborted) {
+          withdraw();
+        }
+        return ended.promise;
       },
     }),
   };
