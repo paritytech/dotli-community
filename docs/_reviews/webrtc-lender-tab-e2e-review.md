@@ -107,3 +107,45 @@ and a missing file. No build and no Playwright run.
 ### Verdict
 
 - 0 blocking, 1 major (M1), 1 minor (m1). Mergeable once both are fixed.
+
+## Scoped re-review
+
+### Re-review 1
+
+Scope: 05a430c9 (`05a430c9^..05a430c9`), answering M1 and m1. Design: docs/_plans/webrtc-lender-tab-e2e-design.md.
+
+How the code was read: LSP `findReferences` on `parseBootnodeFile` reports "No LSP server available for file type: .ts",
+so its users were found with grep: `printBootnodes.ts` and `parseBootnodeFile.spec.ts`. `waitForBytesToGrow` is new and
+local to `webRtcPeers.spec.ts`. Each of these files was read whole. Check run: the vitest spec of `parseBootnodeFile`
+under Node 24, 5 passed. No build and no Playwright run.
+
+- **M1** fixed. `parseBootnodeFile.ts:40-42` throws `No '# <role>' heading, expected one of ...` when `addressesByRole`
+  is empty after the loop, so an empty or blank file now fails. `printBootnodes.ts` catches it, prefixes the path, prints
+  one line and sets exit code 1, so the `&&` chain of `test:webrtc` stops before `build:test`, as design line 59 asks.
+  The JSDoc names the new throw, and the spec's `it.each` gains the case `'a file with no heading'`.
+- **m1** fixed. `webRtcPeers.spec.ts:64-72` adds `waitForBytesToGrow(frame, tab)`, which samples its own baseline and
+  polls past it, so the `// Then` block at lines 104-109 holds only waits that assert and expects. Behaviour is the same:
+  the baseline is still taken right after `waitForPeerData`, with the same timeout.
+
+New findings: none. The diff also adds this review file, which no rule constrains.
+
+### Verdict
+
+- 0 blocking, 0 major, 0 minor new. M1 and m1 are fixed. Mergeable on these findings.
+
+### Outcome
+
+- Slices: 7475303f (bootnodes build value to `addBootnodes`), 38cf682f (address file reader, `test:webrtc`), c04a53be,
+  a373f277 and c96aff9b (the spec, its peer connection helper and its sync checks). The owner allowed the slices to run
+  with no stops. The owner asked for one change at a slice: the sync signal, answered "1 and 2", which became a373f277
+  and c96aff9b.
+- Questions to the owner: the setting's seam (recommended taken), how the spec stays out of CI (recommended taken), where
+  the address list lives (recommended taken), a workflow now or later (recommended taken), the sync signal (asked by the
+  main session, owner picked two options).
+- Oracle `PRECEDENT` calls: none. Cited rule: `dependency-for-a-lazily-started-engine`. No overturns.
+- Oracle dispatches: 6 (2 `ASK`, 3 `RECORD`, 1 more `RECORD` answered `NOT_KEPT`). Rules added:
+  `test-only-setting-in-a-worker`, `by-hand-spec-kept-out-of-ci`.
+- Findings: M1 confirmed by verification and fixed in 05a430c9. m1 fixed in 05a430c9. The scoped re-review raised none.
+- Live runs on paseo-next-v2 with the owner's addresses: passed at c96aff9b (24.5s) and at 05a430c9 (24.7s).
+- Time from the first message to the last commit: about 1 hour 10 minutes (first commit 10:22 after the design gate,
+  last commit 11:06).
