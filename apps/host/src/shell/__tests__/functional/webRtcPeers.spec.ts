@@ -3,11 +3,13 @@
 
 // The tab that lends the SharedWorker its WebRTC dialer connects live WebRTC peers, and the next tab of the same app
 // does once it closes. Run by hand with `npm run test:webrtc`, which builds with the bootnodes of the file at
-// WEBRTC_BOOTNODES. Two tabs of one URL share one SharedWorker, where two app subdomains would get one each.
+// WEBRTC_BOOTNODES. Tabs of every name share one SharedWorker, so a name no tab opened before loads through the light
+// client the remaining tab lends to.
 
 import { expect, type Frame } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
 import { setupTest } from '../../../../tests/functional/helpers/context.js';
+import type { CacheSeed } from '../../../../tests/functional/fixtures/settings.js';
 import {
   isProtocolFrameUrl,
   waitForFrame,
@@ -18,9 +20,16 @@ import {
   recordPeerConnections,
   type PeerConnectionView,
 } from '../../../../tests/functional/helpers/peerConnections.js';
+import { sharedWorkerIds } from '../../../../tests/functional/helpers/sharedWorkers.js';
 import { test } from '../../../../tests/functional/helpers/sharedModeReset.js';
 
 const APP_URL = `http://${DOMAIN}.localhost:${PORT}/`;
+
+/** A name the suite loads over the real network, which neither tab has opened. */
+const FRESH_URL = `http://browse.localhost:${PORT}/`;
+
+/** No cache answers the fresh name, so its load needs the chains. */
+const CACHES_OFF: CacheSeed = { skipCidCache: true, skipArchiveCache: true, skipWorkerCache: true };
 
 const BOOTNODES_FILE = process.env['WEBRTC_BOOTNODES'];
 
@@ -53,11 +62,14 @@ async function readConnectedBytes(frame: Frame): Promise<number> {
 
 // The app holds no chain, so the network panel draws no blocks for it. A connected peer keeps sending block
 // announcements and the light client's requests' answers, so bytes that go on arriving show the sync goes on.
-test('As a user who closes the tab whose WebRTC peers my light client syncs through, my other tab connects peers in its place that keep sending data', async ({
+test('As a user who closes the tab whose WebRTC peers my light client syncs through, my other tab connects peers in its place that keep sending data and the light client still opens a new app', async ({
   browser,
 }) => {
   // Given: the first tab lends its dialer and its peers send data, and a second tab of the same app has no peer yet
-  const { context, page: first } = await setupTest(browser, { backend: 'smoldot-shared-worker' });
+  const { context, page: first } = await setupTest(browser, {
+    backend: 'smoldot-shared-worker',
+    cacheSeed: CACHES_OFF,
+  });
   try {
     await recordPeerConnections(context);
     await first.goto(APP_URL);
@@ -69,11 +81,14 @@ test('As a user who closes the tab whose WebRTC peers my light client syncs thro
     await waitForRenderedSandbox(second, TIMEOUT_MS);
     const secondProtocol = await waitForFrame(second, isProtocolFrameUrl, TIMEOUT_MS);
     expect(await readPeerConnections(secondProtocol)).toEqual([]);
+    const workers = await sharedWorkerIds(browser);
 
-    // When: the first tab leaves through `pagehide`, as a closed tab does
+    // When: the first tab leaves through `pagehide`, as a closed tab does, and a new tab opens another name
     const closed = first.waitForEvent('close');
     await first.close({ runBeforeUnload: true });
     await closed;
+    const fresh = await context.newPage();
+    await fresh.goto(FRESH_URL);
 
     // Then
     await waitForPeerData(secondProtocol, 'the tab that took the lend');
@@ -84,6 +99,9 @@ test('As a user who closes the tab whose WebRTC peers my light client syncs thro
         timeout: TIMEOUT_MS,
       })
       .toBeGreaterThan(bytesAtHandover);
+    await waitForRenderedSandbox(fresh, TIMEOUT_MS * 3);
+    await expect(fresh.getByTestId('error-page-title')).toHaveCount(0);
+    expect(await sharedWorkerIds(browser)).toEqual(workers);
   } finally {
     await context.close();
   }
