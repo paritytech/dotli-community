@@ -126,6 +126,8 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
     ...dialer,
     /** Resolves with the certificate's hash once it is ready, or with `null` when generating it failed. */
     waitForCertificateSha256: () => certificateSha256,
+    /** Closes every connection the dialer holds, as `close` does, so none reports a reset. */
+    dispose,
   };
 
   // eslint-disable-next-line @typescript-eslint/max-params -- WebRtcDialer fixes the signature
@@ -216,6 +218,13 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
   function close(connectionId: number): void {
     const connection = connections.get(connectionId);
     if (connection !== undefined) {
+      end(connection);
+    }
+  }
+
+  function dispose(): void {
+    // `end` deletes from the map it would iterate.
+    for (const connection of [...connections.values()]) {
       end(connection);
     }
   }

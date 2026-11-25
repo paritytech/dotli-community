@@ -551,6 +551,23 @@ describe('createWebRtcDialer', () => {
     expect({ reported, closed: peerConnection.closed }).toEqual({ reported: [], closed: true });
   });
 
+  it('As a lending tab, I dispose the dialer and every connection closes with nothing more heard', async () => {
+    // Given
+    const { dialer, peerConnections } = await createReadyDialer();
+    const { events, reported } = createRecordingEvents();
+    dialer.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, events);
+    dialer.dial(8, '192.0.2.8', 30333, REMOTE_SHA256, events);
+
+    // When
+    dialer.dispose();
+    for (const peerConnection of peerConnections) {
+      peerConnection.changeState('closed');
+    }
+
+    // Then
+    expect({ reported, closed: peerConnections.map(p => p.closed) }).toEqual({ reported: [], closed: [true, true] });
+  });
+
   it('As the light client, I call the dialer for connections and substreams it no longer holds and nothing happens', async () => {
     // Given
     const { dialer, peerConnection, reported } = await dialPeer();

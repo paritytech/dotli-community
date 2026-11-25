@@ -168,6 +168,7 @@ function startTab({ certificateSha256, electionHeldByAnother = false, loadFailur
       send: () => undefined,
       closeSubstream: () => undefined,
       close: () => undefined,
+      dispose: () => undefined,
     }),
     lendWebRtcDialer: ({ port }) => {
       if (lendFailure !== undefined) {

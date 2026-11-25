@@ -12,7 +12,7 @@ import type { BrowserWebRtcDialer, ConnectionEvents } from './createWebRtcDialer
 import type { LenderCall, LenderEvent, LenderPort } from './webRtcLenderMessages.js';
 
 type Params = {
-  dialer: Pick<BrowserWebRtcDialer, 'dial' | 'openOutSubstream' | 'send' | 'closeSubstream' | 'close'>;
+  dialer: Pick<BrowserWebRtcDialer, 'dial' | 'openOutSubstream' | 'send' | 'closeSubstream' | 'close' | 'dispose'>;
   /** The lender's end of the lend's port. */
   port: LenderPort<LenderEvent, LenderCall>;
 };
@@ -22,7 +22,6 @@ type Params = {
  * every connection the lend dialed, and settles `ended`. Calling the stop again does nothing.
  */
 export function lendWebRtcDialer({ dialer, port }: Params) {
-  const connections = new Set<number>();
   const ended = createDeferred<undefined>();
 
   port.addEventListener('message', ({ data }) => {
@@ -33,17 +32,8 @@ export function lendWebRtcDialer({ dialer, port }: Params) {
   return { ended: ended.promise, stop };
 
   function run(call: LenderCall): void {
-    if (call.kind === 'end') {
-      stop();
-      return;
-    }
-    // A call can cross a reset the lender already posted.
-    if (call.kind !== 'dial' && !connections.has(call.connectionId)) {
-      return;
-    }
     switch (call.kind) {
       case 'dial':
-        connections.add(call.connectionId);
         dialer.dial(
           call.connectionId,
           call.ip,
@@ -62,8 +52,10 @@ export function lendWebRtcDialer({ dialer, port }: Params) {
         dialer.closeSubstream(call.connectionId, call.substreamId);
         return;
       case 'close':
-        connections.delete(call.connectionId);
         dialer.close(call.connectionId);
+        return;
+      case 'end':
+        stop();
         return;
     }
   }
@@ -71,40 +63,28 @@ export function lendWebRtcDialer({ dialer, port }: Params) {
   function createEvents(connectionId: number): ConnectionEvents {
     return {
       connectionReset() {
-        if (connections.delete(connectionId)) {
-          port.postMessage({ kind: 'connectionReset', connectionId }, []);
-        }
+        port.postMessage({ kind: 'connectionReset', connectionId }, []);
       },
       data(substreamId, data) {
         // The dialer's view may share its buffer, which a transfer would detach.
         const buffer = data.slice().buffer;
-        post({ kind: 'data', connectionId, substreamId, data: buffer }, [buffer]);
+        port.postMessage({ kind: 'data', connectionId, substreamId, data: buffer }, [buffer]);
       },
       substreamOpened(substreamId, direction) {
-        post({ kind: 'substreamOpened', connectionId, substreamId, direction }, []);
+        port.postMessage({ kind: 'substreamOpened', connectionId, substreamId, direction }, []);
       },
       substreamReset(substreamId) {
-        post({ kind: 'substreamReset', connectionId, substreamId }, []);
+        port.postMessage({ kind: 'substreamReset', connectionId, substreamId }, []);
       },
       writable(substreamId, bytes) {
-        post({ kind: 'writable', connectionId, substreamId, bytes }, []);
+        port.postMessage({ kind: 'writable', connectionId, substreamId, bytes }, []);
       },
     };
   }
 
-  function post(event: LenderEvent, transfer: ArrayBuffer[]): void {
-    if (connections.has(event.connectionId)) {
-      port.postMessage(event, transfer);
-    }
-  }
-
   function stop(): void {
     port.close();
-    const held = [...connections];
-    connections.clear();
-    for (const connectionId of held) {
-      dialer.close(connectionId);
-    }
+    dialer.dispose();
     ended.resolve(undefined);
   }
 }

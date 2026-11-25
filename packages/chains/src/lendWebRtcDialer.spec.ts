@@ -23,7 +23,15 @@ function createFakeDialer() {
       calls.push(['send', connectionId, substreamId, Array.from(data)]),
     closeSubstream: (connectionId: number, substreamId: number) =>
       calls.push(['closeSubstream', connectionId, substreamId]),
-    close: (connectionId: number) => calls.push(['close', connectionId]),
+    close(connectionId: number) {
+      connections.delete(connectionId);
+      calls.push(['close', connectionId]);
+    },
+    dispose() {
+      for (const connectionId of [...connections.keys()]) {
+        dialer.close(connectionId);
+      }
+    },
   };
   return {
     dialer,
@@ -124,42 +132,6 @@ describe('lendWebRtcDialer', () => {
     });
   });
 
-  it('As a lending tab, I drop calls and events of a connection I no longer hold', async () => {
-    // Given
-    const lend = startLend();
-    lend.dial(7);
-    lend.dial(8);
-    lend.ask({ kind: 'close', connectionId: 8 });
-    await vi.waitFor(() => {
-      expect(lend.calls).toHaveLength(3);
-    });
-    lend.events(7).connectionReset();
-
-    // When
-    lend.ask({ kind: 'openOutSubstream', connectionId: 7 });
-    lend.events(7).substreamReset(0);
-    lend.events(8).connectionReset();
-    lend.ask({ kind: 'openOutSubstream', connectionId: 9 });
-    // A held connection's call and event, each sent after the dropped ones, mark where the drops would have arrived.
-    lend.dial(10);
-    await vi.waitFor(() => {
-      expect(lend.calls).toHaveLength(4);
-    });
-    lend.events(10).connectionReset();
-
-    // Then
-    await vi.waitFor(() => {
-      expect(lend.heard).toHaveLength(2);
-    });
-    expect({ call: lend.calls.at(-1), heard: lend.heard }).toEqual({
-      call: ['dial', 10, '192.0.2.7', 30333, Array.from(REMOTE_SHA256)],
-      heard: [
-        { kind: 'connectionReset', connectionId: 7 },
-        { kind: 'connectionReset', connectionId: 10 },
-      ],
-    });
-  });
-
   it('As a lending tab, I close the port and every connection I dialed when the lend stops, let my caller know, and post nothing more', async () => {
     // Given
     const lend = startLend();
@@ -168,12 +140,13 @@ describe('lendWebRtcDialer', () => {
     await vi.waitFor(() => {
       expect(lend.calls).toHaveLength(2);
     });
+    const events = lend.events(7);
     const portClosed = once(lend.relayPort, 'close');
 
     // When
     lend.stop();
     lend.stop();
-    lend.events(7).connectionReset();
+    events.connectionReset();
 
     // Then
     await Promise.all([portClosed, lend.ended]);
