@@ -60,6 +60,17 @@ async function readConnectedBytes(frame: Frame): Promise<number> {
   return seen.reduce((sum, c) => sum + (c.state === 'connected' ? (c.bytesReceived ?? 0) : 0), 0);
 }
 
+/** Waits until the connected peers of `frame` have sent it more bytes than when the wait began. */
+async function waitForBytesToGrow(frame: Frame, tab: string): Promise<void> {
+  const start = await readConnectedBytes(frame);
+  await expect
+    .poll(() => readConnectedBytes(frame), {
+      message: `the connected peers of ${tab} stopped at ${String(start)} bytes`,
+      timeout: TIMEOUT_MS,
+    })
+    .toBeGreaterThan(start);
+}
+
 // The app holds no chain, so the network panel draws no blocks for it. A connected peer keeps sending block
 // announcements and the light client's requests' answers, so bytes that go on arriving show the sync goes on.
 test('As a user who closes the tab whose WebRTC peers my light client syncs through, my other tab connects peers in its place that keep sending data and the light client still opens a new app', async ({
@@ -92,13 +103,7 @@ test('As a user who closes the tab whose WebRTC peers my light client syncs thro
 
     // Then
     await waitForPeerData(secondProtocol, 'the tab that took the lend');
-    const bytesAtHandover = await readConnectedBytes(secondProtocol);
-    await expect
-      .poll(() => readConnectedBytes(secondProtocol), {
-        message: `the connected peers stopped at ${String(bytesAtHandover)} bytes after the second tab took the lend`,
-        timeout: TIMEOUT_MS,
-      })
-      .toBeGreaterThan(bytesAtHandover);
+    await waitForBytesToGrow(secondProtocol, 'the tab that took the lend');
     await waitForRenderedSandbox(fresh, TIMEOUT_MS * 3);
     await expect(fresh.getByTestId('error-page-title')).toHaveCount(0);
     expect(await sharedWorkerIds(browser)).toEqual(workers);

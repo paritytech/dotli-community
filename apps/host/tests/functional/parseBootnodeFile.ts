@@ -9,7 +9,7 @@ import { NETWORK_NAME_TO_SERVICES_CONFIG, type Network } from '@dotli/config/net
  * to multiaddrs, on the given network.
  *
  * Throws an `Error` naming the line on an unknown heading or an address before any heading, and naming the role on a
- * heading with no addresses.
+ * heading with no addresses, and when the text holds no heading at all.
  */
 export function parseBootnodeFile(text: string, network: Network): Record<string, string[]> {
   const addressesByRole = new Map<ChainRole, Set<string>>();
@@ -37,6 +37,9 @@ export function parseBootnodeFile(text: string, network: Network): Record<string
     current.add(line);
   }
 
+  if (addressesByRole.size === 0) {
+    throw new Error(`No '# <role>' heading, expected one of ${CHAIN_ROLES.join(', ')}`);
+  }
   const services = NETWORK_NAME_TO_SERVICES_CONFIG[network];
   const bootnodes: Record<string, string[]> = {};
   for (const [role, addresses] of addressesByRole) {

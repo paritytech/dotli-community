@@ -33,6 +33,7 @@ describe('parseBootnodeFile', () => {
     ],
     ['an address before any heading', '/ip4/1.1.1.1/a\n# relay\n/ip4/2.2.2.2/b', "'/ip4/1.1.1.1/a' on line 1"],
     ['a heading with no addresses', '# relay\n\n# people\n/ip4/2.2.2.2/b', "'# relay' has no addresses"],
+    ['a file with no heading', '\n\n', "No '# <role>' heading"],
   ])('As a developer, I write %s and the parse fails naming it', (_case, text, message) => {
     // When
     const parse = () => parseBootnodeFile(text, NETWORK);
