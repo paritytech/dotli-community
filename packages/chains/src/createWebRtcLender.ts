@@ -60,7 +60,7 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
     function run(call: LenderCall): void {
       switch (call.kind) {
         case 'dial':
-          // The dialer reported why it has no certificate, and the worker ends the lend once this tab lets go of it.
+          // The dialer reported why it has no certificate, so this tab steps out and the lend ends with it.
           if (dialer.localCertificateSha256() === null) {
             port.postMessage({ kind: 'connectionReset', connectionId: call.connectionId }, []);
             finish();
