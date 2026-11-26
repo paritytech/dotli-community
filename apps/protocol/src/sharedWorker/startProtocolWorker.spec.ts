@@ -88,6 +88,11 @@ type BootWorkerParams = {
   startService?: typeof startLightClientService;
 };
 
+type StartLifecycleParams = {
+  /** Hears each port the lifecycle lets go. Unset, each is recorded. */
+  onPortLetGo?: (port: WorkerPort) => void;
+};
+
 type AttachParams = {
   /** Whether the port fires `close`. It does by default. */
   closeEvent?: boolean;
@@ -369,6 +374,7 @@ async function bootWorker(
     },
     close,
   };
+  const portsLetGo: WorkerPort[] = [];
   const open = vi.fn<SpanOpen>(() => ({
     setAttributes: () => undefined,
     child: () => {
@@ -387,6 +393,9 @@ async function bootWorker(
     netBytes: readNetBytes === undefined ? undefined : { read: readNetBytes, startTicker: netBytesTicker.startTicker },
     timers,
     startService,
+    onPortLetGo: port => {
+      portsLetGo.push(port);
+    },
   });
   await light.presyncDone;
   return {
@@ -426,6 +435,8 @@ async function bootWorker(
     countConnectListeners: (): number => connectListeners.size,
     /** Disposes the worker, as `startProtocolWorker` returned it. */
     dispose: started.dispose,
+    /** Each port the worker said it let go, in order. */
+    portsLetGo,
   };
 
   function attach({ closeEvent = true }: AttachParams = {}) {
@@ -437,24 +448,21 @@ async function bootWorker(
     let closes = 0;
     let received = 0;
     const receivedWaits = createWaitList();
+    const workerPort = spyOnPort({
+      port: channel.port1,
+      posted,
+      onReceived() {
+        received += 1;
+        receivedWaits.check();
+      },
+      onClosed: () => {
+        closes += 1;
+      },
+      listeners,
+      closeEvent,
+    });
     for (const listener of [...connectListeners]) {
-      listener({
-        ports: [
-          spyOnPort({
-            port: channel.port1,
-            posted,
-            onReceived() {
-              received += 1;
-              receivedWaits.check();
-            },
-            onClosed: () => {
-              closes += 1;
-            },
-            listeners,
-            closeEvent,
-          }),
-        ],
-      });
+      listener({ ports: [workerPort] });
     }
     return {
       /** The iframe speaks through a bare transport, as the specs drive it. */
@@ -470,6 +478,8 @@ async function bootWorker(
         return {
           /** The tab's end of the port. */
           transport,
+          /** The worker's end of the port. */
+          workerPort,
           /** The worker's status as the tab hears it, subscribed on connect as an iframe does. */
           status: record({ transport, method: frame.status, start: undefined }),
           /** Every buffer the worker posted to this tab, as it was before the transfer detached it. */
@@ -517,13 +527,14 @@ async function bootWorker(
 
 /**
  * A worker lifecycle on its own, with a heartbeat and timers the test moves, a worker global that records its close,
- * and a record of each change in whether every tab asks for a pause.
+ * a record of each change in whether every tab asks for a pause, and a record of each port it let go.
  */
-function startLifecycle() {
+function startLifecycle({ onPortLetGo }: StartLifecycleParams = {}) {
   const heartbeat = createTestTicker();
   const timers = createManualTimers();
   const close = vi.fn<() => void>();
   const everyTabPaused: boolean[] = [];
+  const portsLetGo: WorkerPort[] = [];
   const lifecycle = createWorkerLifecycle({
     scope: { close },
     status: createFrameStatus(),
@@ -534,8 +545,13 @@ function startLifecycle() {
     onEveryTabPausedChange: paused => {
       everyTabPaused.push(paused);
     },
+    onPortLetGo:
+      onPortLetGo ??
+      (port => {
+        portsLetGo.push(port);
+      }),
   });
-  return { lifecycle, heartbeat, timers, close, everyTabPaused };
+  return { lifecycle, heartbeat, timers, close, everyTabPaused, portsLetGo };
 }
 
 /**
@@ -1155,6 +1171,20 @@ describe('protocol SharedWorker', () => {
     expect(worker.logs.map(line => line.message)).not.toContain('Port released');
   });
 
+  it("As the shared worker's entry, I hear the port of a tab that crashed let go", async () => {
+    // Given a ready tab on a synced worker
+    const worker = await bootWorker(createFakeLightClient());
+    const tab = worker.connect();
+    await waitForReady(tab);
+
+    // When its end of the port closes
+    tab.crash();
+    await worker.waitForLog('Port closed');
+
+    // Then the entry heard that port let go
+    expect(worker.portsLetGo).toEqual([tab.workerPort]);
+  });
+
   it('As a released tab that crashed, I close my port and the worker closes its end at once, with no message from me', async () => {
     // Given a tab whose port the worker released
     const worker = await bootWorker(createFakeLightClient());
@@ -1690,6 +1720,87 @@ describe('worker lifecycle', () => {
     // Then it is refused, and no scope was opened
     expect(thrown).toMatchObject({ message: 'The port is no longer served' });
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it('As the shared worker, I let go of a silent tab once, though I close its port later', () => {
+    // Given a lifecycle whose only tab stays silent
+    const { lifecycle, heartbeat, portsLetGo } = startLifecycle();
+    const session = openSession(lifecycle);
+
+    // When the heartbeat releases it, the tab then speaks, and the next beat closes its port
+    for (let round = 0; round <= HEARTBEAT_MISSED_BEATS; round++) {
+      heartbeat.tick();
+    }
+    session.speak();
+    heartbeat.tick();
+
+    // Then the port was let go once
+    expect(portsLetGo).toEqual([session.port]);
+  });
+
+  it('As the shared worker, I let go of a served tab whose port closes', () => {
+    // Given a lifecycle serving a tab
+    const { lifecycle, portsLetGo } = startLifecycle();
+    const session = openSession(lifecycle);
+
+    // When its port closes
+    session.leave();
+
+    // Then the port was let go
+    expect(portsLetGo).toEqual([session.port]);
+  });
+
+  it('As the shared worker, I am disposed and let go of each port I still served, but not again of one I released', () => {
+    // Given a lifecycle that released a silent tab and still serves one that speaks
+    const { lifecycle, heartbeat, portsLetGo } = startLifecycle();
+    const silent = openSession(lifecycle);
+    const speaking = openSession(lifecycle);
+    for (let round = 0; round <= HEARTBEAT_MISSED_BEATS; round++) {
+      speaking.speak();
+      heartbeat.tick();
+    }
+
+    // When the lifecycle is disposed
+    lifecycle.dispose();
+
+    // Then each port was let go once
+    expect(portsLetGo).toEqual([silent.port, speaking.port]);
+  });
+
+  it('As a dead shared worker, I close and let go of each port I served', async () => {
+    // Given a lifecycle serving a tab that heard its status
+    const { lifecycle, timers, portsLetGo } = startLifecycle();
+    const session = openSession(lifecycle);
+    lifecycle.addStatusSink(session, { send: () => undefined, interrupt: () => undefined });
+
+    // When the worker fails and its queued close runs
+    lifecycle.fail(new Error(FATAL));
+    await timers.advance(0);
+
+    // Then the port was let go
+    expect(portsLetGo).toEqual([session.port]);
+  });
+
+  it('As the shared worker whose let-go hearer throws, I report it and still shut the port', () => {
+    // Given a lifecycle serving a tab, whose let-go hearer throws
+    const reports = recordReports({ onFinished: onTestFinished });
+    const { lifecycle } = startLifecycle({
+      onPortLetGo: () => {
+        throw new Error('let-go failed');
+      },
+    });
+    const session = openSession(lifecycle);
+    const closePort = vi.spyOn(session.port, 'close');
+
+    // When the tab's port closes
+    const thrown = catchError(() => {
+      session.leave();
+    });
+
+    // Then nothing was thrown, the failure was reported, and the port was still shut
+    expect(thrown).toBeUndefined();
+    expect(reports.exceptions).toMatchObject([{ step: 'transition' }]);
+    expect(closePort).toHaveBeenCalledTimes(1);
   });
 
   it("As the shared worker, I am disposed while my first port's transport throws, and the failure is reported while my other port is still let go", () => {

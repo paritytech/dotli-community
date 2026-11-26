@@ -64,4 +64,6 @@ startProtocolWorker({
     onChainDetail: chainSync.onChainDetail,
     onChainSync: chainSync.onChainSync,
   },
+  // Nothing in this worker ends work tied to a tab's port yet.
+  onPortLetGo: () => undefined,
 });

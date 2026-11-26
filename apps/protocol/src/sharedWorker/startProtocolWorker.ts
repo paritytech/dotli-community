@@ -113,6 +113,8 @@ type Params = {
   timers?: Timers;
   /** Starts the light client's chains and name resolver. Defaults to the real one. */
   startService?: typeof startLightClientService;
+  /** Hears each tab's port the worker stops serving, once. A throw is reported, and the rest of the let-go still runs. */
+  onPortLetGo: Parameters<typeof createWorkerLifecycle>[0]['onPortLetGo'];
 };
 
 /**
@@ -130,6 +132,7 @@ export function startProtocolWorker({
   flush,
   timers,
   startService = startLightClientService,
+  onPortLetGo,
 }: Params): {
   /**
    * Lets go of every tab's port, stops hearing the light client and tabs that connect, and releases the chains the
@@ -152,6 +155,7 @@ export function startProtocolWorker({
     onEveryTabPausedChange: paused => {
       machine.update({ kind: 'everyTabPausedChanged', paused });
     },
+    onPortLetGo,
   });
   const handleConnect = createPortServer({
     lifecycle,
