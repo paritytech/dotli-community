@@ -29,7 +29,6 @@ import {
   type LightClientConnection,
   type LightClientEngine,
   type StartEngine,
-  type StartEngineParams,
 } from './startTruapiProvider.js';
 
 const report = createReporter({ flow: 'protocol' });
@@ -66,8 +65,6 @@ export type LightClientDeps = {
   debug?: boolean;
   /** Dials WebRTC peers. Without one the light client dials none. */
   webRtcDialer?: WebRtcDialer;
-  /** Multiaddrs added to each chain's bootnodes, by genesis hash. */
-  bootnodes?: StartEngineParams['bootnodes'];
   /** Defaults to truapi-provider's wasm. */
   start?: StartEngine;
   /** Defaults to the page's sync reporter. */
@@ -193,7 +190,6 @@ export function createLightClient({
   heartbeatMs = HEARTBEAT_DEFAULT_MS,
   debug = false,
   webRtcDialer,
-  bootnodes = {},
   start = startTruapiProvider,
   attachChainSync = pageChainSyncReporter.attachChainSync,
 }: LightClientDeps): LightClient {
@@ -386,7 +382,6 @@ export function createLightClient({
                   debug,
                   readStack,
                   webRtcDialer: webRtcDialer ?? null,
-                  bootnodes,
                 }),
               );
             }).then(

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The tab that lends the SharedWorker its WebRTC dialer connects live WebRTC peers, and the next tab of the same app
-// does once it closes. Run by hand with `npm run test:webrtc`, which builds with the bootnodes of the file at
-// WEBRTC_BOOTNODES, a JSON object of genesis hash to multiaddrs. Tabs of every name share one SharedWorker, so a name no
-// tab opened before loads through the light client the remaining tab lends to.
+// does once it closes. Run by hand with `npm run test:webrtc`, since the peers the light client discovers come and go.
+// Tabs of every name share one SharedWorker, so a name no tab opened before loads through the light client the
+// remaining tab lends to.
 
 import { expect, type Frame } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
@@ -31,9 +31,10 @@ const FRESH_URL = `http://browse.localhost:${PORT}/`;
 /** No cache answers the fresh name, so its load needs the chains. */
 const CACHES_OFF: CacheSeed = { skipCidCache: true, skipArchiveCache: true, skipWorkerCache: true };
 
-const BOOTNODES_FILE = process.env['WEBRTC_BOOTNODES'];
-
-test.skip(BOOTNODES_FILE === undefined, 'by hand only: needs live WebRTC bootnodes, run it with npm run test:webrtc');
+test.skip(
+  process.env['WEBRTC_PEERS'] === undefined,
+  'by hand only: needs live WebRTC peers, run it with npm run test:webrtc',
+);
 // Live nodes come and go, and a cold sync stalls now and then.
 test.describe.configure({ retries: 2 });
 test.setTimeout(TIMEOUT_MS * 8);
@@ -49,7 +50,7 @@ async function waitForPeerData(frame: Frame, tab: string): Promise<void> {
     const seen = await readPeerConnections(frame);
     expect(
       seen.some(isCarryingData),
-      `no WebRTC peer of ${String(BOOTNODES_FILE)} connected and sent bytes to ${tab}, which saw ${JSON.stringify(seen)}`,
+      `no WebRTC peer connected and sent bytes to ${tab}, which saw ${JSON.stringify(seen)}`,
     ).toBe(true);
   }).toPass({ timeout: TIMEOUT_MS * 2 });
 }

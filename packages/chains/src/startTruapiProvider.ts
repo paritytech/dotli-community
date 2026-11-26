@@ -43,8 +43,6 @@ export type StartEngineParams = {
   readStack: () => Promise<LightClientStackSource>;
   /** Dials WebRTC peers, or `null` to dial none. */
   webRtcDialer: WebRtcDialer | null;
-  /** Multiaddrs added to each chain's bootnodes, by genesis hash. */
-  bootnodes: Readonly<Record<string, readonly string[]>>;
 };
 
 export type StartEngine = (params: StartEngineParams) => Promise<LightClientEngine>;
@@ -64,8 +62,7 @@ export class LightClientCapError extends Error {
 /**
  * truapi-provider's wasm, loaded and built once per light client for the stack `readStack` gives, which loads beside the
  * wasm. Rejects when the wasm or the stack fails to load, when the engine refuses a descriptor or a light spec, when a
- * refused spec has no newer copy to start again from, when a light spec still cannot be fetched after its retries, or
- * when a genesis hash of `bootnodes` is invalid.
+ * refused spec has no newer copy to start again from, or when a light spec still cannot be fetched after its retries.
  */
 export async function startTruapiProvider({
   logLevel,
@@ -73,7 +70,6 @@ export async function startTruapiProvider({
   debug,
   readStack,
   webRtcDialer,
-  bootnodes,
 }: StartEngineParams): Promise<LightClientEngine> {
   const [, source] = await Promise.all([init({ module_or_path: wasmUrl }), readStack()]);
   setLogLevel(logLevel);
@@ -87,9 +83,6 @@ export async function startTruapiProvider({
     builder.setStorage(store);
   }
   builder.setWebRtcDialer(webRtcDialer);
-  for (const [genesis, addresses] of Object.entries(bootnodes)) {
-    builder.addBootnodes(genesis, [...addresses]);
-  }
   return withConnectionCapError(builder.build());
 }
 

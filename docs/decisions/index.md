@@ -168,8 +168,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
   or fails where it has nothing to find, such as stories that drive a component at capacity near the test timeout, or
   the contrast rule on text inside a decorative, `aria-hidden` background graphic.
 - [by-hand-spec-kept-out-of-ci](by-hand-spec-kept-out-of-ci.md): a Playwright spec run by hand needs a special build
-  or live third-party network nodes, CI must not run it, and the question is where it lives and how much tooling it
-  carries.
+  or live third-party network nodes, CI must not run it, and the question is where it lives and how much tooling and
+  build wiring it carries.
 - [check-scores-an-input-it-cannot-fully-read](check-scores-an-input-it-cannot-fully-read.md): a check that scores a
   measured value, such as text contrast, meets an input it cannot fully read, such as what shows through a translucent
   blurred layer, and the question is when it gives up and when it still scores.
