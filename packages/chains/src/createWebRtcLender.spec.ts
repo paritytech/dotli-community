@@ -7,14 +7,17 @@ import type { ConnectionEvents } from './createWebRtcDialer.js';
 import { createWebRtcLender } from './createWebRtcLender.js';
 import type { LenderCall, LenderEvent } from './webRtcLenderMessages.js';
 
+const LOCAL_SHA256 = Uint8Array.from({ length: 32 }, (_, index) => index);
 const REMOTE_SHA256 = Uint8Array.from({ length: 32 }, (_, index) => 255 - index);
 
-/** A browser dialer that records each call, and whose connection events the test reports. */
+/** A browser dialer that records each call, and whose connection events and certificate expiry the test reports. */
 function createFakeDialer() {
   const calls: unknown[][] = [];
   const connections = new Map<number, ConnectionEvents>();
+  let certificateSha256: Uint8Array | null = LOCAL_SHA256;
   const dialer = {
-    waitForCertificateSha256: () => Promise.resolve(null),
+    waitForCertificateSha256: () => Promise.resolve(LOCAL_SHA256),
+    localCertificateSha256: () => certificateSha256,
     dial(connectionId: number, ip: string, port: number, remoteSha256: Uint8Array, events: ConnectionEvents) {
       connections.set(connectionId, events);
       calls.push(['dial', connectionId, ip, port, Array.from(remoteSha256)]);
@@ -37,6 +40,9 @@ function createFakeDialer() {
   return {
     dialer,
     calls,
+    expire() {
+      certificateSha256 = null;
+    },
     events(connectionId: number): ConnectionEvents {
       const events = connections.get(connectionId);
       if (events === undefined) {
@@ -182,6 +188,26 @@ describe('createWebRtcLender', () => {
     // Then
     await Promise.all([lend.portClosed, lend.ended]);
     expect(lend.calls.slice(1)).toEqual([['close', 7]]);
+  });
+
+  it('As a lending tab whose certificate expired, I reset the next dial, close the port and every connection I dialed, and let my caller know', async () => {
+    // Given
+    const lend = startLend();
+    lend.dial(7);
+    await vi.waitFor(() => {
+      expect(lend.calls).toHaveLength(1);
+    });
+    lend.expire();
+
+    // When
+    lend.dial(8);
+
+    // Then
+    await Promise.all([lend.portClosed, lend.ended]);
+    expect({ calls: lend.calls.slice(1), heard: lend.heard }).toEqual({
+      calls: [['close', 7]],
+      heard: [{ kind: 'connectionReset', connectionId: 8 }],
+    });
   });
 
   it('As a lending tab whose caller already withdrew, I close the port at once and reject with its reason', async () => {

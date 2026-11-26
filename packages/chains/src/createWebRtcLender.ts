@@ -3,7 +3,8 @@
 
 /**
  * The lending tab's side of a WebRTC lend: it builds its own browser dialer, runs on it each call the relay sends over
- * the lend's port, and posts each connection event back.
+ * the lend's port, and posts each connection event back. A lender whose dialer has no certificate left ends the lend
+ * itself, so the next tab lends.
  */
 
 import { createDeferred } from '@dotli/shared';
@@ -15,7 +16,14 @@ type Params = {
   /** Defaults to the browser's dialer, which the lender builds at once and disposes as its lend stops. */
   dialer?: Pick<
     ReturnType<typeof createWebRtcDialer>,
-    'waitForCertificateSha256' | 'dial' | 'openOutSubstream' | 'send' | 'closeSubstream' | 'close' | 'dispose'
+    | 'waitForCertificateSha256'
+    | 'localCertificateSha256'
+    | 'dial'
+    | 'openOutSubstream'
+    | 'send'
+    | 'closeSubstream'
+    | 'close'
+    | 'dispose'
   >;
 };
 
@@ -28,10 +36,11 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
   };
 
   /**
-   * Lends the dialer over `port`, the lender's end of the lend's port, until the relay ends the lend or `signal`
-   * fires. Either closes the port and every connection the lend dialed.
+   * Lends the dialer over `port`, the lender's end of the lend's port, until the relay ends the lend, the relay asks
+   * for a dial once the dialer has no certificate, such as one that expired, or `signal` fires. Each closes the port
+   * and every connection the lend dialed. The refused dial resets first.
    *
-   * Resolves once the relay ended the lend. Rejects with `signal.reason` once the signal fires, at once when it already
+   * Resolves once the relay ended the lend or the lender stepped out of it. Rejects with `signal.reason` once the signal fires, at once when it already
    * has.
    */
   function lend(port: LenderPort<LenderEvent, LenderCall>, { signal }: { signal: AbortSignal }): Promise<void> {
@@ -51,6 +60,12 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
     function run(call: LenderCall): void {
       switch (call.kind) {
         case 'dial':
+          // The dialer reported why it has no certificate, and the worker ends the lend once this tab lets go of it.
+          if (dialer.localCertificateSha256() === null) {
+            port.postMessage({ kind: 'connectionReset', connectionId: call.connectionId }, []);
+            finish();
+            return;
+          }
           dialer.dial(
             call.connectionId,
             call.ip,
@@ -72,8 +87,7 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
           dialer.close(call.connectionId);
           return;
         case 'end':
-          stop();
-          ended.resolve(undefined);
+          finish();
           return;
       }
     }
@@ -98,6 +112,11 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
           port.postMessage({ kind: 'writable', connectionId, substreamId, bytes }, []);
         },
       };
+    }
+
+    function finish(): void {
+      stop();
+      ended.resolve(undefined);
     }
 
     function withdraw(): void {

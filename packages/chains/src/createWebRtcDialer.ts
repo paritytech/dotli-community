@@ -22,6 +22,8 @@ export type WebRtcBrowser = {
 export type LocalCertificate = {
   /** Its fingerprints, or `null` where the browser cannot list them. */
   fingerprints: readonly DtlsFingerprint[] | null;
+  /** When it expires, in milliseconds since the epoch. The browser refuses a peer connection with it from then on. */
+  expires: number;
   /** A new peer connection that presents this certificate. */
   createPeerConnection(): PeerConnection;
 };
@@ -59,6 +61,8 @@ export type ConnectionEvents = Pick<
 type Params = {
   /** Defaults to the browser's own WebRTC. */
   browser?: WebRtcBrowser;
+  /** The current time in milliseconds since the epoch. Defaults to the system clock. */
+  now?: () => number;
 };
 
 type Connection = {
@@ -82,7 +86,7 @@ const OPEN_WRITABLE_BYTES = 65536;
 
 const report = createReporter({ flow: 'protocol' });
 
-/** The dialer got no certificate, so the light client dials no WebRTC peer. */
+/** The dialer got no certificate, or its certificate expired, so the light client dials no WebRTC peer. */
 const webRtcCertificateMetric = defineCount<'error'>('webrtc.certificate');
 
 /** Negotiating a connection failed. It talks to no remote, so the dialer's SDP or the browser is at fault. */
@@ -99,10 +103,11 @@ const webRtcSendMetric = defineCount<'error'>('webrtc.send');
 
 /**
  * Builds the WebRTC dialer the light client dials through. It starts generating its certificate at once, and
- * `localCertificateSha256` returns `null` until that is done, or for good when it failed. No method throws for a
- * browser that refuses a call: the connection or substream the call belonged to resets through its events instead.
+ * `localCertificateSha256` returns `null` until that is done, or for good when it failed or once the certificate
+ * expired. No method throws for a browser that refuses a call: the connection or substream the call belonged to resets
+ * through its events instead.
  */
-export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params = {}) {
+export function createWebRtcDialer({ browser = createBrowserWebRtc(), now = Date.now }: Params = {}) {
   let ready: { certificate: LocalCertificate; sha256: Uint8Array } | null = null;
   const connections = new Map<number, Connection>();
 
@@ -122,7 +127,7 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
   );
 
   const dialer = {
-    localCertificateSha256: () => ready?.sha256 ?? null,
+    localCertificateSha256: () => getUsable()?.sha256 ?? null,
     dial,
     openOutSubstream,
     send,
@@ -146,7 +151,8 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
     remoteCertificateSha256: Uint8Array,
     events: ConnectionEvents,
   ): void {
-    if (ready === null) {
+    const usable = getUsable();
+    if (usable === null) {
       events.connectionReset();
       return;
     }
@@ -158,9 +164,10 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
     const target = { ip, port, remoteCertificateSha256: remoteCertificateSha256.slice() };
     let peerConnection: PeerConnection;
     try {
-      peerConnection = ready.certificate.createPeerConnection();
+      peerConnection = usable.certificate.createPeerConnection();
     } catch (error) {
-      // Each dial past the certificate's lifetime lands here, so it logs no line.
+      // A browser whose clock disagrees with `now` can refuse a certificate the dialer still holds, on every dial, so
+      // it logs no line.
       report.expected(error, { step: 'webrtc_peer_connection', metric: webRtcPeerConnectionMetric });
       events.connectionReset();
       return;
@@ -198,6 +205,21 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
         addChannel(connection, channel, 'inbound');
       }
     });
+  }
+
+  /** The certificate while it is ready and unexpired. Drops it for good, and reports why, once it expired. */
+  function getUsable() {
+    if (ready === null || now() < ready.certificate.expires) {
+      return ready;
+    }
+    ready = null;
+    report.expected(new Error('The WebRTC certificate expired'), {
+      step: 'webrtc_certificate',
+      metric: webRtcCertificateMetric,
+      reason: 'expired',
+      message: '[dot.li webrtc] The WebRTC certificate expired, so the light client dials no more WebRTC peers',
+    });
+    return null;
   }
 
   function openOutSubstream(connectionId: number): void {
@@ -402,6 +424,7 @@ function createBrowserWebRtc(): WebRtcBrowser {
       return {
         // Firefox has no getFingerprints.
         fingerprints: typeof certificate.getFingerprints === 'function' ? certificate.getFingerprints() : null,
+        expires: certificate.expires,
         createPeerConnection: () => new RTCPeerConnection({ certificates: [certificate] }),
       };
     },

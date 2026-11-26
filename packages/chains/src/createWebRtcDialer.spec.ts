@@ -110,7 +110,8 @@ function createFakePeerConnection(offerSdp: string) {
 }
 
 type FakeBrowserOptions = {
-  certificate?: () => Promise<Omit<LocalCertificate, 'createPeerConnection'>>;
+  /** A certificate whose `expires` is left out never expires. */
+  certificate?: () => Promise<Pick<LocalCertificate, 'fingerprints'> & Partial<Pick<LocalCertificate, 'expires'>>>;
   offerSdp?: string;
   gathersLoopbackCandidates?: boolean;
   /** What the browser throws as it constructs a peer connection, such as for an expired certificate. */
@@ -126,8 +127,9 @@ function createFakeBrowser({
   const peerConnections: FakePeerConnection[] = [];
   const browser: WebRtcBrowser = {
     generateCertificate: () =>
-      certificate().then(({ fingerprints }) => ({
+      certificate().then(({ fingerprints, expires = Number.POSITIVE_INFINITY }) => ({
         fingerprints,
+        expires,
         createPeerConnection() {
           if (peerConnectionError !== undefined) {
             throw peerConnectionError;
@@ -310,6 +312,31 @@ describe('createWebRtcDialer', () => {
     expect({ reported, expected: reports.expected }).toMatchObject({
       reported: [['connectionReset']],
       expected: [{ step: 'webrtc_peer_connection' }],
+    });
+  });
+
+  it('As the light client, I get no certificate hash and see a dial reset once the certificate expired, and the expiry is reported once', async () => {
+    // Given
+    const reports = recordReports({ onFinished: onTestFinished });
+    let time = 0;
+    const fake = createFakeBrowser({
+      certificate: () => Promise.resolve({ fingerprints: [{ algorithm: 'sha-256', value: LOCAL_HEX }], expires: 1000 }),
+    });
+    const dialer = createWebRtcDialer({ browser: fake.browser, now: () => time });
+    await dialer.waitForCertificateSha256();
+    const { events, reported } = createRecordingEvents();
+
+    // When
+    time = 1000;
+    const sha256 = dialer.localCertificateSha256();
+    dialer.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, events);
+
+    // Then
+    expect({ sha256, reported, peerConnections: fake.peerConnections, expected: reports.expected }).toMatchObject({
+      sha256: null,
+      reported: [['connectionReset']],
+      peerConnections: [],
+      expected: [{ step: 'webrtc_certificate' }],
     });
   });
 
