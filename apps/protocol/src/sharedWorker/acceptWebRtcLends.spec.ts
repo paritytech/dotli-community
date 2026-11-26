@@ -63,6 +63,64 @@ describe('acceptWebRtcLends', () => {
     ]);
   });
 
+  it('As a light client in the SharedWorker, I stop dialing through a tab once the worker lets go of its port, and its page going away later ends nothing more', async () => {
+    // Given a tab that handed over its dialer
+    const worker = startWorker();
+    const tab = worker.connect();
+    tab.post(handOver('a'));
+
+    // When the worker lets go of the tab's port, and the tab's page then goes away
+    worker.endLendOf(tab.port);
+    await worker.locks.free(toLenderLockName('a'));
+
+    // Then the lend was released at the let-go, and ended once
+    expect(worker.calls).toEqual([
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'release', lend: 0 },
+      { kind: 'release', lend: 0 },
+    ]);
+    expect(worker.metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'ended', reason: 'port_let_go' },
+    ]);
+  });
+
+  it('As a light client in the SharedWorker, I keep dialing through the newer lender when the worker lets go of the port of one it replaced', () => {
+    // Given a lend from one tab replaced by a lend from another
+    const worker = startWorker();
+    const replaced = worker.connect();
+    replaced.post(handOver('a'));
+    worker.connect().post(handOver('b'));
+
+    // When the worker lets go of the first tab's port
+    worker.endLendOf(replaced.port);
+
+    // Then the relay leaves the newer lend alone, and only the replaced one ended
+    expect(worker.calls).toEqual([
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'release', lend: 0 },
+    ]);
+    expect(worker.metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'ended', reason: 'replaced' },
+      { outcome: 'started', reason: 'handed_over' },
+    ]);
+  });
+
+  it('As a SharedWorker, I let go of the port of a tab that lent nothing and the lend of another tab holds', () => {
+    // Given a tab that lends, and a tab that never handed anything over
+    const worker = startWorker();
+    worker.connect().post(handOver('a'));
+    const idle = worker.connect();
+
+    // When the worker lets go of the idle tab's port
+    worker.endLendOf(idle.port);
+
+    // Then the lend was not released
+    expect(worker.calls).toEqual([{ kind: 'lend', certificateSha256: [] }]);
+  });
+
   it('As a SharedWorker, I ignore what else a tab posts on its port', () => {
     // Given a worker that accepts lends
     const worker = startWorker();
@@ -126,7 +184,7 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
   let lends = 0;
   let current: number | null = null;
 
-  const { dispose } = acceptWebRtcLends({
+  const { dispose, endLendOf } = acceptWebRtcLends({
     scope: {
       addEventListener: (_type, listener) => {
         connectListeners.add(listener);
@@ -163,7 +221,8 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
     locks,
     metrics,
     dispose,
-    /** Connects a tab, and returns how it posts on its worker port. */
+    endLendOf,
+    /** Connects a tab, and returns its worker port and how it posts on it. */
     connect() {
       const listeners = new Set<MessageListener>();
       const port = {
@@ -182,6 +241,7 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
         listener({ ports: [port] });
       }
       return {
+        port,
         post(data: unknown) {
           for (const listener of listeners) {
             listener({ data });

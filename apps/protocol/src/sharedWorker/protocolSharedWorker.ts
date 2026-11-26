@@ -40,7 +40,8 @@ const stackReader = createStackOfferReader();
 // A worker has no `RTCPeerConnection`, so its light client dials WebRTC through a tab that lends its own. It hears lends
 // as long as the worker's global lives, so the `dispose` it returns goes unused.
 const webRtcRelay = createRelayWebRtcDialer();
-acceptWebRtcLends({ scope: self, relay: webRtcRelay, locks: navigator.locks });
+const webRtcLends = acceptWebRtcLends({ scope: self, relay: webRtcRelay, locks: navigator.locks });
+
 // The worker lives as long as its global, so the `dispose` it returns goes unused.
 startProtocolWorker({
   scope: self,
@@ -64,6 +65,6 @@ startProtocolWorker({
     onChainDetail: chainSync.onChainDetail,
     onChainSync: chainSync.onChainSync,
   },
-  // Nothing in this worker ends work tied to a tab's port yet.
-  onPortLetGo: () => undefined,
+  // A lender the worker stopped hearing no longer dials for it.
+  onPortLetGo: webRtcLends.endLendOf,
 });

@@ -72,6 +72,9 @@ The page entry composes the source, which is grouped by runtime responsibility:
   and the worker's build, since Web Locks are shared by the whole origin.
 - The lender holds a second lock for as long as it lends. The worker waits on it, and when it frees, the worker resets
   every lent connection and drops the lend. The next tab in line then gets the election lock and lends.
+- The worker also drops the lend once it lets go of the port the lender handed it over on, as the heartbeat releases
+  that port, its tab closes it or the worker stops. Whichever end comes first drops the lend, and the other does
+  nothing.
 - A tab with no certificate steps out of the election, so the next tab tries. A tab whose link to the worker ends stops
   lending.
 - The worker tells the lender on the lend's port whenever it drops a lend, such as one whose lock it cannot watch. The
@@ -96,7 +99,7 @@ flowchart LR
   subgraph worker[SharedWorker]
     portServing["transport per port, accepts the tab"] --> scope[engine scope per port] --> workerPool[chain pool]
     workerPool --> workerSmoldot[smoldot]
-    workerSmoldot -- dials WebRTC --> webRtcRelay["WebRTC relay, reset when the lender's lock frees"]
+    workerSmoldot -- dials WebRTC --> webRtcRelay["WebRTC relay, reset when the lender's lock frees or its port is let go"]
   end
 ```
 
