@@ -113,12 +113,15 @@ type FakeBrowserOptions = {
   certificate?: () => Promise<Omit<LocalCertificate, 'createPeerConnection'>>;
   offerSdp?: string;
   gathersLoopbackCandidates?: boolean;
+  /** What the browser throws as it constructs a peer connection, such as for an expired certificate. */
+  peerConnectionError?: Error;
 };
 
 function createFakeBrowser({
   certificate = () => Promise.resolve({ fingerprints: [{ algorithm: 'sha-256', value: LOCAL_HEX }] }),
   offerSdp = OFFER,
   gathersLoopbackCandidates = true,
+  peerConnectionError,
 }: FakeBrowserOptions = {}) {
   const peerConnections: FakePeerConnection[] = [];
   const browser: WebRtcBrowser = {
@@ -126,6 +129,9 @@ function createFakeBrowser({
       certificate().then(({ fingerprints }) => ({
         fingerprints,
         createPeerConnection() {
+          if (peerConnectionError !== undefined) {
+            throw peerConnectionError;
+          }
           const peerConnection = createFakePeerConnection(offerSdp);
           peerConnections.push(peerConnection);
           return peerConnection;
@@ -288,6 +294,24 @@ describe('createWebRtcDialer', () => {
       expect({ reported, peerConnections }).toEqual({ reported: [['connectionReset']], peerConnections: [] });
     },
   );
+
+  it('As the light client, I see a dial the browser refuses a peer connection for reset, and the failure is reported as expected', async () => {
+    // Given
+    const reports = recordReports({ onFinished: onTestFinished });
+    const { dialer } = await createReadyDialer({
+      peerConnectionError: new DOMException('The certificate has expired', 'InvalidAccessError'),
+    });
+    const { events, reported } = createRecordingEvents();
+
+    // When
+    dialer.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, events);
+
+    // Then
+    expect({ reported, expected: reports.expected }).toMatchObject({
+      reported: [['connectionReset']],
+      expected: [{ step: 'webrtc_peer_connection' }],
+    });
+  });
 
   it('As the light client, I dial a peer with my munged offer and the answer built from its address and certificate', async () => {
     // Given
@@ -514,6 +538,49 @@ describe('createWebRtcDialer', () => {
 
     // Then
     expect({ reported, closed: peerConnection.closed }).toEqual({ reported: [['connectionReset']], closed: true });
+  });
+
+  it('As the light client, I see a connection whose data channel the browser refuses reset and closed, and the failure is reported', async () => {
+    // Given
+    const reports = recordReports({ onFinished: onTestFinished });
+    const { dialer, peerConnection, reported } = await dialPeer();
+    peerConnection.createDataChannel = () => {
+      throw new DOMException('No stream id is free', 'OperationError');
+    };
+
+    // When
+    dialer.openOutSubstream(7);
+
+    // Then
+    expect({ reported, closed: peerConnection.closed, exceptions: reports.exceptions }).toMatchObject({
+      reported: [['connectionReset']],
+      closed: true,
+      exceptions: [{ step: 'webrtc_data_channel' }],
+    });
+  });
+
+  it('As the light client, I see a substream whose data the browser refuses reset once, and the failure is reported', async () => {
+    // Given
+    const reports = recordReports({ onFinished: onTestFinished });
+    const { dialer, peerConnection, reported } = await dialPeer();
+    dialer.openOutSubstream(7);
+    const channel = getChannel(peerConnection, 0);
+    channel.open();
+    channel.send = () => {
+      throw new DOMException('The send queue is full', 'OperationError');
+    };
+    reported.length = 0;
+
+    // When
+    dialer.send(7, 0, Uint8Array.of(1));
+    channel.emit('close');
+
+    // Then
+    expect({ reported, readyState: channel.readyState, exceptions: reports.exceptions }).toMatchObject({
+      reported: [['substreamReset', 0]],
+      readyState: 'closed',
+      exceptions: [{ step: 'webrtc_send' }],
+    });
   });
 
   it('As the light client, I close a substream and hear nothing more of it', async () => {

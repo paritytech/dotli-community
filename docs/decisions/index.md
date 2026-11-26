@@ -48,6 +48,9 @@ The owner may change or remove any rule. A change here lands in the same commit 
 
 ## Code structure
 
+- [call-throws-inside-an-object-that-reports-through-events](call-throws-inside-an-object-that-reports-through-events.md):
+  an object's methods report outcomes through per-unit events, a call inside one can throw, and callers differ in
+  whether they catch, so the question is whether the object or each caller catches.
 - [caller-mirrors-state-another-layer-holds](caller-mirrors-state-another-layer-holds.md): a caller keeps its own copy
   of state an object in another layer holds, to act once per change or to name its own item back by id, and deriving it
   means widening that object's methods.
@@ -131,6 +134,10 @@ The owner may change or remove any rule. A change here lands in the same commit 
   one reader starts consumers from a stored signed copy and fetches a newer one behind, one consumer can confirm a copy
   and the files it names while the other has only the reader's signature check, and the question is who decides when
   the copy is stored, which starting copies carry a call that stores them and how the copy and its files are written.
+- [sibling-unit-hears-what-another-lets-go](sibling-unit-hears-what-another-lets-go.md): an entry file wires two
+  sibling units, one lets go of an item they share, such as a client's port, and the other must end the work that item
+  started, so the question is whether it hears through a callback the entry wires, a subscription or the outer factory
+  building it.
 - [start-input-the-network-fails-to-serve](start-input-the-network-fails-to-serve.md): a component that starts lazily
   needs a small input per item fetched from the network, it already turns a failed start fatal for the layer above to
   rebuild, and the question is whether a failed input fails the start, degrades it or halts one item.

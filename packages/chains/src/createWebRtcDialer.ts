@@ -88,9 +88,19 @@ const webRtcCertificateMetric = defineCount<'error'>('webrtc.certificate');
 /** Negotiating a connection failed. It talks to no remote, so the dialer's SDP or the browser is at fault. */
 const webRtcNegotiateMetric = defineCount<'error'>('webrtc.negotiate');
 
+/** The browser refused a peer connection, such as one whose certificate expired, so the dial resets. */
+const webRtcPeerConnectionMetric = defineCount<'error'>('webrtc.peer_connection');
+
+/** The browser refused a data channel on a connection it still holds, so the connection resets. */
+const webRtcDataChannelMetric = defineCount<'error'>('webrtc.data_channel');
+
+/** The browser refused data on an open channel, which flow control should prevent, so the substream resets. */
+const webRtcSendMetric = defineCount<'error'>('webrtc.send');
+
 /**
  * Builds the WebRTC dialer the light client dials through. It starts generating its certificate at once, and
- * `localCertificateSha256` returns `null` until that is done, or for good when it failed.
+ * `localCertificateSha256` returns `null` until that is done, or for good when it failed. No method throws for a
+ * browser that refuses a call: the connection or substream the call belonged to resets through its events instead.
  */
 export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params = {}) {
   let ready: { certificate: LocalCertificate; sha256: Uint8Array } | null = null;
@@ -146,7 +156,15 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
     }
     // The hash views wasm memory only for this call.
     const target = { ip, port, remoteCertificateSha256: remoteCertificateSha256.slice() };
-    const peerConnection = ready.certificate.createPeerConnection();
+    let peerConnection: PeerConnection;
+    try {
+      peerConnection = ready.certificate.createPeerConnection();
+    } catch (error) {
+      // Each dial past the certificate's lifetime lands here, so it logs no line.
+      report.expected(error, { step: 'webrtc_peer_connection', metric: webRtcPeerConnectionMetric });
+      events.connectionReset();
+      return;
+    }
     const connection: Connection = {
       connectionId,
       peerConnection,
@@ -191,19 +209,44 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc() }: Params =
     // libp2p runs its handshake on channel 0, which both sides open without announcing it, and wants every label empty.
     const options = connection.hasOutSubstream ? {} : { negotiated: true, id: 0 };
     connection.hasOutSubstream = true;
-    addChannel(connection, connection.peerConnection.createDataChannel('', options), 'outbound');
+    let dataChannel: DataChannel;
+    try {
+      dataChannel = connection.peerConnection.createDataChannel('', options);
+    } catch (error) {
+      reset(connection, error);
+      report.defect(error, {
+        step: 'webrtc_data_channel',
+        metric: webRtcDataChannelMetric,
+        message: '[dot.li webrtc] The browser refused a WebRTC data channel',
+      });
+      return;
+    }
+    addChannel(connection, dataChannel, 'outbound');
   }
 
   function send(connectionId: number, substreamId: number, data: Uint8Array): void {
-    const channel = connections.get(connectionId)?.channels.get(substreamId);
+    const connection = connections.get(connectionId);
+    const channel = connection?.channels.get(substreamId);
     // A channel can leave `open` before its close event reports the reset, and send would throw. The data can go, since
     // the substream is reset or about to be.
-    if (channel?.dataChannel.readyState !== 'open') {
+    if (connection === undefined || channel?.dataChannel.readyState !== 'open') {
       return;
     }
     channel.bufferedBytes += data.length;
-    // The data views wasm memory only for this call.
-    channel.dataChannel.send(data.slice());
+    try {
+      // The data views wasm memory only for this call.
+      channel.dataChannel.send(data.slice());
+    } catch (error) {
+      // The substream lost data, so it cannot go on, but the connection's other substreams can.
+      connection.channels.delete(substreamId);
+      channel.dataChannel.close();
+      connection.events.substreamReset(substreamId);
+      report.defect(error, {
+        step: 'webrtc_send',
+        metric: webRtcSendMetric,
+        message: '[dot.li webrtc] The browser refused data on an open WebRTC data channel',
+      });
+    }
   }
 
   function closeSubstream(connectionId: number, substreamId: number): void {
@@ -347,8 +390,14 @@ function isLoopback(ip: string): boolean {
 function createBrowserWebRtc(): WebRtcBrowser {
   return {
     async generateCertificate() {
-      // Every browser must support ECDSA P-256 for a WebRTC certificate.
-      const algorithm: EcKeyGenParams & { hash: string } = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' };
+      // Every browser must support ECDSA P-256 for a WebRTC certificate. Browsers cap its lifetime at 365 days, and a
+      // shorter default would end WebRTC in a tab left open that long.
+      const algorithm: EcKeyGenParams & { hash: string; expires: number } = {
+        name: 'ECDSA',
+        namedCurve: 'P-256',
+        hash: 'SHA-256',
+        expires: 365 * 24 * 60 * 60 * 1000,
+      };
       const certificate = await RTCPeerConnection.generateCertificate(algorithm);
       return {
         // Firefox has no getFingerprints.
