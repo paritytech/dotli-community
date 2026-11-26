@@ -4,8 +4,11 @@ A context's entry file, such as a worker's, wires two sibling units that each he
 worker's `connect` events. One unit, often built inside a larger factory that starts the context, decides when to let
 go of an item they both refer to, such as a client's port on silence, close or dispose. The other unit started work
 tied to that item and must end it once the first lets go. The first unit already reports another fact upward through a
-callback parameter. The question is how the second unit hears the let-go: a callback the entry wires, a subscription the
-outer factory returns, or the outer factory building the second unit itself so it wires them inside.
+callback parameter. The question is how the second unit hears the let-go. The options are:
+
+- a callback the entry wires
+- a subscription the outer factory returns
+- the outer factory building the second unit itself so it wires them inside
 
 ## How to resolve
 

@@ -4,8 +4,8 @@ A developer builds or hardens an object whose methods return at once and report 
 for each unit of work, such as a connection, one of them saying that unit ended. A method calls something that can throw
 synchronously, such as a browser API. The object has more than one caller: one calls it directly and may already catch a
 throw, another runs it for a remote side, such as a receiver in another JS context that runs call messages from a port
-and posts the events back, and catches nothing. The question is whether the object catches its own throws, each caller
-wraps the calls it makes, or both.
+and posts the events back, and catches nothing. The question is who catches the throw. The object may catch its own
+throws. Each caller may wrap the calls it makes. Or both may.
 
 ## How to resolve
 

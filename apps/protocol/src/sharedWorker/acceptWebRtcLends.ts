@@ -41,7 +41,7 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params) {
 
   /**
    * Ends the lend `tabPort` handed over, as the worker lets go of that port. Does nothing for a port that handed over
-   * none, or whose lend already ended or was replaced. Safe to repeat. Never throws.
+   * none, or whose lend already ended or was replaced. Safe to repeat.
    */
   function endLendOf(tabPort: WorkerPort): void {
     const release = releases.get(tabPort);
