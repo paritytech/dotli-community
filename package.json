@@ -62,7 +62,7 @@
     "storybook-solidjs-vite": "10.7.4",
     "terser": "5.51.4",
     "turbo": "2.11.13",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "vite": "8.4.0",
     "vitest": "5.1.2"
   },
