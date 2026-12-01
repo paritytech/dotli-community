@@ -17,7 +17,7 @@
   "devDependencies": {
     "@config/typescript": "*",
     "@eslint/js": "10.0.1",
-    "eslint-config-prettier": "10.1.8",
+    "eslint-config-prettier": "10.1.9",
     "eslint-plugin-astro": "3.2.2",
     "eslint-plugin-solid": "0.20.1",
     "eslint-plugin-storybook": "10.6.9",
