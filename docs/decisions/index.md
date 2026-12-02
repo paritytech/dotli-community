@@ -174,6 +174,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [a11y-check-a-story-file-does-not-need](a11y-check-a-story-file-does-not-need.md): a story file's axe check costs time
   or fails where it has nothing to find, such as stories that drive a component at capacity near the test timeout, or
   the contrast rule on text inside a decorative, `aria-hidden` background graphic.
+- [browser-state-the-test-runner-blocks](browser-state-the-test-runner-blocks.md): a functional spec needs a real
+  browser state, such as a frozen tab, that the test runner's own per-context page setup blocks.
 - [by-hand-spec-kept-out-of-ci](by-hand-spec-kept-out-of-ci.md): a Playwright spec run by hand needs a special build
   or live third-party network nodes, CI must not run it, and the question is where it lives and how much tooling and
   build wiring it carries.
