@@ -4,9 +4,17 @@
     "relation_extensions": {
       "delegate_permission/common.handle_all_urls": {
         "dynamic_app_link_components": [
-          { "/": "/p/*", "exclude": true },
-          { "/": "/s/*", "exclude": true },
-          { "/": "*" }
+          {
+            "/": "/p/*",
+            "exclude": true
+          },
+          {
+            "/": "/s/*",
+            "exclude": true
+          },
+          {
+            "/": "*"
+          }
         ]
       }
     },
@@ -14,7 +22,7 @@
       "namespace": "android_app",
       "package_name": "io.pcf.polkadotapp.debug",
       "sha256_cert_fingerprints": [
-        "5A:A3:A6:D7:C8:F2:DE:24:2C:B0:E9:77:62:E2:E5:52:5B:0A:49:89:90:AF:E8:50:63:55:B6:F4:CB:31:27:5C"
+        "A2:5E:B8:DF:5E:01:56:51:D6:D5:28:49:F7:9B:84:50:B9:B3:63:53:92:16:00:C2:2E:45:4D:4F:00:37:2F:C6"
       ]
     }
   },
@@ -23,9 +31,17 @@
     "relation_extensions": {
       "delegate_permission/common.handle_all_urls": {
         "dynamic_app_link_components": [
-          { "/": "/p/*", "exclude": true },
-          { "/": "/s/*", "exclude": true },
-          { "/": "*" }
+          {
+            "/": "/p/*",
+            "exclude": true
+          },
+          {
+            "/": "/s/*",
+            "exclude": true
+          },
+          {
+            "/": "*"
+          }
         ]
       }
     },
@@ -33,7 +49,7 @@
       "namespace": "android_app",
       "package_name": "io.pcf.polkadotapp.nightly",
       "sha256_cert_fingerprints": [
-        "5A:A3:A6:D7:C8:F2:DE:24:2C:B0:E9:77:62:E2:E5:52:5B:0A:49:89:90:AF:E8:50:63:55:B6:F4:CB:31:27:5C"
+        "A2:5E:B8:DF:5E:01:56:51:D6:D5:28:49:F7:9B:84:50:B9:B3:63:53:92:16:00:C2:2E:45:4D:4F:00:37:2F:C6"
       ]
     }
   },
@@ -42,9 +58,17 @@
     "relation_extensions": {
       "delegate_permission/common.handle_all_urls": {
         "dynamic_app_link_components": [
-          { "/": "/p/*", "exclude": true },
-          { "/": "/s/*", "exclude": true },
-          { "/": "*" }
+          {
+            "/": "/p/*",
+            "exclude": true
+          },
+          {
+            "/": "/s/*",
+            "exclude": true
+          },
+          {
+            "/": "*"
+          }
         ]
       }
     },
@@ -52,7 +76,88 @@
       "namespace": "android_app",
       "package_name": "io.pcf.polkadotapp.safetynet",
       "sha256_cert_fingerprints": [
-        "5A:A3:A6:D7:C8:F2:DE:24:2C:B0:E9:77:62:E2:E5:52:5B:0A:49:89:90:AF:E8:50:63:55:B6:F4:CB:31:27:5C"
+        "A2:5E:B8:DF:5E:01:56:51:D6:D5:28:49:F7:9B:84:50:B9:B3:63:53:92:16:00:C2:2E:45:4D:4F:00:37:2F:C6"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+    "relation_extensions": {
+      "delegate_permission/common.handle_all_urls": {
+        "dynamic_app_link_components": [
+          {
+            "/": "/p/*",
+            "exclude": true
+          },
+          {
+            "/": "/s/*",
+            "exclude": true
+          },
+          {
+            "/": "*"
+          }
+        ]
+      }
+    },
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.parity.polkadotapp.debug",
+      "sha256_cert_fingerprints": [
+        "A2:5E:B8:DF:5E:01:56:51:D6:D5:28:49:F7:9B:84:50:B9:B3:63:53:92:16:00:C2:2E:45:4D:4F:00:37:2F:C6"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+    "relation_extensions": {
+      "delegate_permission/common.handle_all_urls": {
+        "dynamic_app_link_components": [
+          {
+            "/": "/p/*",
+            "exclude": true
+          },
+          {
+            "/": "/s/*",
+            "exclude": true
+          },
+          {
+            "/": "*"
+          }
+        ]
+      }
+    },
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.parity.polkadotapp.nightly",
+      "sha256_cert_fingerprints": [
+        "A2:5E:B8:DF:5E:01:56:51:D6:D5:28:49:F7:9B:84:50:B9:B3:63:53:92:16:00:C2:2E:45:4D:4F:00:37:2F:C6"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+    "relation_extensions": {
+      "delegate_permission/common.handle_all_urls": {
+        "dynamic_app_link_components": [
+          {
+            "/": "/p/*",
+            "exclude": true
+          },
+          {
+            "/": "/s/*",
+            "exclude": true
+          },
+          {
+            "/": "*"
+          }
+        ]
+      }
+    },
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.parity.polkadotapp.safetynet",
+      "sha256_cert_fingerprints": [
+        "A2:5E:B8:DF:5E:01:56:51:D6:D5:28:49:F7:9B:84:50:B9:B3:63:53:92:16:00:C2:2E:45:4D:4F:00:37:2F:C6"
       ]
     }
   }
