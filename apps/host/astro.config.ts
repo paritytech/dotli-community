@@ -5,7 +5,7 @@ import { defineConfig } from 'astro/config';
 import { resolve } from 'node:path';
 import { DEV_HOST_PORT, DEV_PROTOCOL_PORT } from '@dotli/config';
 import { LOCAL_ROOTS } from '@dotli/config/local-roots';
-import astroSolid from '@config/astro-solid';
+import solid from '@astrojs/solid-js';
 import { createDotliApp } from '@config/vite/app';
 import { astroPwa } from '@config/vite/astro-pwa';
 import { astroModulePreload } from '@config/vite/astro-modulepreload';
@@ -39,7 +39,7 @@ export default defineConfig({
   // index.html, for the servers to pick by host and path.
   build: { assets: 'assets', format: 'file' },
   integrations: [
-    astroSolid(),
+    solid(),
     astroModulePreload(),
     // Builds the worker that retires the shell's precaching worker from earlier releases, and emits the web manifest.
     astroPwa({

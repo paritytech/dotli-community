@@ -47,7 +47,7 @@
     "storybook-solidjs-vite": "11.0.1"
   },
   "dependencies": {
-    "@config/astro-solid": "*",
+    "@astrojs/solid-js": "8.0.0",
     "@dotli/bitswap": "*",
     "@dotli/chains": "*",
     "@dotli/config": "*",
