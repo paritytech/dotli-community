@@ -10,7 +10,7 @@ describe('installTextCodecs', () => {
     // Given
     const { vm, frames, readMessages } = await startVm({
       'main.js': `const bytes = new TextEncoder().encode('xhé');
-        __HOST_API_PORT__.postMessage(bytes);
+        __HOST_API_TRANSPORT__.postMessage(bytes);
         const decoder = new TextDecoder();
         console.log(decoder.decode(bytes.subarray(1)), decoder.decode(bytes.buffer.slice(1)), decoder.encoding);`,
     });
