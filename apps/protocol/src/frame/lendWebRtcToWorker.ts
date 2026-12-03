@@ -10,6 +10,7 @@
 import type { WebRtcLenderModule } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
 import { createReporter } from '@dotli/metrics';
+import { createStateMachine, type MachineTypes, type Transition } from '@dotli/shared';
 
 import { FRAME_LOG_TAG } from '../kit/frameLogTag.js';
 import { toElectionLockName, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
@@ -17,6 +18,24 @@ import { webRtcLendMetric } from '../kit/webRtcLendMetric.js';
 import type { WorkerStatus } from './watchWorkerStatus.js';
 
 const report = createReporter({ flow: 'protocol' });
+
+/**
+ * Where the tab stands in the election. A withdrawn stand still ends before the tab stands again, so its own outcome
+ * decides whether it was final: `withdrawing` is frozen and `rejoining` is resumed while it ends.
+ */
+type ElectionState =
+  | { kind: 'standing'; stand: AbortController }
+  | { kind: 'withdrawing'; thaw: AbortController }
+  | { kind: 'rejoining' }
+  | { kind: 'frozen'; thaw: AbortController }
+  | { kind: 'out' };
+
+/** How a stand ended: it withdrew as its signal fired, or it is out for good. */
+type StandOutcome = { kind: 'withdrew' } | { kind: 'steppedDown' };
+
+type ElectionEvent = { kind: 'froze' } | { kind: 'resumed' } | { kind: 'linkEnded' } | StandOutcome;
+
+type ElectionMachine = MachineTypes<ElectionState, ElectionEvent>;
 
 type Params = {
   locks: Pick<LockManager, 'request'>;
@@ -59,81 +78,140 @@ export async function lendWebRtcToWorker({
   const electionLock = toElectionLockName(network, workerUrl);
   // Removes the page's listeners once the tab is out for good.
   const listening = new AbortController();
-  const link = new AbortController();
-  let stand = new AbortController();
-  // Resolves once the page resumes or the link ends, and at once while the page is not frozen.
-  let thawed = Promise.resolve();
+
+  const firstStand = new AbortController();
+  const machine = createStateMachine<ElectionMachine>({
+    initial: { kind: 'standing', stand: firstStand },
+    handlers: {
+      standing: {
+        // A frozen tab cannot run its lend, and holding the lock would keep every other tab off WebRTC until it thaws.
+        froze({ stand }, _event, transition) {
+          freeze(transition);
+          stand.abort();
+        },
+        linkEnded({ stand }, _event, { emitState }) {
+          emitState({ kind: 'out' });
+          stand.abort();
+        },
+        steppedDown: leave,
+      },
+      withdrawing: {
+        resumed(_state, _event, { emitState }) {
+          emitState({ kind: 'rejoining' });
+        },
+        withdrew({ thaw }, _event, { emitState }) {
+          emitState({ kind: 'frozen', thaw });
+        },
+        // The stand ended for good before the freeze withdrew it.
+        steppedDown: leaveFrozen,
+        linkEnded: leaveFrozen,
+      },
+      rejoining: {
+        froze(_state, _event, transition) {
+          freeze(transition);
+        },
+        withdrew: standAgain,
+        steppedDown: leave,
+        linkEnded: leave,
+      },
+      frozen: {
+        resumed: standAgain,
+        linkEnded: leaveFrozen,
+      },
+      out: null,
+    },
+    onError: error => {
+      report.defect(error, {
+        step: 'transition',
+        metric: webRtcLendMetric,
+        reason: 'transition',
+        message: `${FRAME_LOG_TAG} A transition of the WebRTC lend election failed`,
+      });
+    },
+  });
 
   const stopWatchingLink = workerStatus.onEnd(() => {
-    link.abort();
-    stand.abort();
+    machine.update({ kind: 'linkEnded' });
   });
-  // A frozen tab cannot run its lend, and holding the lock would keep every other tab off WebRTC until it thaws.
   page.addEventListener(
     'freeze',
     () => {
-      thawed = new Promise(resolve => {
-        const options = { once: true, signal: listening.signal };
-        page.addEventListener('resume', () => resolve(), options);
-        link.signal.addEventListener('abort', () => resolve(), options);
-      });
-      stand.abort();
+      machine.update({ kind: 'froze' });
     },
     { signal: listening.signal },
   );
+  machine.update(standOnce(firstStand.signal));
 
   try {
-    for (;;) {
-      await thawed;
-      if (link.signal.aborted) {
-        return;
-      }
-      stand = new AbortController();
-      await standOnce(stand.signal);
-      // A stand whose signal fired withdrew, so the tab stands again unless its link ended. Any other end is final.
-      if (!stand.signal.aborted) {
-        return;
-      }
-    }
+    // Each phase but `out` waits on its stand or its thaw, so the machine settles only once the tab is out for good.
+    await machine.await();
   } finally {
     listening.abort();
     stopWatchingLink();
   }
 
+  /** Stands again at the back of the queue, with a new lender. */
+  function standAgain(
+    _state: ElectionState,
+    _event: ElectionEvent,
+    { emitState, update }: Transition<ElectionMachine>,
+  ): void {
+    const stand = new AbortController();
+    emitState({ kind: 'standing', stand });
+    update(standOnce(stand.signal));
+  }
+
+  /** Waits for the page to resume, while the stand the freeze withdrew still ends. */
+  function freeze({ emitState, update }: Transition<ElectionMachine>): void {
+    const thaw = new AbortController();
+    update(waitForResume(thaw.signal));
+    emitState({ kind: 'withdrawing', thaw });
+  }
+
+  /** Resolves once the page resumes, or once `signal` fires, which the `out` state ignores. */
+  function waitForResume(signal: AbortSignal): Promise<ElectionEvent> {
+    return new Promise(resolve => {
+      const options = { once: true, signal };
+      page.addEventListener('resume', () => resolve({ kind: 'resumed' }), options);
+      signal.addEventListener('abort', () => resolve({ kind: 'resumed' }), { once: true });
+    });
+  }
+
   /** Stands once for the election, until the tab is out of it or `signal` fires. */
-  async function standOnce(signal: AbortSignal): Promise<void> {
+  async function standOnce(signal: AbortSignal): Promise<StandOutcome> {
     try {
-      await locks.request(electionLock, { signal }, () => holdElection(signal));
+      return await locks.request(electionLock, { signal }, () => holdElection(signal));
     } catch (error: unknown) {
-      // A tab that withdrew, whether it still waited for the lock or lent, did not fail. An engine may reject a queued
-      // request with an error of its own rather than the signal's reason.
+      // Only the request itself rejects, as the tab withdraws while it waits for the lock. An engine may reject it with
+      // an error of its own rather than the signal's reason.
       if (signal.aborted) {
-        return;
+        return { kind: 'withdrew' };
       }
-      report.defect(error, {
-        step: 'lend',
-        metric: webRtcLendMetric,
-        reason: 'lend',
-        message: `${FRAME_LOG_TAG} Could not lend the worker this tab's WebRTC dialer`,
-      });
+      reportLendFailure(error);
+      return { kind: 'steppedDown' };
     }
   }
 
   /**
    * Holds the election lock until the lend ends or `signal` fires. A withdrawal frees the lock at once, even while the
-   * lender loads or makes its certificate, and the work left running stops before any hand-over.
+   * lender loads or makes its certificate, and the work left running stops before any hand-over. Whichever ends first
+   * is the stand's outcome, so a lend that fails once the tab withdrew is no failure.
    */
-  function holdElection(signal: AbortSignal): Promise<void> {
-    const withdrawn = new Promise<void>(resolve => {
+  function holdElection(signal: AbortSignal): Promise<StandOutcome> {
+    const withdrawn = new Promise<StandOutcome>(resolve => {
       signal.addEventListener(
         'abort',
         () => {
-          resolve();
+          resolve({ kind: 'withdrew' });
         },
         { once: true },
       );
     });
-    return Promise.race([lend(signal), withdrawn]);
+    const lent = lend(signal).then((): StandOutcome => ({ kind: 'steppedDown' }));
+    return Promise.race([lent, withdrawn]).catch((error: unknown): StandOutcome => {
+      reportLendFailure(error);
+      return { kind: 'steppedDown' };
+    });
   }
 
   /** Lends until the link or the lend ends or `signal` fires, holding the lender lock as long. */
@@ -180,4 +258,27 @@ export async function lendWebRtcToWorker({
       await lender.lend(port1, { signal });
     });
   }
+}
+
+function reportLendFailure(error: unknown): void {
+  report.defect(error, {
+    step: 'lend',
+    metric: webRtcLendMetric,
+    reason: 'lend',
+    message: `${FRAME_LOG_TAG} Could not lend the worker this tab's WebRTC dialer`,
+  });
+}
+
+/** Leaves the election for good while the page is frozen, so the wait for its resume goes too. */
+function leaveFrozen(
+  { thaw }: Extract<ElectionState, { kind: 'withdrawing' | 'frozen' }>,
+  _event: ElectionEvent,
+  { emitState }: Transition<ElectionMachine>,
+): void {
+  emitState({ kind: 'out' });
+  thaw.abort();
+}
+
+function leave(_state: ElectionState, _event: ElectionEvent, { emitState }: Transition<ElectionMachine>): void {
+  emitState({ kind: 'out' });
 }

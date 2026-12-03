@@ -200,7 +200,7 @@ describe('lendWebRtcToWorker', () => {
     expect(tab.locks.held()).toEqual([]);
   });
 
-  it('As a tab whose page freezes while it loads its lender, I free the election lock at once and hand nothing over', async () => {
+  it('As a tab whose page freezes while it loads its lender, I free the election lock at once and make no lender', async () => {
     // Given an elected tab whose lender still loads, and another tab that waits for the election lock
     const lenderLoad = createDeferred<undefined>();
     const tab = startTab({ certificateSha256: new Uint8Array([1]), lenderLoad: lenderLoad.promise });
@@ -211,6 +211,21 @@ describe('lendWebRtcToWorker', () => {
     tab.freeze();
     await other.granted;
     lenderLoad.resolve(undefined);
+    await flushTasks();
+
+    // Then it made no lender, so it pays for no certificate
+    expect(tab.lenders).toBe(0);
+  });
+
+  it('As a tab whose page freezes while it makes its certificate, I hand the worker nothing once it is made', async () => {
+    // Given an elected tab whose certificate is still being made
+    const certificateMade = createDeferred<undefined>();
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), certificateMade: certificateMade.promise });
+    await tab.certifying;
+
+    // When its page freezes, and then its certificate is made
+    tab.freeze();
+    certificateMade.resolve(undefined);
     await flushTasks();
 
     // Then it handed the worker nothing
@@ -247,6 +262,8 @@ type StartTabParams = {
   lendFailure?: Error;
   /** Settles before loading the lender does. */
   lenderLoad?: Promise<undefined>;
+  /** Settles before the lender's certificate does. */
+  certificateMade?: Promise<undefined>;
   /** What the lock engine rejects an aborted request with, instead of the signal's reason. */
   abortError?: () => unknown;
 };
@@ -257,6 +274,7 @@ function startTab({
   loadFailure,
   lendFailure,
   lenderLoad,
+  certificateMade,
   abortError,
 }: StartTabParams) {
   const locks = createFakeLocks(abortError);
@@ -265,37 +283,46 @@ function startTab({
   const posts: Posted[] = [];
   const postWaits: ReturnType<typeof createDeferred<Posted>>[] = [];
   const loading = createDeferred<undefined>();
+  const certifying = createDeferred<undefined>();
   const lends: { port: unknown; withdrawn: boolean; end: () => void }[] = [];
   const linkEnds = new Set<(end: WorkerEnd) => void>();
   let loads = 0;
+  let lenders = 0;
 
   const lenderModule: LenderModule = {
-    createWebRtcLender: () => ({
-      certificateSha256: Promise.resolve(certificateSha256),
-      lend: (port, { signal }) => {
-        if (lendFailure !== undefined) {
-          throw lendFailure;
-        }
-        const ended = createDeferred<undefined>();
-        const lend = {
-          port,
-          withdrawn: false,
-          end: () => {
-            ended.resolve(undefined);
-          },
-        };
-        lends.push(lend);
-        const withdraw = () => {
-          lend.withdrawn = true;
-          ended.reject(signal.reason);
-        };
-        signal.addEventListener('abort', withdraw);
-        if (signal.aborted) {
-          withdraw();
-        }
-        return ended.promise;
-      },
-    }),
+    createWebRtcLender: () => {
+      lenders += 1;
+      certifying.resolve(undefined);
+      return {
+        certificateSha256: (async () => {
+          await certificateMade;
+          return certificateSha256;
+        })(),
+        lend: (port, { signal }) => {
+          if (lendFailure !== undefined) {
+            throw lendFailure;
+          }
+          const ended = createDeferred<undefined>();
+          const lend = {
+            port,
+            withdrawn: false,
+            end: () => {
+              ended.resolve(undefined);
+            },
+          };
+          lends.push(lend);
+          const withdraw = () => {
+            lend.withdrawn = true;
+            ended.reject(signal.reason);
+          };
+          signal.addEventListener('abort', withdraw);
+          if (signal.aborted) {
+            withdraw();
+          }
+          return ended.promise;
+        },
+      };
+    },
   };
 
   const done = lendWebRtcToWorker({
@@ -337,6 +364,10 @@ function startTab({
     get linkWatchers() {
       return linkEnds.size;
     },
+    /** How many lenders the tab made. */
+    get lenders() {
+      return lenders;
+    },
     /** How many times the tab loaded its lender. */
     get loads() {
       return loads;
@@ -349,6 +380,8 @@ function startTab({
     postedAt: (index: number) => waitForPost(index).promise,
     /** Settles once the tab first loads its lender. */
     loading: loading.promise,
+    /** Settles once the tab first makes its lender, whose certificate it then waits for. */
+    certifying: certifying.promise,
     /** Settles once the tab is out of the election. */
     done,
     releaseOther,
