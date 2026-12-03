@@ -645,6 +645,23 @@ describe('createWebRtcDialer', () => {
     expect({ reported, closed: peerConnection.closed }).toEqual({ reported: [], closed: true });
   });
 
+  it('As the light client, I dial an id that is still live and the old connection closes with nothing more heard of it', async () => {
+    // Given
+    const { dialer, peerConnection: oldPeerConnection, reported: oldReported } = await dialPeer();
+    const { events, reported } = createRecordingEvents();
+
+    // When
+    dialer.dial(7, '192.0.2.8', 30333, REMOTE_SHA256, events);
+    oldPeerConnection.changeState('closed');
+
+    // Then
+    expect({ oldClosed: oldPeerConnection.closed, oldReported, reported }).toEqual({
+      oldClosed: true,
+      oldReported: [],
+      reported: [],
+    });
+  });
+
   it('As a lending tab, I dispose the dialer and every connection closes with nothing more heard', async () => {
     // Given
     const { dialer, peerConnections } = await createReadyDialer();

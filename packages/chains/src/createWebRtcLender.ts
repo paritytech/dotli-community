@@ -14,17 +14,7 @@ import type { LenderCall, LenderEvent, LenderPort } from './webRtcLenderMessages
 
 type Params = {
   /** Defaults to the browser's dialer, which the lender builds at once and disposes as its lend stops. */
-  dialer?: Pick<
-    ReturnType<typeof createWebRtcDialer>,
-    | 'waitForCertificateSha256'
-    | 'localCertificateSha256'
-    | 'dial'
-    | 'openOutSubstream'
-    | 'send'
-    | 'closeSubstream'
-    | 'close'
-    | 'dispose'
-  >;
+  dialer?: ReturnType<typeof createWebRtcDialer>;
 };
 
 /** Builds the lender of one lend, whose dialer starts generating its certificate at once. */
@@ -61,6 +51,9 @@ export function createWebRtcLender({ dialer = createWebRtcDialer() }: Params = {
       switch (call.kind) {
         case 'dial':
           // The dialer reported why it has no certificate, so this tab steps out and the lend ends with it.
+          // The reset post may be lost to the close at once, and that is fine: the lend's end releases this tab's lock, and
+          // the worker, which watches that lock, ends the lend and resets every connection of it, this refused dial
+          // included.
           if (dialer.localCertificateSha256() === null) {
             port.postMessage({ kind: 'connectionReset', connectionId: call.connectionId }, []);
             finish();

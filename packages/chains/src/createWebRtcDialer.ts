@@ -151,6 +151,8 @@ export function createWebRtcDialer({ browser = createBrowserWebRtc(), now = Date
     remoteCertificateSha256: Uint8Array,
     events: ConnectionEvents,
   ): void {
+    // A repeated id would otherwise leave the old connection open and unreachable.
+    close(connectionId);
     const usable = getUsable();
     if (usable === null) {
       events.connectionReset();
