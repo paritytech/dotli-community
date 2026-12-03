@@ -258,6 +258,7 @@ async function initSharedWorkerMode(network: Network): Promise<void> {
     locks: navigator.locks,
     workerPort: worker.port,
     workerStatus: link.status,
+    page: document,
     network,
     workerUrl: protocolWorkerUrl,
     loadLender: loadWebRtcLender,

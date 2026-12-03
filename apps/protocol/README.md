@@ -76,7 +76,8 @@ The page entry composes the source, which is grouped by runtime responsibility:
   heartbeat releases it or its tab closes it, and of every port when the worker stops. Whichever end comes first drops
   the lend, and the other does nothing.
 - A tab with no certificate steps out of the election, so the next tab tries. A tab whose link to the worker ends stops
-  lending.
+  lending. A tab whose page freezes withdraws from the election, since a frozen tab cannot lend, and stands again once
+  its page resumes.
 - The worker tells the lender on the lend's port whenever it drops a lend, such as one whose lock it cannot watch. The
   lender then stops, closes the port and steps out of the election, so the next tab lends.
 
