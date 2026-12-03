@@ -20,7 +20,7 @@
     "@config/eslint": "*",
     "@config/typescript": "*",
     "@solidjs/web": "2.0.4",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "solid-js": "2.0.4"
   },
   "dependencies": {
@@ -29,7 +29,7 @@
   },
   "peerDependencies": {
     "@solidjs/web": "2.0.4",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "solid-js": "2.0.4"
   }
 }

@@ -21,10 +21,9 @@
     "@config/typescript": "*",
     "@solidjs/web": "2.0.4",
     "@vitest/browser-playwright": "5.1.2",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "solid-js": "2.0.4",
-    "storybook": "10.6.9",
-    "storybook-solidjs-vite": "10.7.4",
-    "vite-plugin-solid": "3.0.0-next.27"
+    "storybook": "11.0.2",
+    "storybook-solidjs-vite": "11.0.1"
   }
 }

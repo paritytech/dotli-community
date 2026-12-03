@@ -75,9 +75,9 @@ function viewMoves(next: LiveView): void {
 }
 
 const meta = {
-  title: 'Host/SessionWindow',
   component: SessionWindow,
   ...windowPageStory,
+  title: 'Host/SessionWindow',
   args: {
     screen: { ...SIGN_IN_START, view: 'connecting' },
     onClose,
