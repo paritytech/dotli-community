@@ -14,7 +14,8 @@ export type TestSetup = {
 
 /**
  * Sets up a new context of `from` when it is a browser, or `from` itself when it is a context, such as the default
- * context of a browser reached over a debugging port. The caller closes the returned context.
+ * context of a browser reached over a debugging port. The caller closes the context it gets back, or the browser
+ * whose default context it passed.
  */
 export async function setupTest(from: Browser | BrowserContext, settings: SettingsSeed): Promise<TestSetup> {
   const context = await setupContext(from);

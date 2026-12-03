@@ -74,8 +74,11 @@ async function launchFreezableBrowser(
     return {
       browser,
       close: async () => {
-        await browser.close();
-        await launched.close();
+        try {
+          await browser.close();
+        } finally {
+          await launched.close();
+        }
       },
     };
   } catch (error: unknown) {
@@ -190,13 +193,15 @@ test('As a user whose tab that lends my light client its WebRTC dialer freezes, 
     const fresh = await context.newPage();
     await fresh.goto(FRESH_URL);
     await waitForRenderedSandbox(fresh, TIMEOUT_MS * 3);
-    const loadedFrozen = Date.now() - frozenAt < FREEZE_MS;
+    const loadMs = Date.now() - frozenAt;
     // The worker lets go of a silent tab on its own clock, which no page can observe, so the freeze runs out its time.
     await fresh.waitForTimeout(Math.max(0, FREEZE_MS - (Date.now() - frozenAt)));
     await lifecycle.send('Page.setWebLifecycleState', { state: 'active' });
 
     // Then
-    expect(loadedFrozen).toBe(true);
+    expect(loadMs, `the new name took ${String(loadMs)} ms, past the ${String(FREEZE_MS)} ms freeze`).toBeLessThan(
+      FREEZE_MS,
+    );
     await expect(fresh.getByTestId('error-page-title')).toHaveCount(0);
     await waitForPeerData(secondProtocol, 'the tab that took the lend');
     await waitForBytesToGrow(secondProtocol, 'the tab that took the lend');
