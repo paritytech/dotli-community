@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The tab that lends the SharedWorker its WebRTC dialer connects live WebRTC peers, and the next tab of the same app
-// does once it closes. Run by hand with `npm run test:webrtc`, since the peers the light client discovers come and go.
+// does once it closes, or once it wakes from a freeze long enough for the worker to stop waiting on it. Run by hand
+// with `npm run test:webrtc`, since the peers the light client discovers come and go.
 // Tabs of every name share one SharedWorker, so a name no tab opened before loads through the light client the
 // remaining tab lends to.
 
-import { expect, type Frame } from '@playwright/test';
+import { createServer } from 'node:net';
+import { expect, type Browser, type BrowserType, type Frame, type LaunchOptions } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
 import { setupTest } from '../../../../tests/functional/helpers/context.js';
 import type { CacheSeed } from '../../../../tests/functional/fixtures/settings.js';
@@ -38,6 +40,49 @@ test.skip(
 // Live nodes come and go, and a cold sync stalls now and then.
 test.describe.configure({ retries: 2 });
 test.setTimeout(TIMEOUT_MS * 8);
+
+/** Longer than the worker waits on a tab that sends it nothing before it lets go of the tab and its lend. */
+const FREEZE_MS = 90_000;
+
+/** A port no process listens on now, for the debugging port of a browser the spec launches. */
+async function findFreePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  if (address === null || typeof address === 'string') {
+    throw new Error(`no TCP port to debug the browser on, the server listened on ${String(address)}`);
+  }
+  return address.port;
+}
+
+/**
+ * Launches a browser the spec closes, and connects to it over its debugging port with no defaults, so its default
+ * context skips the focus emulation that keeps every page of the runner's contexts visible and never frozen.
+ */
+async function launchFreezableBrowser(
+  browserType: BrowserType,
+  launchOptions: LaunchOptions,
+): Promise<{ browser: Browser; close: () => Promise<void> }> {
+  const port = await findFreePort();
+  const launched = await browserType.launch({
+    ...launchOptions,
+    args: [...(launchOptions.args ?? []), `--remote-debugging-port=${String(port)}`],
+  });
+  try {
+    const browser = await browserType.connectOverCDP(`http://127.0.0.1:${String(port)}`, { noDefaults: true });
+    return {
+      browser,
+      close: async () => {
+        await browser.close();
+        await launched.close();
+      },
+    };
+  } catch (error: unknown) {
+    await launched.close();
+    throw new Error('could not connect to the launched browser over its debugging port', { cause: error });
+  }
+}
 
 /** Whether a connection is up and has carried data. */
 function isCarryingData(connection: PeerConnectionView): boolean {
@@ -110,5 +155,53 @@ test('As a user who closes the tab whose WebRTC peers my light client syncs thro
     expect(await sharedWorkerIds(browser)).toEqual(workers);
   } finally {
     await context.close();
+  }
+});
+
+test('As a user whose tab that lends my light client its WebRTC dialer freezes, I still open a new app while it is frozen, and once it wakes my other tab connects peers that keep sending data', async ({
+  playwright,
+  launchOptions,
+}) => {
+  test.setTimeout(TIMEOUT_MS * 8 + FREEZE_MS);
+  const freezable = await launchFreezableBrowser(playwright.chromium, launchOptions);
+  try {
+    // Given: the first tab lends its dialer and its peers send data, and a second tab of the same app has no peer yet
+    const [context] = freezable.browser.contexts();
+    if (context === undefined) {
+      throw new Error('the browser reached over its debugging port has no default context');
+    }
+    const { page: first } = await setupTest(context, { backend: 'smoldot-shared-worker', cacheSeed: CACHES_OFF });
+    await recordPeerConnections(context);
+    await first.goto(APP_URL);
+    await waitForRenderedSandbox(first, TIMEOUT_MS * 3);
+    const firstProtocol = await waitForFrame(first, isProtocolFrameUrl, TIMEOUT_MS);
+    await waitForPeerData(firstProtocol, 'the lending tab');
+    const second = await context.newPage();
+    await second.goto(APP_URL);
+    await waitForRenderedSandbox(second, TIMEOUT_MS);
+    const secondProtocol = await waitForFrame(second, isProtocolFrameUrl, TIMEOUT_MS);
+    expect(await readPeerConnections(secondProtocol)).toEqual([]);
+    const workers = await sharedWorkerIds(freezable.browser);
+    const lifecycle = await context.newCDPSession(first);
+
+    // When: the first tab freezes while a new tab opens another name, then wakes once the worker stopped waiting on it
+    await lifecycle.send('Page.setWebLifecycleState', { state: 'frozen' });
+    const frozenAt = Date.now();
+    const fresh = await context.newPage();
+    await fresh.goto(FRESH_URL);
+    await waitForRenderedSandbox(fresh, TIMEOUT_MS * 3);
+    const loadedFrozen = Date.now() - frozenAt < FREEZE_MS;
+    // The worker lets go of a silent tab on its own clock, which no page can observe, so the freeze runs out its time.
+    await fresh.waitForTimeout(Math.max(0, FREEZE_MS - (Date.now() - frozenAt)));
+    await lifecycle.send('Page.setWebLifecycleState', { state: 'active' });
+
+    // Then
+    expect(loadedFrozen).toBe(true);
+    await expect(fresh.getByTestId('error-page-title')).toHaveCount(0);
+    await waitForPeerData(secondProtocol, 'the tab that took the lend');
+    await waitForBytesToGrow(secondProtocol, 'the tab that took the lend');
+    expect(await sharedWorkerIds(freezable.browser)).toEqual(workers);
+  } finally {
+    await freezable.close();
   }
 });
