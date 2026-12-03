@@ -183,6 +183,57 @@ describe('lendWebRtcToWorker', () => {
     expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true, false]);
   });
 
+  it('As a tab whose page froze after its withdrawn lend ended, I stand again with a new lender once my page resumes', async () => {
+    // Given a tab whose page froze as it lent, and whose withdrawn lend has ended
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    tab.freeze();
+    await flushTasks();
+
+    // When its page resumes
+    tab.resume();
+    await tab.postedAt(1);
+
+    // Then it loaded a lender again, and lends on it
+    expect(tab.loads).toBe(2);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true, false]);
+  });
+
+  it('As a tab whose page freezes just as I am elected, I lend nothing and stand again once my page resumes', async () => {
+    // Given a tab that waits while another tab lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
+    await flushTasks();
+
+    // When the other tab goes away, its page freezes before its election runs, and then its page resumes
+    tab.releaseOther();
+    tab.freeze();
+    await flushTasks();
+    tab.resume();
+    await flushTasks();
+
+    // Then it loaded a lender only once it stood again, and lends on it
+    expect(tab.loads).toBe(1);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([false]);
+  });
+
+  it('As a tab whose lend the worker ended just before my page froze, I do not stand again on resume', async () => {
+    // Given a tab that lends, and another tab whose election comes as the lend ends, as the page freezes
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    void tab.locks.manager.request(ELECTION_LOCK, () => {
+      tab.freeze();
+    });
+
+    // When the worker ends its lend, and then its page resumes
+    tab.endLend();
+    await flushTasks();
+    tab.resume();
+    await flushTasks();
+
+    // Then it loaded no new lender
+    expect(tab.loads).toBe(1);
+  });
+
   it('As a tab whose link to the worker ends while my page is frozen, I do not stand again on resume', async () => {
     // Given a tab whose page froze as it lent
     const tab = startTab({ certificateSha256: new Uint8Array([1]) });

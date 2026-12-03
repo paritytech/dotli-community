@@ -198,6 +198,10 @@ export async function lendWebRtcToWorker({
    * is the stand's outcome, so a lend that fails once the tab withdrew is no failure.
    */
   function holdElection(signal: AbortSignal): Promise<StandOutcome> {
+    // A signal that fired after the lock was granted, before this ran, fires no `abort` for the race below.
+    if (signal.aborted) {
+      return Promise.resolve({ kind: 'withdrew' });
+    }
     const withdrawn = new Promise<StandOutcome>(resolve => {
       signal.addEventListener(
         'abort',
