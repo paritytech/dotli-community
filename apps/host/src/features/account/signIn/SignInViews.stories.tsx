@@ -34,9 +34,9 @@ const onImport = fn<(phrase: string) => Promise<void>>();
 const onBack = fn<() => void>();
 
 const meta = {
-  title: 'Host/SignInViews',
   // Every screen here shows on the window's page, which a phone fills edge to edge.
   ...windowPageStory,
+  title: 'Host/SignInViews',
   parameters: { ...windowPageStory.parameters, chrome: true },
   beforeEach: () => {
     for (const mock of [onCancel, onRetry, onContinue, onUseAnotherAccount]) {

@@ -104,12 +104,6 @@ github-actions:
           - 'config/storybook/**'
           - '!config/storybook/package.json'
 
-'pkg: astro-solid':
-  - changed-files:
-      - all-globs-to-any-file:
-          - 'config/astro-solid/**'
-          - '!config/astro-solid/package.json'
-
 'pkg: metrics':
   - changed-files:
       - all-globs-to-any-file:

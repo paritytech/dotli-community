@@ -5,7 +5,7 @@
 
 import { flush, merge } from 'solid-js';
 import type { Preview } from 'storybook-solidjs-vite';
-import { renderToCanvas as solidRenderToCanvas } from 'storybook-solidjs-vite/renderer/solid-next';
+import { renderToCanvas as solidRenderToCanvas } from 'storybook-solidjs-vite/renderer/solid2';
 import { themes } from 'storybook/theming';
 
 const preview: Preview = {
