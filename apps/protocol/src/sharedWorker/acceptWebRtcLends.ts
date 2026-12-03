@@ -26,14 +26,20 @@ type Params = {
   locks: Pick<LockManager, 'request'>;
 };
 
+/** A lend the relay may still hold, with the port its tab handed it over on. */
+type HeldLend = {
+  tabPort: WorkerPort;
+  release: () => boolean;
+};
+
 /**
  * Lends `relay` the dialer of each tab that hands one over, until that tab's page goes away, the worker lets go of the
  * tab's port, or another tab lends.
  */
 export function acceptWebRtcLends({ scope, relay, locks }: Params) {
   const stopHearing = new AbortController();
-  /** The release of the last lend each tab's port handed over. */
-  const releases = new Map<WorkerPort, () => boolean>();
+  /** The last lend handed over, until it is released. The relay holds at most this one. */
+  let current: HeldLend | null = null;
 
   scope.addEventListener('connect', hearTab);
 
@@ -44,10 +50,11 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params) {
    * none, or whose lend already ended or was replaced. Safe to repeat.
    */
   function endLendOf(tabPort: WorkerPort): void {
-    const release = releases.get(tabPort);
-    releases.delete(tabPort);
-    // A lend already ended or replaced was counted as it ended.
-    if (release?.() === true) {
+    if (current?.tabPort !== tabPort) {
+      return;
+    }
+    // A lend already ended was counted as it ended.
+    if (release(current)) {
       webRtcLendMetric.count({ outcome: 'ended', reason: 'port_let_go' });
     }
   }
@@ -68,16 +75,21 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params) {
       'message',
       ({ data }) => {
         if (isWebRtcLendHandOver(data)) {
-          releases.set(tabPort, lend(data));
+          lend(tabPort, data);
         }
       },
       { signal: stopHearing.signal },
     );
   }
 
-  /** Lends the relay the handed-over dialer, watches its lender's lock, and returns the lend's release. */
-  function lend({ lenderId, port, certificateSha256 }: WebRtcLendHandOver): () => boolean {
-    const { replaced, release } = relay.lend({ port, certificateSha256: new Uint8Array(certificateSha256) });
+  /** Lends the relay the dialer `tabPort` handed over, holds it as the current lend, and watches its lender's lock. */
+  function lend(tabPort: WorkerPort, { lenderId, port, certificateSha256 }: WebRtcLendHandOver): void {
+    const { replaced, release: releaseLend } = relay.lend({
+      port,
+      certificateSha256: new Uint8Array(certificateSha256),
+    });
+    const held: HeldLend = { tabPort, release: releaseLend };
+    current = held;
     if (replaced) {
       webRtcLendMetric.count({ outcome: 'ended', reason: 'replaced' });
     }
@@ -85,7 +97,7 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params) {
     locks
       .request(toLenderLockName(lenderId), () => {
         // A lender already replaced was counted as it was replaced.
-        if (release()) {
+        if (release(held)) {
           webRtcLendMetric.count({ outcome: 'ended', reason: 'lender_gone' });
         }
       })
@@ -98,8 +110,15 @@ export function acceptWebRtcLends({ scope, relay, locks }: Params) {
           reason: 'lender_lock',
           message: `${WORKER_LOG_TAG} Could not watch the WebRTC lender's lock`,
         });
-        release();
+        release(held);
       });
-    return release;
+  }
+
+  /** Releases `held` and lets go of it, so no released lend stays held. Returns whether the relay's current lend ended. */
+  function release(held: HeldLend): boolean {
+    if (current === held) {
+      current = null;
+    }
+    return held.release();
   }
 }

@@ -206,6 +206,36 @@ describe('createRelayWebRtcDialer', () => {
     expect(results).toEqual([false, true, false, true, false]);
   });
 
+  it('As the light client, I hear a dial reset at once after a tab whose port cannot listen tried to lend', () => {
+    // Given a tab that lends, and a tab whose port cannot listen
+    const relay = createRelayWebRtcDialer();
+    lendTab(relay);
+    const failure = new Error('port detached');
+    const broken = {
+      postMessage: () => undefined,
+      addEventListener: () => {
+        throw failure;
+      },
+      start: () => undefined,
+      close: () => undefined,
+    };
+    const { events, reported } = createRecordingEvents();
+
+    // When the broken tab lends, and the light client then dials
+    let thrown: unknown = null;
+    try {
+      relay.lend({ port: broken, certificateSha256: Uint8Array.of(8) });
+    } catch (error) {
+      thrown = error;
+    }
+    relay.dial(7, '192.0.2.7', 30333, REMOTE_SHA256, events);
+
+    // Then the lend failed with its port's error, and the relay holds no lend
+    expect(thrown).toBe(failure);
+    expect(relay.localCertificateSha256()).toBeNull();
+    expect(reported).toEqual([['connectionReset']]);
+  });
+
   it('As the light client, I keep dialing through the current tab when an earlier lend is released', () => {
     // Given
     const relay = createRelayWebRtcDialer();

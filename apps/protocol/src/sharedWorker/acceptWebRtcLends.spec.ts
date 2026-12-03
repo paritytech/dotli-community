@@ -99,12 +99,38 @@ describe('acceptWebRtcLends', () => {
     expect(worker.calls).toEqual([
       { kind: 'lend', certificateSha256: [] },
       { kind: 'lend', certificateSha256: [] },
-      { kind: 'release', lend: 0 },
     ]);
     expect(worker.metrics.counted('webrtc.lend')).toEqual([
       { outcome: 'started', reason: 'handed_over' },
       { outcome: 'ended', reason: 'replaced' },
       { outcome: 'started', reason: 'handed_over' },
+    ]);
+  });
+
+  it('As a light client in the SharedWorker, I dial through a tab that hands over again on a port the worker let go of, and hold nothing of it once its page goes away', async () => {
+    // Given a tab whose port the worker let go of, which then hands over its dialer again as it thaws
+    const worker = startWorker();
+    const tab = worker.connect();
+    tab.post(handOver('a'));
+    worker.endLendOf(tab.port);
+    tab.post(handOver('b'));
+
+    // When the tab's page goes away, and the worker lets go of its port again
+    await worker.locks.free(toLenderLockName('b'));
+    worker.endLendOf(tab.port);
+
+    // Then the second lend ended with the page, and the later let-go found no lend to release
+    expect(worker.calls).toEqual([
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'release', lend: 0 },
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'release', lend: 1 },
+    ]);
+    expect(worker.metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'ended', reason: 'port_let_go' },
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'ended', reason: 'lender_gone' },
     ]);
   });
 

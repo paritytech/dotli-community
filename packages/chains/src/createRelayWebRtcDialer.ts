@@ -71,18 +71,19 @@ export function createRelayWebRtcDialer() {
 
   /**
    * Takes `lender` as the one lender, in place of any earlier one, whose connections are reset. Returns whether it
-   * replaced an earlier lend, and the release of this lend.
+   * replaced an earlier lend, and the release of this lend. Throws what the lender's port throws when it cannot listen,
+   * and then holds no lend, any earlier one ended.
    */
   function lend(lender: WebRtcLender) {
     const replaced = end();
     const next: Lend = { ...lender, connections: new Map() };
-    current = next;
     next.port.addEventListener('message', ({ data }) => {
       if (current === next) {
         deliver(next, data);
       }
     });
     next.port.start();
+    current = next;
     return {
       replaced,
       /**
@@ -104,6 +105,8 @@ export function createRelayWebRtcDialer() {
     for (const events of ended.connections.values()) {
       events.connectionReset();
     }
+    // The lend's port listener keeps the lend alive until its lender closes the port.
+    ended.connections.clear();
     return true;
   }
 

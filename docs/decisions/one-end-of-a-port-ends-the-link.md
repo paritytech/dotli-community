@@ -14,7 +14,7 @@ the other nothing. The question is how the other end learns, so it lets go of wh
 3. The other end handles the end message: it stops its side of the link, closes the port and releases what it held,
    such as its role lock, so the next candidate can take over.
 4. Do not keep a link the ending side can no longer watch just to avoid the message. Do not close right after posting
-   and rely on the message arriving first.
+   and rely on the message arriving first, unless the other end has a second signal (see Not when).
 
 The owner chose this without stating a reason. The option carried it as the way the failure reaches the side that holds
 the lock, so the system recovers instead of leaving that side holding a role no one uses.
@@ -49,11 +49,32 @@ function endLink(link: Link): void {
 }
 ```
 
+## Not when
+
+The other end learns of the end without the message, such as by watching a lock the ending end releases. Then the
+message only makes the reset prompt, so the ending end posts it and closes the port at once, with a comment that the post
+may be lost and the second signal covers that. The owner chose this over keeping the port open for the other end's
+reply.
+
+```ts
+// Lock-holding side ends the session itself.
+function endSession(): void {
+  port.postMessage({ kind: 'reset' } satisfies LinkMessage);
+  // The post may be lost on close. The worker also watches our lock and resets pending calls once it is released.
+  port.close();
+  sessionEnded.resolve(); // releases the lock
+}
+```
+
 ## Cases
 
 - A SharedWorker that borrows a tab's WebRTC dialer over a dedicated port fails to watch the tab's lock. It posts an
   `end` on the lend port and drops the lend. The tab stops lending, closes the port and releases its election lock so
   the next tab tries. (branch dotli_leader_tab, docs/_reviews/webrtc-lender-tab-phase3-review.md finding B1,
   docs/_plans/webrtc-lender-tab-phase3-design.md)
+- The tab that holds the session's Web Lock ends the session itself and posts a last reset. The worker watches that
+  lock and resets every pending call once it is released, so the tab closes the port at once and comments why, instead
+  of waiting for the worker's `end`. (branch lrubasze/webrtc-lender-tab,
+  docs/_plans/webrtc-lend-review-fixes-design.md)
 
 Status: active
