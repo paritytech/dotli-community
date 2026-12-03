@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The tab that lends the SharedWorker its WebRTC dialer connects live WebRTC peers, and the next tab of the same app
-// does once it closes, or once it wakes from a freeze long enough for the worker to stop waiting on it. Run by hand
-// with `npm run test:webrtc`, since the peers the light client discovers come and go.
+// does once it closes or freezes. Run by hand with `npm run test:webrtc`, since the peers the light client discovers
+// come and go.
 // Tabs of every name share one SharedWorker, so a name no tab opened before loads through the light client the
 // remaining tab lends to.
 
@@ -40,9 +40,6 @@ test.skip(
 // Live nodes come and go, and a cold sync stalls now and then.
 test.describe.configure({ retries: 2 });
 test.setTimeout(TIMEOUT_MS * 8);
-
-/** Longer than the worker waits on a tab that sends it nothing before it lets go of the tab and its lend. */
-const FREEZE_MS = 90_000;
 
 /** A port no process listens on now, for the debugging port of a browser the spec launches. */
 async function findFreePort(): Promise<number> {
@@ -161,11 +158,10 @@ test('As a user who closes the tab whose WebRTC peers my light client syncs thro
   }
 });
 
-test('As a user whose tab that lends my light client its WebRTC dialer freezes, I still open a new app while it is frozen, and once it wakes my other tab connects peers that keep sending data', async ({
+test('As a user whose tab that lends my light client its WebRTC dialer freezes, my other tab connects peers in its place that keep sending data and I open a new app while it is frozen, which still shows no error once the tab wakes', async ({
   playwright,
   launchOptions,
 }) => {
-  test.setTimeout(TIMEOUT_MS * 8 + FREEZE_MS);
   const freezable = await launchFreezableBrowser(playwright.chromium, launchOptions);
   try {
     // Given: the first tab lends its dialer and its peers send data, and a second tab of the same app has no peer yet
@@ -187,24 +183,22 @@ test('As a user whose tab that lends my light client its WebRTC dialer freezes, 
     const workers = await sharedWorkerIds(freezable.browser);
     const lifecycle = await context.newCDPSession(first);
 
-    // When: the first tab freezes while a new tab opens another name, then wakes once the worker stopped waiting on it
+    // When: the first tab freezes and a new tab opens another name
     await lifecycle.send('Page.setWebLifecycleState', { state: 'frozen' });
-    const frozenAt = Date.now();
     const fresh = await context.newPage();
     await fresh.goto(FRESH_URL);
+
+    // Then: while the first tab is frozen
+    await waitForPeerData(secondProtocol, 'the tab that took the lend');
+    await waitForBytesToGrow(secondProtocol, 'the tab that took the lend');
     await waitForRenderedSandbox(fresh, TIMEOUT_MS * 3);
-    const loadMs = Date.now() - frozenAt;
-    // The worker lets go of a silent tab on its own clock, which no page can observe, so the freeze runs out its time.
-    await fresh.waitForTimeout(Math.max(0, FREEZE_MS - (Date.now() - frozenAt)));
+    await expect(fresh.getByTestId('error-page-title')).toHaveCount(0);
+
+    // When: the first tab wakes
     await lifecycle.send('Page.setWebLifecycleState', { state: 'active' });
 
     // Then
-    expect(loadMs, `the new name took ${String(loadMs)} ms, past the ${String(FREEZE_MS)} ms freeze`).toBeLessThan(
-      FREEZE_MS,
-    );
     await expect(fresh.getByTestId('error-page-title')).toHaveCount(0);
-    await waitForPeerData(secondProtocol, 'the tab that took the lend');
-    await waitForBytesToGrow(secondProtocol, 'the tab that took the lend');
     expect(await sharedWorkerIds(freezable.browser)).toEqual(workers);
   } finally {
     await freezable.close();
