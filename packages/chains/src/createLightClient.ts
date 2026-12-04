@@ -4,6 +4,7 @@
 // One light client per context, shared by the resolver, the broker and every product.
 
 import type { JsonRpcConnection, JsonRpcMessage, JsonRpcRequest } from '@polkadot-api/json-rpc-provider';
+import type { WebRtcDialer } from '@parity/truapi-provider';
 import { getActiveSupportedGenesisHashes } from '@dotli/config/fixed';
 import { createReporter, defineCount } from '@dotli/metrics';
 import {
@@ -44,6 +45,7 @@ const lightClientTransitionMetric = defineCount<'error'>('light_client.transitio
 // Reached through `loadProvider` too, so a caller that loads the light client lazily keeps these off its boot path.
 export { chainSync } from './createChainSyncReporter.js';
 export { createLightClientDeps } from './createLightClientDeps.js';
+export { createWebRtcDialer } from './createWebRtcDialer.js';
 
 export type LightClientDeps = {
   /** Each chain's stored database, or `null` where IndexedDB is missing and every chain starts cold. */
@@ -61,6 +63,8 @@ export type LightClientDeps = {
   heartbeatMs?: number;
   /** Puts the log level on `globalThis.__truapiProvider` for the debug console. */
   debug?: boolean;
+  /** Dials WebRTC peers. Without one the light client dials none. */
+  webRtcDialer?: WebRtcDialer;
   /** Defaults to truapi-provider's wasm. */
   start?: StartEngine;
   /** Defaults to the page's sync reporter. */
@@ -185,6 +189,7 @@ export function createLightClient({
   gauge,
   heartbeatMs = HEARTBEAT_DEFAULT_MS,
   debug = false,
+  webRtcDialer,
   start = startTruapiProvider,
   attachChainSync = pageChainSyncReporter.attachChainSync,
 }: LightClientDeps): LightClient {
@@ -370,7 +375,15 @@ export function createLightClient({
           update(
             // A start that throws before it returns a promise rejects this one, so it fails the light client too.
             new Promise<LightClientEngine>(resolve => {
-              resolve(start({ logLevel, store: prefetching?.store ?? null, debug, readStack }));
+              resolve(
+                start({
+                  logLevel,
+                  store: prefetching?.store ?? null,
+                  debug,
+                  readStack,
+                  webRtcDialer: webRtcDialer ?? null,
+                }),
+              );
             }).then(
               (engine): ClientEvent => ({ kind: 'engineStarted', engine }),
               (error: unknown): ClientEvent => ({ kind: 'engineFailed', error }),

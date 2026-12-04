@@ -37,7 +37,8 @@ function installByteMeter(): void {
   }
   globalThis.WebSocket = MeteredWebSocket;
 
-  // webrtc-direct bootnodes carry a real share of the sync where a network publishes them.
+  // webrtc-direct peers carry a real share of the sync where a network publishes them. The meter counts the data
+  // channels this page opens, which it patches at creation. A channel the remote peer opens is not counted.
   if (typeof RTCPeerConnection !== 'undefined') {
     // eslint-disable-next-line @typescript-eslint/unbound-method -- called back with the original `this`.
     const nativeCreate = RTCPeerConnection.prototype.createDataChannel;

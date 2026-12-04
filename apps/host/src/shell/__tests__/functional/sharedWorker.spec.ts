@@ -3,24 +3,14 @@
 
 // Tabs sharing one light client in a SharedWorker. Real network: the first tab syncs Asset Hub from cold.
 
-import { expect, type Browser } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
 import { setupTest } from '../../../../tests/functional/helpers/context.js';
 import { waitForAppEnd, waitForRenderedSandbox } from '../../../../tests/functional/helpers/frames.js';
+import { sharedWorkerIds } from '../../../../tests/functional/helpers/sharedWorkers.js';
 import { test } from '../../../../tests/functional/helpers/sharedModeReset.js';
 
 const APP_URL = `http://${DOMAIN}.localhost:${PORT}/`;
-
-/** The ids of the browser's SharedWorkers, which tell a worker the tabs rejoined from a new one. */
-async function sharedWorkerIds(browser: Browser): Promise<string[]> {
-  const cdp = await browser.newBrowserCDPSession();
-  try {
-    const { targetInfos } = await cdp.send('Target.getTargets');
-    return targetInfos.filter(target => target.type === 'shared_worker').map(target => target.targetId);
-  } finally {
-    await cdp.detach();
-  }
-}
 
 test.setTimeout(TIMEOUT_MS * 6);
 

@@ -5,7 +5,7 @@
 // Trinity stack, from the light specs its descriptor names, never from truapi-provider's bundled catalog.
 
 import { getErrorMessage } from '@dotli/shared';
-import init, { ChainProviderBuilder, setLogLevel, type Connection } from '@parity/truapi-provider';
+import init, { ChainProviderBuilder, setLogLevel, type Connection, type WebRtcDialer } from '@parity/truapi-provider';
 import wasmUrl from '@parity/truapi-provider/truapi_provider_bg.wasm?url';
 import type { ChainLifecycleWatch } from './createChainSyncReporter.js';
 import { createStackBuilder, type LightClientStackSource } from './createStackBuilder.js';
@@ -41,6 +41,8 @@ export type StartEngineParams = {
    * read.
    */
   readStack: () => Promise<LightClientStackSource>;
+  /** Dials WebRTC peers, or `null` to dial none. */
+  webRtcDialer: WebRtcDialer | null;
 };
 
 export type StartEngine = (params: StartEngineParams) => Promise<LightClientEngine>;
@@ -67,6 +69,7 @@ export async function startTruapiProvider({
   store,
   debug,
   readStack,
+  webRtcDialer,
 }: StartEngineParams): Promise<LightClientEngine> {
   const [, source] = await Promise.all([init({ module_or_path: wasmUrl }), readStack()]);
   setLogLevel(logLevel);
@@ -79,6 +82,7 @@ export async function startTruapiProvider({
   if (store !== null) {
     builder.setStorage(store);
   }
+  builder.setWebRtcDialer(webRtcDialer);
   return withConnectionCapError(builder.build());
 }
 

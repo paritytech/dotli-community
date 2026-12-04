@@ -14,7 +14,7 @@ import {
   m,
   setResolutionId,
 } from '@dotli/metrics';
-import { byteMeter, loadProvider, SMOLDOT_DB_NAME, type ChainPool } from '@dotli/chains';
+import { byteMeter, loadProvider, loadWebRtcLender, SMOLDOT_DB_NAME, type ChainPool } from '@dotli/chains';
 import { loadResolve } from '@dotli/resolver';
 
 import { deleteIdb, getErrorMessage, log, serializeError } from '@dotli/shared';
@@ -47,6 +47,7 @@ import { createSharedStoreHandler } from './sharedStore/createSharedStoreHandler
 import { createTelemetryHandler } from './telemetry/createTelemetryHandler.js';
 import { disposeOnPageHide } from './frame/disposeOnPageHide.js';
 import { FRAME_LOG_TAG } from './kit/frameLogTag.js';
+import { lendWebRtcToWorker } from './frame/lendWebRtcToWorker.js';
 import { loadGatewayChains, loadLightClientService } from './frame/lazy.js';
 import { toWorkerName } from './sharedWorker/parseWorkerNetwork.js';
 import { readResolveBudgetCap } from './frame/readResolveBudgetCap.js';
@@ -59,6 +60,8 @@ import { shareNetBytes } from './telemetry/shareNetBytes.js';
 import { SHARED_WORKER_MODE } from './kit/sharedWorkerMode.js';
 import { toLightClientDb } from './lightClient/toLightClientDb.js';
 import { withRefusalReports } from './kit/withRefusalReports.js';
+// Imported, since Vite rewrites a `new URL` worker argument only inside `new SharedWorker(...)`, and the lend reads it too.
+import protocolWorkerUrl from './sharedWorker/protocolSharedWorker.ts?sharedworker&url';
 
 const report = createReporter({ flow: 'protocol' });
 
@@ -79,6 +82,11 @@ window.addEventListener('vite:preloadError', event => {
   // Typed as an Error, but the loader hands on whatever the import rejected with.
   const payload: unknown = event.payload;
   log.error(`${FRAME_LOG_TAG} Asset failed to load`, payload);
+  // A chunk loaded after ready is off the boot path, and Vite rethrows the failure to its import, whose caller handles
+  // it. A `preventDefault` would resolve that import as undefined instead.
+  if (boot.isReady()) {
+    return;
+  }
   // The browser's message names the chunk. Only Safari omits it.
   const message = payload === undefined ? 'no detail from the loader' : serializeError(payload);
   boot.fail(new ProtocolFatalError(`Protocol iframe asset failed to load: ${message}`, { cause: payload }));
@@ -228,8 +236,8 @@ async function startMode(backend: Backend, network: Network): Promise<boolean> {
 }
 
 async function initSharedWorkerMode(network: Network): Promise<void> {
-  // Vite only rewrites a literal `new URL` argument, so the network travels in the worker name, not a query param.
-  const worker = new SharedWorker(new URL('./sharedWorker/protocolSharedWorker.ts', import.meta.url), {
+  // The URL is the build's, so the network travels in the worker name, not a query param.
+  const worker = new SharedWorker(protocolWorkerUrl, {
     type: 'module',
     name: toWorkerName(network),
   });
@@ -245,6 +253,16 @@ async function initSharedWorkerMode(network: Network): Promise<void> {
   registerWorkerRelay({ serving, worker: link.transport, workerStatus: link.status, boot });
   await link.ready;
   boot.markReady();
+  // Off the boot path. It reports its own failures and never rejects, and it ends with the link.
+  void lendWebRtcToWorker({
+    locks: navigator.locks,
+    workerPort: worker.port,
+    workerStatus: link.status,
+    page: document,
+    network,
+    workerUrl: protocolWorkerUrl,
+    loadLender: loadWebRtcLender,
+  });
 }
 
 /**
@@ -268,9 +286,10 @@ async function initDirectMode(network: Network): Promise<void> {
   ]);
   const session = readSessionTuning(() => sessionStorage);
   const stackReader = createStackOfferReader();
-  const lightClient = provider.createLightClient(
-    provider.createLightClientDeps(session, isLocalhost, () => stackReader.read(network)),
-  );
+  const lightClient = provider.createLightClient({
+    ...provider.createLightClientDeps(session, isLocalhost, () => stackReader.read(network)),
+    webRtcDialer: provider.createWebRtcDialer(),
+  });
   const service = lightClientService.startLightClientService({
     lightClient,
     resolver: {

@@ -1,0 +1,546 @@
+// Copyright 2026 Parity Technologies (UK) Ltd.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it, onTestFinished } from 'vitest';
+import type { WebRtcLenderModule } from '@dotli/chains';
+import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
+import { createDeferred } from '@dotli/shared';
+
+import { toElectionLockName, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import type { WorkerEnd } from './watchWorkerStatus.js';
+import { lendWebRtcToWorker } from './lendWebRtcToWorker.js';
+
+const WORKER_URL = 'https://protocol.example/assets/protocolSharedWorker-abc123.js';
+const ELECTION_LOCK = toElectionLockName('previewnet', WORKER_URL);
+const LENDER_ID = 'lender-1';
+
+type LenderModule = Pick<WebRtcLenderModule, 'createWebRtcLender'>;
+
+/** What the tab posted on its worker port, with the locks held as it posted. */
+type Posted = { handOver: WebRtcLendHandOver; transfer: Transferable[]; heldLocks: string[] };
+
+describe('lendWebRtcToWorker', () => {
+  it('As a tab elected lender, I hand the worker my certificate and a port of my lend while I hold my lender lock', async () => {
+    // Given a tab whose dialer has a certificate
+    const tab = startTab({ certificateSha256: new Uint8Array([1, 2, 3]) });
+
+    // When it is elected
+    const { handOver, transfer, heldLocks } = await tab.posted;
+
+    // Then the hand-over carries the certificate and the worker's end of the lend, and the lender lock was held first
+    expect(handOver.kind).toBe('webrtc-lend');
+    expect([...new Uint8Array(handOver.certificateSha256)]).toEqual([1, 2, 3]);
+    expect(transfer).toHaveLength(2);
+    expect(transfer.includes(handOver.port)).toBe(true);
+    expect(transfer.includes(handOver.certificateSha256)).toBe(true);
+    expect(tab.lends).toHaveLength(1);
+    expect(tab.lends[0]?.port).not.toBe(handOver.port);
+    expect(handOver.lenderId).toBe(LENDER_ID);
+    expect(heldLocks).toEqual([ELECTION_LOCK, toLenderLockName(LENDER_ID)]);
+  });
+
+  it('As a tab elected lender, I stop lending and free both locks once my link to the worker ends', async () => {
+    // Given a tab that lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+
+    // When its link to the worker ends
+    tab.endLink();
+    await tab.done;
+
+    // Then its lend was withdrawn, and the next tab can be elected
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true]);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it('As a tab elected lender whose lend the worker ends, I free both locks so the next tab can lend', async () => {
+    // Given a tab that lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+
+    // When the worker ends its lend
+    tab.endLend();
+    await tab.done;
+
+    // Then the next tab can be elected
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it('As a tab whose dialer has no certificate, I step down so the next tab can lend', async () => {
+    // Given a tab whose dialer has no certificate
+    const tab = startTab({ certificateSha256: null });
+
+    // When it is elected
+    await tab.done;
+
+    // Then it lent nothing, and the election lock is free
+    expect(tab.lends).toEqual([]);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it('As a tab out of the election, I stop hearing my link to the worker', async () => {
+    // Given a tab whose dialer has no certificate
+    const tab = startTab({ certificateSha256: null });
+
+    // When it steps down
+    await tab.done;
+
+    // Then it no longer listens for its link's end
+    expect(tab.linkWatchers).toBe(0);
+  });
+
+  it('As a tab waiting to lend whose link to the worker ends, I withdraw from the election and load nothing', async () => {
+    // Given a tab that waits while another tab lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
+    const reports = recordReports({ onFinished: onTestFinished });
+
+    // When its link to the worker ends, and then the other tab goes away
+    tab.endLink();
+    await tab.done;
+    tab.releaseOther();
+
+    // Then it never loaded its lender, holds no lock, and reported nothing
+    expect(tab.loads).toBe(0);
+    expect(tab.locks.held()).toEqual([]);
+    expect(reports.exceptions).toEqual([]);
+  });
+
+  it('As a tab whose lender chunk fails to load, I count it as expected and step down so the next tab can lend', async () => {
+    // Given a tab whose lender chunk fails to load
+    const failure = new TypeError('Failed to fetch dynamically imported module');
+    const metrics = bindRecordingSentry({ onFinished: onTestFinished });
+    const tab = startTab({ certificateSha256: null, loadFailure: failure });
+    const reports = recordReports({ onFinished: onTestFinished });
+
+    // When it is elected
+    await tab.done;
+
+    // Then the failure is counted as expected under the lend's count, and the election lock is free
+    expect(reports.expected).toMatchObject([{ step: 'load_lender', error: failure }]);
+    expect(reports.exceptions).toEqual([]);
+    expect(metrics.counted('webrtc.lend')).toEqual([{ outcome: 'error', reason: 'load_lender' }]);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it('As a dotli operator, I see a tab whose lend failed to start reported, and both of its locks freed', async () => {
+    // Given a tab whose lender throws as it starts
+    const failure = new Error('lender broke');
+    const metrics = bindRecordingSentry({ onFinished: onTestFinished });
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), lendFailure: failure });
+    const reports = recordReports({ onFinished: onTestFinished });
+
+    // When it is elected
+    await tab.done;
+
+    // Then the failure is reported as a defect under the lend's count, and the next tab can be elected
+    expect(reports.exceptions).toMatchObject([{ step: 'lend', error: failure }]);
+    expect(metrics.counted('webrtc.lend')).toEqual([{ outcome: 'error', reason: 'lend' }]);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it('As a tab elected lender whose page freezes, I stop lending and free both locks, so a tab waiting behind me lends', async () => {
+    // Given a tab that lends, and another tab that waits for the election lock
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    const other = tab.locks.queue(ELECTION_LOCK);
+
+    // When the lending tab's page freezes
+    tab.freeze();
+    await other.granted;
+
+    // Then its lend was withdrawn, and only the other tab holds a lock
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true]);
+    expect(tab.locks.held()).toEqual([ELECTION_LOCK]);
+  });
+
+  it('As a tab waiting to lend whose page freezes, I leave the queue for the election lock', async () => {
+    // Given a tab that waits while another tab lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
+    await flushTasks();
+
+    // When its page freezes, and then the other tab goes away
+    tab.freeze();
+    tab.releaseOther();
+    await flushTasks();
+
+    // Then it was not elected, and loaded nothing
+    expect(tab.locks.held()).toEqual([]);
+    expect(tab.loads).toBe(0);
+  });
+
+  it('As a tab whose page froze as it lent, I stand again with a new lender once my page resumes', async () => {
+    // Given a tab whose page froze as it lent
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    tab.freeze();
+
+    // When its page resumes
+    tab.resume();
+    await tab.postedAt(1);
+
+    // Then it loaded a lender again, and lends on it while its first lend stays withdrawn
+    expect(tab.loads).toBe(2);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true, false]);
+  });
+
+  it('As a tab whose page froze after its withdrawn lend ended, I stand again with a new lender once my page resumes', async () => {
+    // Given a tab whose page froze as it lent, and whose withdrawn lend has ended
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    tab.freeze();
+    await flushTasks();
+
+    // When its page resumes
+    tab.resume();
+    await tab.postedAt(1);
+
+    // Then it loaded a lender again, and lends on it
+    expect(tab.loads).toBe(2);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true, false]);
+  });
+
+  it('As a tab whose page freezes just as I am elected, I lend nothing and stand again once my page resumes', async () => {
+    // Given a tab that waits while another tab lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
+    await flushTasks();
+
+    // When the other tab goes away, its page freezes before its election runs, and then its page resumes
+    tab.releaseOther();
+    tab.freeze();
+    await flushTasks();
+    tab.resume();
+    await flushTasks();
+
+    // Then it loaded a lender only once it stood again, and lends on it
+    expect(tab.loads).toBe(1);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([false]);
+  });
+
+  it('As a tab whose lend the worker ended just before my page froze, I do not stand again on resume', async () => {
+    // Given a tab that lends, and another tab whose election comes as the lend ends, as the page freezes
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    void tab.locks.manager.request(ELECTION_LOCK, () => {
+      tab.freeze();
+    });
+
+    // When the worker ends its lend, and then its page resumes
+    tab.endLend();
+    await flushTasks();
+    tab.resume();
+    await flushTasks();
+
+    // Then it loaded no new lender
+    expect(tab.loads).toBe(1);
+  });
+
+  it('As a tab whose link to the worker ends while my page is frozen, I do not stand again on resume', async () => {
+    // Given a tab whose page froze as it lent
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    tab.freeze();
+
+    // When its link to the worker ends, and then its page resumes
+    tab.endLink();
+    await tab.done;
+    tab.resume();
+    await flushTasks();
+
+    // Then it loaded no new lender, and holds no lock
+    expect(tab.loads).toBe(1);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it('As a tab whose page freezes while it loads its lender, I free the election lock at once and make no lender', async () => {
+    // Given an elected tab whose lender still loads, and another tab that waits for the election lock
+    const lenderLoad = createDeferred<undefined>();
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), lenderLoad: lenderLoad.promise });
+    await tab.loading;
+    const other = tab.locks.queue(ELECTION_LOCK);
+
+    // When its page freezes, and then its lender loads
+    tab.freeze();
+    await other.granted;
+    lenderLoad.resolve(undefined);
+    await flushTasks();
+
+    // Then it made no lender, so it pays for no certificate
+    expect(tab.lenders).toBe(0);
+  });
+
+  it('As a tab whose page freezes while it makes its certificate, I hand the worker nothing once it is made', async () => {
+    // Given an elected tab whose certificate is still being made
+    const certificateMade = createDeferred<undefined>();
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), certificateMade: certificateMade.promise });
+    await tab.certifying;
+
+    // When its page freezes, and then its certificate is made
+    tab.freeze();
+    certificateMade.resolve(undefined);
+    await flushTasks();
+
+    // Then it handed the worker nothing
+    expect(tab.posts).toEqual([]);
+  });
+
+  it('As a tab waiting to lend whose lock request the engine rejects with an error of its own, I report nothing once my link ends', async () => {
+    // Given a tab that waits while another tab lends, on an engine that rejects an aborted request with a new error
+    const tab = startTab({
+      certificateSha256: new Uint8Array([1]),
+      electionHeldByAnother: true,
+      abortError: () => new DOMException('The request was aborted.', 'AbortError'),
+    });
+    await flushTasks();
+    const reports = recordReports({ onFinished: onTestFinished });
+
+    // When its link to the worker ends
+    tab.endLink();
+    await tab.done;
+
+    // Then it reported nothing
+    expect(reports.exceptions).toEqual([]);
+  });
+});
+
+type StartTabParams = {
+  /** What the tab's dialer resolves its certificate with. */
+  certificateSha256: Uint8Array | null;
+  /** Another tab holds the election lock until the case releases it. */
+  electionHeldByAnother?: boolean;
+  /** What loading the lender rejects with. */
+  loadFailure?: Error;
+  /** What starting the lend throws. */
+  lendFailure?: Error;
+  /** Settles before loading the lender does. */
+  lenderLoad?: Promise<undefined>;
+  /** Settles before the lender's certificate does. */
+  certificateMade?: Promise<undefined>;
+  /** What the lock engine rejects an aborted request with, instead of the signal's reason. */
+  abortError?: () => unknown;
+};
+
+function startTab({
+  certificateSha256,
+  electionHeldByAnother = false,
+  loadFailure,
+  lendFailure,
+  lenderLoad,
+  certificateMade,
+  abortError,
+}: StartTabParams) {
+  const locks = createFakeLocks(abortError);
+  const releaseOther = electionHeldByAnother ? locks.occupy(ELECTION_LOCK) : () => undefined;
+  const page = new EventTarget();
+  const posts: Posted[] = [];
+  const postWaits: ReturnType<typeof createDeferred<Posted>>[] = [];
+  const loading = createDeferred<undefined>();
+  const certifying = createDeferred<undefined>();
+  const lends: { port: unknown; withdrawn: boolean; end: () => void }[] = [];
+  const linkEnds = new Set<(end: WorkerEnd) => void>();
+  let loads = 0;
+  let lenders = 0;
+
+  const lenderModule: LenderModule = {
+    createWebRtcLender: () => {
+      lenders += 1;
+      certifying.resolve(undefined);
+      return {
+        certificateSha256: (async () => {
+          await certificateMade;
+          return certificateSha256;
+        })(),
+        lend: (port, { signal }) => {
+          if (lendFailure !== undefined) {
+            throw lendFailure;
+          }
+          const ended = createDeferred<undefined>();
+          const lend = {
+            port,
+            withdrawn: false,
+            end: () => {
+              ended.resolve(undefined);
+            },
+          };
+          lends.push(lend);
+          const withdraw = () => {
+            lend.withdrawn = true;
+            ended.reject(signal.reason);
+          };
+          signal.addEventListener('abort', withdraw);
+          if (signal.aborted) {
+            withdraw();
+          }
+          return ended.promise;
+        },
+      };
+    },
+  };
+
+  const done = lendWebRtcToWorker({
+    locks: locks.manager,
+    workerPort: {
+      postMessage: (handOver: WebRtcLendHandOver, transfer: Transferable[]) => {
+        const post = { handOver, transfer, heldLocks: locks.held() };
+        waitForPost(posts.length).resolve(post);
+        posts.push(post);
+      },
+    },
+    workerStatus: {
+      onEnd: listener => {
+        linkEnds.add(listener);
+        return () => {
+          linkEnds.delete(listener);
+        };
+      },
+    },
+    page,
+    network: 'previewnet',
+    workerUrl: WORKER_URL,
+    loadLender: async () => {
+      loads += 1;
+      loading.resolve(undefined);
+      await lenderLoad;
+      if (loadFailure !== undefined) {
+        throw loadFailure;
+      }
+      return lenderModule;
+    },
+    createLenderId: () => LENDER_ID,
+  });
+
+  return {
+    locks,
+    lends,
+    /** How many listeners hear the link's end. */
+    get linkWatchers() {
+      return linkEnds.size;
+    },
+    /** How many lenders the tab made. */
+    get lenders() {
+      return lenders;
+    },
+    /** How many times the tab loaded its lender. */
+    get loads() {
+      return loads;
+    },
+    /** Every hand-over the tab posted, in order. */
+    posts,
+    /** Settles with the tab's first hand-over. */
+    posted: waitForPost(0).promise,
+    /** Settles with the tab's hand-over at `index`. */
+    postedAt: (index: number) => waitForPost(index).promise,
+    /** Settles once the tab first loads its lender. */
+    loading: loading.promise,
+    /** Settles once the tab first makes its lender, whose certificate it then waits for. */
+    certifying: certifying.promise,
+    /** Settles once the tab is out of the election. */
+    done,
+    releaseOther,
+    /** Ends the tab's lend as the worker does. */
+    endLend() {
+      for (const lend of lends) {
+        lend.end();
+      }
+    },
+    /** Ends the tab's link to the worker. */
+    endLink() {
+      for (const listener of linkEnds) {
+        listener({ kind: 'close', error: new Error('port closed') });
+      }
+    },
+    /** Freezes the tab's page, as the browser does to a background tab. */
+    freeze() {
+      page.dispatchEvent(new Event('freeze'));
+    },
+    /** Resumes the tab's frozen page. */
+    resume() {
+      page.dispatchEvent(new Event('resume'));
+    },
+  };
+
+  function waitForPost(index: number) {
+    postWaits[index] ??= createDeferred<Posted>();
+    return postWaits[index];
+  }
+}
+
+/** Settles once every microtask queued so far has run, since the fakes settle in microtasks only. */
+function flushTasks(): Promise<void> {
+  return new Promise(resolve => {
+    setImmediate(resolve);
+  });
+}
+
+/**
+ * Web Locks of one origin, granted in request order, where a holder keeps its lock until its callback settles. An
+ * aborted request rejects with `abortError()` when given, else with the signal's reason.
+ */
+function createFakeLocks(abortError?: () => unknown) {
+  const held = new Set<string>();
+  const waiting = new Map<string, (() => void)[]>();
+
+  const request = (
+    name: string,
+    optionsOrCallback: LockOptions | (() => unknown),
+    maybeCallback?: () => unknown,
+  ): Promise<unknown> => {
+    const [options, callback] =
+      typeof optionsOrCallback === 'function' ? [{}, optionsOrCallback] : [optionsOrCallback, maybeCallback];
+    return new Promise((resolve, reject) => {
+      const grant = () => {
+        held.add(name);
+        Promise.resolve()
+          .then(callback)
+          .finally(() => {
+            free(name);
+          })
+          .then(resolve, reject);
+      };
+      if (!held.has(name)) {
+        grant();
+        return;
+      }
+      const queue = waiting.get(name) ?? [];
+      queue.push(grant);
+      waiting.set(name, queue);
+      const { signal } = options;
+      signal?.addEventListener('abort', () => {
+        const index = queue.indexOf(grant);
+        // A request already granted holds its lock as an abort comes.
+        if (index === -1) {
+          return;
+        }
+        queue.splice(index, 1);
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- Web Locks reject with the signal's reason, whatever it is.
+        reject(abortError === undefined ? signal.reason : abortError());
+      });
+    });
+  };
+
+  function free(name: string): void {
+    held.delete(name);
+    waiting.get(name)?.shift()?.();
+  }
+
+  return {
+    manager: { request: request as LockManager['request'] },
+    /** The names held now, in the order they were taken. */
+    held: () => [...held],
+    /** Holds `name` for another tab, and returns its release. */
+    occupy(name: string): () => void {
+      held.add(name);
+      return () => {
+        free(name);
+      };
+    },
+    /** Requests `name` for another tab, which holds it once granted until the case ends. */
+    queue(name: string): { granted: Promise<undefined> } {
+      const granted = createDeferred<undefined>();
+      void request(name, () => {
+        granted.resolve(undefined);
+        return new Promise(() => undefined);
+      });
+      return { granted: granted.promise };
+    },
+  };
+}

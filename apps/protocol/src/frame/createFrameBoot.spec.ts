@@ -101,4 +101,17 @@ describe('the frame boot', () => {
     expect(await early.ended).toEqual(failure);
     expect(await late.ended).toEqual(failure);
   });
+
+  it('As the protocol frame, I tell a boot told ready from one still booting, and it stays ready after it fails', () => {
+    // Given a frame still booting
+    const boot = createFrameBoot();
+    const booting = boot.isReady();
+
+    // When it is told ready, and then fails
+    boot.markReady();
+    boot.fail(new ProtocolInitFailedError('worker gone'));
+
+    // Then it was not ready while booting, and is ready since
+    expect([booting, boot.isReady()]).toEqual([false, true]);
+  });
 });

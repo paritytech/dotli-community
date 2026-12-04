@@ -26,7 +26,7 @@
     "@dotli/metrics": "*",
     "@dotli/shared": "*",
     "@novasamatech/host-substrate-chain-connection": "0.13.0",
-    "@parity/truapi-provider": "0.6.0",
+    "@parity/truapi-provider": "0.6.1-dev-20261203-webrtc-dialer.1",
     "@polkadot-api/json-rpc-provider": "0.2.0",
     "@polkadot-api/json-rpc-provider-proxy": "0.4.1",
     "@polkadot-api/ws-middleware": "0.4.2",

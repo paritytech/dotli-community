@@ -12,19 +12,21 @@ export type TestSetup = {
   page: Page;
 };
 
-/** The caller closes the returned context. */
-export async function setupTest(browser: Browser, settings: SettingsSeed): Promise<TestSetup> {
-  const context = await setupContext(browser);
+/**
+ * Sets up a new context of `from` when it is a browser, or `from` itself when it is a context, such as the default
+ * context of a browser reached over a debugging port. The caller closes the context it gets back, or the browser
+ * whose default context it passed.
+ */
+export async function setupTest(from: Browser | BrowserContext, settings: SettingsSeed): Promise<TestSetup> {
+  const context = await setupContext(from);
   await seedSettings(context, settings);
   const page = await newLoggedPage(context);
   return { context, page };
 }
 
-async function setupContext(browser: Browser): Promise<BrowserContext> {
-  const context = await browser.newContext({
-    serviceWorkers: 'allow',
-    permissions: [...BROWSER_PERMISSIONS],
-  });
+async function setupContext(from: Browser | BrowserContext): Promise<BrowserContext> {
+  const context = 'newContext' in from ? await from.newContext({ serviceWorkers: 'allow' }) : from;
+  await context.grantPermissions([...BROWSER_PERMISSIONS]);
 
   await context.route('**', async route => {
     const req = route.request();

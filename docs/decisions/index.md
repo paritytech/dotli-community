@@ -48,6 +48,12 @@ The owner may change or remove any rule. A change here lands in the same commit 
 
 ## Code structure
 
+- [call-throws-inside-an-object-that-reports-through-events](call-throws-inside-an-object-that-reports-through-events.md):
+  an object's methods report outcomes through per-unit events, a call inside one can throw, and callers differ in
+  whether they catch, so the question is whether the object or each caller catches.
+- [caller-mirrors-state-another-layer-holds](caller-mirrors-state-another-layer-holds.md): a caller keeps its own copy
+  of state an object in another layer holds, to act once per change or to name its own item back by id, and deriving it
+  means widening that object's methods.
 - [cap-how-often-readings-reach-state](cap-how-often-readings-reach-state.md): a page component caps how often a stream
   of input readings, from one or more sources, reaches its state, latest reading winning, and the question is where the
   cap lives when the rules ban hand-rolled timers and point at the task pool.
@@ -66,9 +72,14 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [code-reads-or-writes-web-storage](code-reads-or-writes-web-storage.md): code keeps a value in local or session
   storage through direct `SafeStorage` calls, and the existing persist adapter lacks something the value needs, such as
   telling whether a write stuck.
+- [collaborator-of-a-lazily-loaded-unit](collaborator-of-a-lazily-loaded-unit.md): a lazily loaded unit needs a
+  collaborator from its own package, and the caller builds and injects it, so the lazy entry joins two modules.
 - [component-reports-before-it-restores](component-reports-before-it-restores.md): a component that boots asynchronously
   reports an empty state before it restores what it stored, and a display, a cache or a watcher reading the layer above
   acts on that gap, including when the layer above's own store-changed nudge causes it.
+- [dependency-for-a-lazily-started-engine](dependency-for-a-lazily-started-engine.md): a composition root has an
+  optional dependency for an engine that a mid-level factory starts lazily through an injectable `start`, and the
+  factory never reads it.
 - [domain-free-runtime-one-app-uses](domain-free-runtime-one-app-uses.md): a runtime with no domain, such as an
   interpreter VM with its worker entry, is used by one app through a domain-specific unit on top, and the question is
   whether it lives in the app's feature, an existing package or a new package.
@@ -83,10 +94,15 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [grouping-source-into-folders](grouping-source-into-folders.md): an app's source gets folders, and the question is how
   much structure, or files that serve one feature sit in a top-level folder filed by kind, or a helper's only caller
   moves to another feature, or several features come to read through a helper built on a low feature's infrastructure.
+- [hand-over-beside-a-port-transport](hand-over-beside-a-port-transport.md): a page must hand a worker a transferable,
+  such as a second port, over a port whose transport accepts only its own byte frames.
 - [hold-kept-while-a-core-has-open-work](hold-kept-while-a-core-has-open-work.md): a callback adapter takes a page-wide
   hold while a protocol core has begun work it has not ended, the core's runtime never ends that work at teardown or on
   a fault, and the question is what releases the hold.
 - [import-cycle-between-folders](import-cycle-between-folders.md): two folders import each other.
+- [messages-between-contexts-of-one-build](messages-between-contexts-of-one-build.md): two contexts that always load
+  from one build, such as a page and its content-hashed worker, exchange plain-object messages on a port, and the style
+  guide asks for a versioned, validated format.
 - [moved-helper-reads-what-its-new-home-holds](moved-helper-reads-what-its-new-home-holds.md): a helper moves into
   another feature with its only caller, and it still reads and caches data itself that the new feature already holds for
   as long as the helper can be asked.
@@ -94,6 +110,10 @@ The owner may change or remove any rule. A change here lands in the same commit 
   joins a signal an existing flow already turns into an outcome, such as a failure screen, and the question is whether
   it gets a module of its own or a state of its own, where its action runs, and where a choice that needs a call with a
   side effect, such as a one-time claim, is made.
+- [one-end-of-a-port-ends-the-link](one-end-of-a-port-ends-the-link.md): one end of a dedicated `MessagePort` ends the
+  link on its own, and the other end holds a lock or role it must release, but a closed port fires nothing.
+- [optional-chunk-fails-after-the-page-is-ready](optional-chunk-fails-after-the-page-is-ready.md): a page-wide
+  asset-failure handler fails the page's boot, and an optional feature loads its lazy chunk after the page is ready.
 - [page-wide-behaviour-on-an-island-page](page-wide-behaviour-on-an-island-page.md): an Astro page of static markup and
   islands needs a DOM behaviour that spans the whole page, and the question is whether the entry module, an island or a
   page `<script>` starts it.
@@ -114,6 +134,10 @@ The owner may change or remove any rule. A change here lands in the same commit 
   one reader starts consumers from a stored signed copy and fetches a newer one behind, one consumer can confirm a copy
   and the files it names while the other has only the reader's signature check, and the question is who decides when
   the copy is stored, which starting copies carry a call that stores them and how the copy and its files are written.
+- [sibling-unit-hears-what-another-lets-go](sibling-unit-hears-what-another-lets-go.md): an entry file wires two
+  sibling units, one lets go of an item they share, such as a client's port, and the other must end the work that item
+  started, so the question is how it hears the let-go. It may be a callback the entry wires. It may be a subscription.
+  Or the outer factory may build it.
 - [start-input-the-network-fails-to-serve](start-input-the-network-fails-to-serve.md): a component that starts lazily
   needs a small input per item fetched from the network, it already turns a failed start fatal for the layer above to
   rebuild, and the question is whether a failed input fails the start, degrades it or halts one item.
@@ -150,6 +174,11 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [a11y-check-a-story-file-does-not-need](a11y-check-a-story-file-does-not-need.md): a story file's axe check costs time
   or fails where it has nothing to find, such as stories that drive a component at capacity near the test timeout, or
   the contrast rule on text inside a decorative, `aria-hidden` background graphic.
+- [browser-state-the-test-runner-blocks](browser-state-the-test-runner-blocks.md): a functional spec needs a real
+  browser state, such as a frozen tab, that the test runner's own per-context page setup blocks.
+- [by-hand-spec-kept-out-of-ci](by-hand-spec-kept-out-of-ci.md): a Playwright spec run by hand needs a special build
+  or live third-party network nodes, CI must not run it, and the question is where it lives and how much tooling and
+  build wiring it carries.
 - [check-scores-an-input-it-cannot-fully-read](check-scores-an-input-it-cannot-fully-read.md): a check that scores a
   measured value, such as text contrast, meets an input it cannot fully read, such as what shows through a translucent
   blurred layer, and the question is when it gives up and when it still scores.
@@ -166,6 +195,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [test-for-where-a-view-keeps-its-scroll](test-for-where-a-view-keeps-its-scroll.md): a scrolled view keeps the reader
   at a place, such as the newest message, as its content or size changes, and the only story test needs heavy browser
   setup, so the question is whether to keep the plays, move the logic behind a unit spec or test it not at all.
+- [test-only-setting-in-a-worker](test-only-setting-in-a-worker.md): a test needs a setting production must never act
+  on, read by code in a worker that has no session storage and no page globals.
 - [tooling-package-extends-storybook](tooling-package-extends-storybook.md): a local tooling package adds behaviour to
   the repo's one Storybook, such as a custom rule an addon runs, and the question is how the Storybook takes it in and
   where else it may be imported.

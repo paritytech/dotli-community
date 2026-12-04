@@ -28,6 +28,7 @@ export default defineConfig([
       'src/createChainSyncReporter.ts',
       'src/createChainSyncTaps.ts',
       'src/createPrefetchingStore.ts',
+      'src/createWebRtcDialer.ts',
       'src/startTruapiProvider.ts',
     ],
   ),
