@@ -1,3 +1,4 @@
+import { asProductId } from "@parity/truapi";
 // A deterministic, in-memory mock host. `createMockHost` returns a complete
 // `RequiredHostCallbacks` set (the JS sibling of `truapi::platform`'s
 // `MockPlatform`) plus recordings for assertions. Hand `host.callbacks` to
@@ -33,7 +34,17 @@ function normalizePermissionPolicy(behavior) {
         `\`@parity/host-api-test-sdk\` spells "reject-all").`);
 }
 /** The core's product-storage key prefix, up to and including its version. */
-const CORE_PRODUCT_STORAGE_PREFIX = /^truapi:product-storage:v\d+:/;
+const CORE_PRODUCT_STORAGE_PREFIX = "truapi:product-storage:v1:";
+/**
+ * The prefix of every key the core hands the host for `productId`'s values,
+ * as `ProductStorageKey::owner_prefix` builds it. The id's length is in UTF-8
+ * bytes, so one product's prefix never matches a product whose id merely
+ * starts with it.
+ */
+function coreProductStorageOwnerPrefix(productId) {
+    const length = new TextEncoder().encode(productId).length;
+    return `${CORE_PRODUCT_STORAGE_PREFIX}${length}:${productId}:`;
+}
 /**
  * The product's own key inside a core-namespaced one, or `undefined`.
  *
@@ -48,10 +59,9 @@ const CORE_PRODUCT_STORAGE_PREFIX = /^truapi:product-storage:v\d+:/;
  * where the id ends, not the next separator.
  */
 export function coreProductStorageKey(stored) {
-    const prefix = CORE_PRODUCT_STORAGE_PREFIX.exec(stored);
-    if (!prefix)
+    if (!stored.startsWith(CORE_PRODUCT_STORAGE_PREFIX))
         return undefined;
-    const rest = stored.slice(prefix[0].length);
+    const rest = stored.slice(CORE_PRODUCT_STORAGE_PREFIX.length);
     const separator = rest.indexOf(":");
     if (separator < 0)
         return undefined;
@@ -149,8 +159,8 @@ function liveSubscription(first, closers, register) {
  * host cannot execute.
  */
 const NOT_MODELLED_REASONS = {
-    payment: "the protocol declares payments but no host implements them; " +
-        "see docs/rfcs/0006-payments.md",
+    payment: "payments are served only by native and Rust hosts, since the browser " +
+        "host-callback bridge cannot carry the payment platforms yet",
     coinPayment: "the protocol declares coin payments but no host implements them; " +
         "see docs/rfcs/0006-payments.md",
     statements: "the core owns the statement store and submits it over the people chain, " +
@@ -179,13 +189,13 @@ function normalizeHash(hash) {
  * asked for even when a real node answers it.
  *
  * One socket per lease, never shared. Production opens a fresh connection for
- * every chain connect -- `truapi-provider`'s `connect` and the CLI's
- * `WsJsonRpcConnection::connect` both do -- and JSON-RPC ids are numbered per
- * connection from 1. Two leases on one socket therefore put two id spaces on
- * the same wire, and every inbound frame reaches every reader, so a lease sees
- * traffic it never asked for. That is transport behaviour no real host has and
- * the core can observe it, which makes sharing a fidelity bug rather than an
- * optimisation. Do not reintroduce it to save connections.
+ * every chain connect -- `truapi-provider`'s `connect` does, and the CLI dials
+ * through it -- and JSON-RPC ids are numbered per connection from 1. Two leases
+ * on one socket therefore put two id spaces on the same wire, and every inbound
+ * frame reaches every reader, so a lease sees traffic it never asked for. That
+ * is transport behaviour no real host has and the core can observe it, which
+ * makes sharing a fidelity bug rather than an optimisation. Do not reintroduce
+ * it to save connections.
  *
  * This is not a multi-chain concern. Two leases on one chain are enough: they
  * would cross-talk, and releasing one would leave its listeners on a socket the
@@ -347,14 +357,7 @@ function hex(bytes) {
  * did.
  */
 export function createMockHost(config = {}) {
-    const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, supportedChains = {
-        network: "mock",
-        chains: [
-            { identifier: "People", genesisHash: MOCK_GENESIS.people },
-            { identifier: "Bulletin", genesisHash: MOCK_GENESIS.bulletin },
-            { identifier: "AssetHub", genesisHash: MOCK_GENESIS.assetHub },
-        ],
-    }, } = config;
+    const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, onlyServedChains = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, servedChains = Object.values(MOCK_GENESIS), } = config;
     const scan = scanner === undefined ? undefined : { answer: scanner };
     const storage = new Map();
     const preimages = new Map();
@@ -391,6 +394,7 @@ export function createMockHost(config = {}) {
     let remotePermissions = remotePermissionsInitial;
     let enforcePermissions = false;
     let currentTheme = theme;
+    let confirming = confirmUserActions;
     // Live theme subscriptions, so `setTheme` reaches a subscribed product the way
     // the Rust mock's `theme_subscribers` does. A generator that ended after the
     // first value would make every `setTheme` in a migrating suite a no-op.
@@ -466,7 +470,8 @@ export function createMockHost(config = {}) {
         // its contents: a suite chasing one it injected by hand has something to
         // see, where dropping it looks like the injection never happened.
         const fields = decodeStatement(statement.encoded) ?? [];
-        const proof = fields.find((field) => field.tag === "Proof")?.value;
+        const field = (tag) => fields.find((candidate) => candidate.tag === tag)?.value;
+        const proof = field("Proof");
         return {
             topics: fields
                 .filter((field) => TOPIC_FIELD_TAGS.includes(field.tag))
@@ -475,6 +480,9 @@ export function createMockHost(config = {}) {
             proof: proof && proof.tag !== "OnChain"
                 ? { signature: proof.value.signature, signer: proof.value.signer }
                 : undefined,
+            channel: field("Channel"),
+            expiry: field("Expiry"),
+            decryptionKey: field("DecryptionKey"),
             fromProduct: statement.fromProduct,
             timestamp: statement.timestamp,
         };
@@ -491,6 +499,8 @@ export function createMockHost(config = {}) {
         for (const push of storageSubscribers.get(key) ?? [])
             push(item);
     };
+    // Per key as well, so a seed reaches only the lookups waiting on it.
+    const preimageSubscribers = new Map();
     let hostCallCount = 0;
     /**
      * Wrap every callback in a namespace so each core->host call is counted.
@@ -532,6 +542,19 @@ export function createMockHost(config = {}) {
                     throw new Error(faults.storageError);
                 storage.delete(productKey(key));
                 publishStorage(key, undefined);
+            },
+            async clearProduct(productId) {
+                if (faults.storageError)
+                    throw new Error(faults.storageError);
+                const owned = coreProductStorageOwnerPrefix(productId);
+                for (const stored of [...storage.keys()]) {
+                    if (stored.startsWith(productKey(owned)))
+                        storage.delete(stored);
+                }
+                for (const key of [...storageSubscribers.keys()]) {
+                    if (key.startsWith(owned))
+                        publishStorage(key, undefined);
+                }
             },
             subscribeStorage(key) {
                 const current = storage.get(productKey(key));
@@ -594,6 +617,7 @@ export function createMockHost(config = {}) {
                 const id = nextNotificationId++;
                 pushedNotifications.push({
                     id,
+                    title: notification.title,
                     text: notification.text,
                     deeplink: notification.deeplink,
                     scheduledAt: notification.scheduledAt,
@@ -634,16 +658,21 @@ export function createMockHost(config = {}) {
                 return decision(decidePermission("remote", request.permission.tag, request.permission, remotePermissions));
             },
         },
-        features: {
-            async featureSupported() {
-                if (faults.featureError)
-                    throw new Error(faults.featureError);
-                return { supported: featureSupported };
+        // The mock builds every chain as V4, as the CLI host does.
+        extrinsicVersion: {
+            async transactionExtensionVersions() {
+                return { chains: [] };
             },
-            async supportedChains() {
+        },
+        features: {
+            async featureSupported(request) {
                 if (faults.featureError)
                     throw new Error(faults.featureError);
-                return supportedChains;
+                const served = request.tag === "Chain" &&
+                    (!onlyServedChains ||
+                        servedChains.some((genesisHash) => normalizeHash(genesisHash) ===
+                            normalizeHash(request.value.genesisHash)));
+                return { supported: featureSupported && served };
             },
         },
         chain: {
@@ -716,7 +745,7 @@ export function createMockHost(config = {}) {
                 reviews.push(review);
                 if (faults.confirmationError)
                     throw new Error(faults.confirmationError);
-                return confirmUserActions;
+                return confirming;
             },
             // The Rust trait answers this from `confirm_user_action` by default, so
             // a review is recorded here too and one knob still answers both.
@@ -724,7 +753,7 @@ export function createMockHost(config = {}) {
                 reviews.push(review);
                 if (faults.confirmationError)
                     throw new Error(faults.confirmationError);
-                return decision(confirmUserActions);
+                return decision(confirming);
             },
         },
         theme: {
@@ -736,19 +765,19 @@ export function createMockHost(config = {}) {
             },
         },
         chat: {
-            async createChatRoom(_product, request) {
+            async createChatRoom(_product, roomId) {
                 if (faults.chatError)
                     throw new Error(faults.chatError);
-                if (chatRooms.has(request.roomId))
-                    return { status: "Exists" };
-                chatRooms.set(request.roomId, {
-                    roomId: request.roomId,
+                if (chatRooms.has(roomId))
+                    return "Exists";
+                chatRooms.set(roomId, {
+                    roomId,
                     // A product that creates a room hosts it; a product reaching a room
                     // as a bot registers the bot instead.
                     participatingAs: "RoomHost",
                 });
                 publishChatRooms();
-                return { status: "New" };
+                return "New";
             },
             async registerChatBot(_product, request) {
                 if (faults.chatError)
@@ -798,10 +827,19 @@ export function createMockHost(config = {}) {
             localizeTimestamps,
         },
         preimage: {
-            async *lookupPreimage(key) {
-                yield ok(preimages.get(hex(key)));
-                // Stay open for future updates (none, in the mock).
-                await new Promise(() => { });
+            lookupPreimage(key) {
+                const id = hex(key);
+                return liveSubscription(preimages.get(id), subscriptionClosers, (push) => {
+                    const subscribers = preimageSubscribers.get(id) ??
+                        new Set();
+                    preimageSubscribers.set(id, subscribers);
+                    subscribers.add(push);
+                    return () => {
+                        subscribers.delete(push);
+                        if (subscribers.size === 0)
+                            preimageSubscribers.delete(id);
+                    };
+                });
             },
         },
     };
@@ -921,6 +959,9 @@ export function createMockHost(config = {}) {
             }
             scan.answer = answer;
         },
+        setConfirmUserActions: (confirm) => {
+            confirming = confirm;
+        },
         setTheme: (variant) => {
             currentTheme = variant;
             const item = {
@@ -948,8 +989,19 @@ export function createMockHost(config = {}) {
         getChatMessageLog: () => [...chatMessages],
         seedPreimage(value) {
             const key = preimageKey(value);
-            preimages.set(hex(key), value);
+            const id = hex(key);
+            // A key names its content, so a value already held is already what
+            // every open lookup was given; pushing it again would deliver it twice.
+            if (preimages.has(id))
+                return key;
+            preimages.set(id, value);
+            for (const push of preimageSubscribers.get(id) ?? [])
+                push(value);
             return key;
+        },
+        writeProductStorage(storedKey, value) {
+            storage.set(productKey(storedKey), value);
+            publishStorage(storedKey, value);
         },
         getProductStorage: () => {
             const prefix = productKey("");
@@ -1036,6 +1088,7 @@ export function createMockHost(config = {}) {
             remotePermissions = remotePermissionsInitial;
             chainStatus = "Idle";
             enforcePermissions = false;
+            confirming = confirmUserActions;
             nextNotificationId = 1;
             nextChatMessageId = 0;
             hostCallCount = 0;
@@ -1059,12 +1112,48 @@ export const MOCK_GENESIS = {
     assetHub: "0x3333333333333333333333333333333333333333333333333333333333333333",
 };
 /**
- * A default {@link ProductRuntimeConfig} for a mock host. Override any field;
- * the genesis hashes and product id are placeholders suitable for tests.
+ * The stack a mock host runs by default: network `mock` under the `paseo`
+ * TLD, over the {@link MOCK_GENESIS} chains, with `mock` as its `id` and its
+ * `generation`.
+ */
+export function mockTestStack() {
+    return {
+        id: "mock",
+        generation: "mock",
+        network: "mock",
+        tld: "paseo",
+        people: { genesisHash: MOCK_GENESIS.people },
+        bulletin: { genesisHash: MOCK_GENESIS.bulletin },
+        assetHub: { genesisHash: MOCK_GENESIS.assetHub },
+    };
+}
+/**
+ * `stack` with a `generation` named after its genesis hashes in lowercase,
+ * for a stack whose chains were replaced: other chains are another run. A
+ * stack still on the {@link mockTestStack} chains keeps its `mock`
+ * generation.
+ */
+export function withChainsGeneration(stack) {
+    const genesis = (chain) => chain === undefined
+        ? "none"
+        : typeof chain.genesisHash === "string"
+            ? chain.genesisHash.toLowerCase()
+            : `0x${hex(chain.genesisHash)}`;
+    const chainsOf = ({ relay, assetHub, people, bulletin }) => [relay, assetHub, people, bulletin].map(genesis).join(":");
+    const mock = mockTestStack();
+    const chains = chainsOf(stack);
+    return {
+        ...stack,
+        generation: chains === chainsOf(mock) ? mock.generation : chains,
+    };
+}
+/**
+ * A default {@link MockRuntimeConfig} for a mock host. Override any field;
+ * the stack and product id are placeholders suitable for tests.
  */
 export function mockRuntimeConfig(overrides = {}) {
     return {
-        productId: "mock.dot",
+        productId: asProductId("mock.dot"),
         host: {
             name: "Mock Host",
             icon: "https://example.invalid/mock.png",
@@ -1074,15 +1163,10 @@ export function mockRuntimeConfig(overrides = {}) {
             type: "node",
             version: "0",
         },
-        people: { genesisHash: MOCK_GENESIS.people },
-        bulletin: { genesisHash: MOCK_GENESIS.bulletin },
-        assetHub: { genesisHash: MOCK_GENESIS.assetHub },
+        testStack: mockTestStack(),
         pairing: {
             deeplinkScheme: "polkadotapp",
         },
-        // A signing host refuses to start without this; a pairing host ignores it.
-        // Setting it unconditionally keeps one config usable for both roles.
-        networkSuffix: "paseo",
         ...overrides,
     };
 }

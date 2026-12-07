@@ -555,14 +555,14 @@ __export(playwright_exports, {
 module.exports = __toCommonJS(playwright_exports);
 
 // dist/web/create-mock-host.js
-var import_neverthrow = __toESM(require_index_cjs(), 1);
 var import_truapi = require("@parity/truapi");
-var CORE_PRODUCT_STORAGE_PREFIX = /^truapi:product-storage:v\d+:/;
+var import_neverthrow = __toESM(require_index_cjs(), 1);
+var import_truapi2 = require("@parity/truapi");
+var CORE_PRODUCT_STORAGE_PREFIX = "truapi:product-storage:v1:";
 function coreProductStorageKey(stored) {
-  const prefix = CORE_PRODUCT_STORAGE_PREFIX.exec(stored);
-  if (!prefix)
+  if (!stored.startsWith(CORE_PRODUCT_STORAGE_PREFIX))
     return void 0;
-  const rest = stored.slice(prefix[0].length);
+  const rest = stored.slice(CORE_PRODUCT_STORAGE_PREFIX.length);
   const separator = rest.indexOf(":");
   if (separator < 0)
     return void 0;
@@ -572,11 +572,40 @@ function coreProductStorageKey(stored) {
   const afterId = rest.slice(separator + 1 + length);
   return afterId.startsWith(":") ? afterId.slice(1) : void 0;
 }
+function hex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+var MOCK_GENESIS = {
+  people: "0x1111111111111111111111111111111111111111111111111111111111111111",
+  bulletin: "0x2222222222222222222222222222222222222222222222222222222222222222",
+  assetHub: "0x3333333333333333333333333333333333333333333333333333333333333333"
+};
+function mockTestStack() {
+  return {
+    id: "mock",
+    generation: "mock",
+    network: "mock",
+    tld: "paseo",
+    people: { genesisHash: MOCK_GENESIS.people },
+    bulletin: { genesisHash: MOCK_GENESIS.bulletin },
+    assetHub: { genesisHash: MOCK_GENESIS.assetHub }
+  };
+}
+function withChainsGeneration(stack) {
+  const genesis = (chain) => chain === void 0 ? "none" : typeof chain.genesisHash === "string" ? chain.genesisHash.toLowerCase() : `0x${hex(chain.genesisHash)}`;
+  const chainsOf = ({ relay, assetHub, people, bulletin }) => [relay, assetHub, people, bulletin].map(genesis).join(":");
+  const mock = mockTestStack();
+  const chains = chainsOf(stack);
+  return {
+    ...stack,
+    generation: chains === chainsOf(mock) ? mock.generation : chains
+  };
+}
 
 // dist/testing/product-account.js
 var import_promises = require("node:fs/promises");
 var import_node_url2 = require("node:url");
-var import_truapi2 = require("@parity/truapi");
+var import_truapi3 = require("@parity/truapi");
 
 // dist/testing/dev-accounts.js
 function entropyFor(marker) {
@@ -631,18 +660,20 @@ var PASEO_ASSET_HUB = {
 };
 var DEFAULT_CHAIN = PASEO_ASSET_HUB;
 function liveChain(chain) {
-  const genesisHash = chain.genesisHash;
   return {
     mock: {
       // No hash on the proxy: it takes every request, so routing survives a
       // reset even while the declared hash below has to be re-pinned.
       chainProxies: [{ rpcUrl: chain.rpcUrl }],
-      supportedChains: {
-        network: "paseo",
-        chains: [{ identifier: "AssetHub", genesisHash }]
-      }
+      servedChains: [chain.genesisHash]
     },
-    runtimeConfig: { assetHub: { genesisHash } }
+    runtimeConfig: {
+      testStack: withChainsGeneration({
+        ...mockTestStack(),
+        network: "paseo",
+        assetHub: { genesisHash: chain.genesisHash }
+      })
+    }
   };
 }
 function checkDerivationIndex(index) {
@@ -677,7 +708,7 @@ async function derivation() {
 }
 async function productAccountAddress(query) {
   const { entropy } = resolveAccount(query.account);
-  const index = import_truapi2.DerivationIndex.enc({
+  const index = import_truapi3.DerivationIndex.enc({
     tag: "Index",
     value: checkDerivationIndex(query.index ?? 0)
   });
@@ -687,7 +718,67 @@ async function productAccountAddress(query) {
 }
 
 // dist/testing/host-page.js
-var import_truapi3 = require("@parity/truapi");
+var import_truapi4 = require("@parity/truapi");
+
+// dist/testing/networks.js
+function splitChainId(id) {
+  const suffixes = [
+    ["-asset-hub", "assetHub"],
+    ["-people", "people"],
+    ["-bulletin", "bulletin"]
+  ];
+  for (const [suffix, role] of suffixes) {
+    if (id.endsWith(suffix)) {
+      return { network: id.slice(0, -suffix.length), role };
+    }
+  }
+  return { network: id, role: "relay" };
+}
+function fromNetworks(networks, loopbackStatements = false) {
+  let testStack = { ...mockTestStack(), network: "paseo" };
+  for (const entry of networks) {
+    const split = splitChainId(entry.id);
+    testStack.network = split.network || testStack.network;
+    testStack[split.role] = { genesisHash: entry.genesisHash };
+  }
+  testStack = withChainsGeneration(testStack);
+  const peopleChains = networks.filter((entry) => splitChainId(entry.id).role === "people");
+  const carried = peopleChains.length > 0 || networks.length === 1;
+  if (loopbackStatements === true && !carried) {
+    throw new Error("testHost `loopbackStatements` needs a People chain in `networks`, or a single chain whose proxy takes every request. Several chains are declared and none is a People chain, so there is no proxy the statement store belongs on: the store would answer reads that the declared chains refuse. Add the People chain, or drop to one chain.");
+  }
+  const servesStatements = (entry) => loopbackStatements !== false && carried && (peopleChains.length > 0 ? splitChainId(entry.id).role === "people" : true);
+  return {
+    mock: {
+      chainProxies: networks.map((entry) => ({
+        ...networks.length > 1 ? { genesisHash: entry.genesisHash } : {},
+        rpcUrl: entry.rpcUrl,
+        ...servesStatements(entry) ? { loopbackStatements: true } : {}
+      })),
+      servedChains: networks.map((entry) => entry.genesisHash)
+    },
+    runtimeConfig: { testStack }
+  };
+}
+function withNetworks(options, loopbackStatements = false) {
+  if (options.chain && options.networks) {
+    throw new Error("testHost: pass either `chain` (one chain, the older `@parity/host-api-test-sdk` spelling) or `networks` (several), not both -- `chain: x` is exactly `networks: [x]`.");
+  }
+  const chains = options.networks ?? (options.chain ? [options.chain] : void 0);
+  if (!chains) {
+    if (loopbackStatements === true) {
+      throw new Error("testHost `loopbackStatements` needs a chain to carry the statement store, and neither `networks` nor `chain` declares one. Declare the chain, or set `loopbackStatements` on the proxy in `mock.chainProxies` yourself.");
+    }
+    return { mock: options.mock, runtimeConfig: options.runtimeConfig };
+  }
+  const expanded = fromNetworks(chains, loopbackStatements);
+  return {
+    mock: { ...expanded.mock, ...options.mock },
+    runtimeConfig: { ...expanded.runtimeConfig, ...options.runtimeConfig }
+  };
+}
+
+// dist/testing/host-page.js
 var PRODUCT_FRAME_ID = "product-frame";
 
 // dist/testing/server.js
@@ -697,6 +788,39 @@ var import_node_path = require("node:path");
 var import_node_url3 = require("node:url");
 
 // dist/testing/host-page-url.js
+var HOST_PAGE_PARAMS = /* @__PURE__ */ new Set([
+  "product",
+  "mock",
+  "productId",
+  "runtimeConfig",
+  "storage",
+  "accounts",
+  "login",
+  "topology",
+  "allowances",
+  "withheld",
+  "logLevel"
+]);
+var HOST_PAGE_ASSETS = ["/test-host.js", "/test-host-worker.js", "/wasm/"];
+function deepLinkUrl(hostUrl, link) {
+  if (!link.startsWith("/")) {
+    throw new Error(`testHost deep link "${link}" must start with "/": it is a path within the product, not a URL.`);
+  }
+  const parsed = new URL(link, "http://deep-link.invalid");
+  if (HOST_PAGE_ASSETS.some((asset) => asset.endsWith("/") ? parsed.pathname.startsWith(asset) : parsed.pathname === asset)) {
+    throw new Error(`testHost deep link "${link}" names a path the test host serves itself, so the host page would not load.`);
+  }
+  const url = new URL(hostUrl);
+  url.pathname = parsed.pathname;
+  for (const [name, value] of parsed.searchParams) {
+    if (HOST_PAGE_PARAMS.has(name)) {
+      throw new Error(`testHost deep link "${link}" carries \`${name}\`, which the host page reads as its own configuration, so the product would not receive it.`);
+    }
+    url.searchParams.append(name, value);
+  }
+  url.hash = parsed.hash;
+  return url.toString();
+}
 function hostPageUrl(base, config) {
   const url = new URL(base);
   url.searchParams.set("product", config.productUrl);
@@ -706,6 +830,9 @@ function hostPageUrl(base, config) {
     url.searchParams.set("productId", config.productId);
   if (config.runtimeConfig) {
     url.searchParams.set("runtimeConfig", JSON.stringify(config.runtimeConfig));
+  }
+  if (config.productStorage && Object.keys(config.productStorage).length) {
+    url.searchParams.set("storage", JSON.stringify(config.productStorage));
   }
   if (config.accounts) {
     url.searchParams.set("accounts", config.accounts.map((account) => typeof account === "string" ? account : `${account.name}:${[...account.entropy].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`).join(","));
@@ -722,6 +849,23 @@ function hostPageUrl(base, config) {
   if (config.logLevel)
     url.searchParams.set("logLevel", config.logLevel);
   return url.toString();
+}
+var NO_DERIVATION_URI = "is not supported by the TrUAPI test host: a session activates from 32 bytes of BIP-39 entropy, not a `//Alice`-style derivation path, so the addresses differ from polkadot-js's by construction. Use a built-in name (alice, bob, charlie, dave) or pass explicit entropy.";
+function accountNames(accounts) {
+  return accounts.map((account) => {
+    if (typeof account === "string")
+      return account;
+    if (account.uri !== void 0) {
+      throw new Error(`testHost account "${account.name}": \`uri\` ${NO_DERIVATION_URI}`);
+    }
+    if (account.entropy !== void 0) {
+      if (account.entropy.length !== 32) {
+        throw new Error(`testHost account "${account.name}": entropy must be 32 bytes, got ${account.entropy.length}`);
+      }
+      return { name: account.name, entropy: account.entropy };
+    }
+    return account.name;
+  });
 }
 
 // dist/testing/server.js
@@ -782,6 +926,30 @@ async function createTestHostServer(options = {}) {
   if (options.productAccounts) {
     throw new Error("createTestHostServer `productAccounts` is not supported by the TrUAPI test host: a product account is DERIVED from (session root, product id), so it cannot be mapped to a chosen account. Read the address back from the host and fund that, rather than pinning one.");
   }
+  if (!options.productUrl) {
+    const filled = (value) => value !== void 0 && Object.keys(value).length > 0;
+    const asked = [
+      ["networks", Boolean(options.networks?.length)],
+      ["chain", options.chain !== void 0],
+      ["loopbackStatements", options.loopbackStatements === true],
+      ["productStorage", filled(options.productStorage)],
+      ["productId", Boolean(options.productId)],
+      ["mock", filled(options.mock)],
+      ["runtimeConfig", filled(options.runtimeConfig)],
+      ["accounts", Boolean(options.accounts?.length)],
+      ["loginBehavior", (options.loginBehavior ?? "auto") !== "auto"],
+      ["topology", (options.topology ?? "worker") !== "worker"],
+      ["allowances", (options.allowances ?? "granted") !== "granted"],
+      ["withheldResources", Boolean(options.withheldResources?.length)],
+      ["logLevel", Boolean(options.logLevel)]
+    ];
+    const refused = asked.filter(([, asks]) => asks).map(([name]) => name);
+    if (refused.length) {
+      throw new Error(`createTestHostServer: ${refused.map((name) => `\`${name}\``).join(", ")} needs \`productUrl\`. Without one the server returns a bare base that the Playwright fixture configures per test, so pass these to the fixture instead.`);
+    }
+  }
+  const accounts = options.accounts && accountNames(options.accounts);
+  const { mock, runtimeConfig } = withNetworks(options, options.loopbackStatements ?? ((options.allowances ?? "granted") === "granted" ? "default" : false));
   const [pageBundle, workerBundle] = await Promise.all([
     bundle("testing/browser-entry.js"),
     bundle("worker-runtime.js")
@@ -821,7 +989,12 @@ async function createTestHostServer(options = {}) {
         return;
       }
       const base = `http://127.0.0.1:${address.port}`;
-      resolveUrl(options.productUrl ? hostPageUrl(base, options) : base);
+      resolveUrl(options.productUrl ? hostPageUrl(base, {
+        ...options,
+        accounts,
+        mock,
+        runtimeConfig
+      }) : base);
     });
   });
   return {
@@ -850,75 +1023,11 @@ async function serveFromDist(relativePath, res) {
 
 // dist/testing/playwright.js
 var PRODUCT_FRAME = `#${PRODUCT_FRAME_ID}`;
-var NO_PAYMENT_SEAM = "is not available in the TrUAPI test host: the protocol declares payments but no host implements them -- every method in the core's payment capability returns an error and ignores its arguments, so there is nothing to record or simulate. See docs/rfcs/0006-payments.md.";
-var LOGIN_BEHAVIOR_IS_CONSTRUCTION_TIME = 'cannot be changed after boot in the TrUAPI test host: the host page reads it once at start. Pass `loginBehavior: "auto" | "manual"` to createTestHostFixture instead.';
+var NO_PAYMENT_SEAM = "is not available in the TrUAPI test host: payments are served only by native and Rust hosts, since the browser host-callback bridge cannot carry the payment platforms yet, so this host answers every payment call Unsupported. See the payment platforms in rust/crates/truapi/RUNTIME.md.";
 var NO_PINNED_PRODUCT_ACCOUNT = "is not supported by the TrUAPI test host: a product account is DERIVED from (session root, product id), so it cannot be mapped to a chosen dev account. `@parity/host-api-test-sdk` could pin one because it reimplements the protocol with no core behind it. Read the address back from the host instead of pinning it, and expect `switchAccount` to change it: the next call derives from the new session root, with no reconnect needed. That is the real behaviour, not a test-host limitation.";
-var NO_DERIVATION_URI = "is not supported by the TrUAPI test host: a session activates from 32 bytes of BIP-39 entropy, not a `//Alice`-style derivation path, so the addresses differ from polkadot-js's by construction. Use a built-in name (alice, bob, charlie, dave) or pass explicit entropy.";
-function splitChainId(id) {
-  const suffixes = [
-    ["-asset-hub", "AssetHub", "assetHub"],
-    ["-people", "People", "people"],
-    ["-bulletin", "Bulletin", "bulletin"]
-  ];
-  for (const [suffix, identifier, configKey] of suffixes) {
-    if (id.endsWith(suffix)) {
-      return { network: id.slice(0, -suffix.length), identifier, configKey };
-    }
-  }
-  return { network: id, identifier: "Relay" };
-}
 function productStorageEntry(stored, key) {
   const match = Object.entries(stored).find(([entry]) => (coreProductStorageKey(entry) ?? entry) === key);
   return match?.[1];
-}
-function fromNetworks(networks, loopbackStatements = false) {
-  const runtimeConfig = {};
-  const chains = [];
-  let network = "paseo";
-  for (const entry of networks) {
-    const split = splitChainId(entry.id);
-    network = split.network || network;
-    chains.push({
-      identifier: split.identifier,
-      genesisHash: entry.genesisHash
-    });
-    if (split.configKey) {
-      runtimeConfig[split.configKey] = { genesisHash: entry.genesisHash };
-    }
-  }
-  const peopleChains = networks.filter((entry) => splitChainId(entry.id).identifier === "People");
-  const carried = peopleChains.length > 0 || networks.length === 1;
-  if (loopbackStatements === true && !carried) {
-    throw new Error("testHost `loopbackStatements` needs a People chain in `networks`, or a single chain whose proxy takes every request. Several chains are declared and none is a People chain, so there is no proxy the statement store belongs on: the store would answer reads that the declared chains refuse. Add the People chain, or drop to one chain.");
-  }
-  const servesStatements = (entry) => loopbackStatements !== false && carried && (peopleChains.length > 0 ? splitChainId(entry.id).identifier === "People" : true);
-  return {
-    mock: {
-      chainProxies: networks.map((entry) => ({
-        ...networks.length > 1 ? { genesisHash: entry.genesisHash } : {},
-        rpcUrl: entry.rpcUrl,
-        ...servesStatements(entry) ? { loopbackStatements: true } : {}
-      })),
-      supportedChains: { network, chains }
-    },
-    runtimeConfig
-  };
-}
-function accountNames(accounts) {
-  return accounts.map((account) => {
-    if (typeof account === "string")
-      return account;
-    if (account.uri !== void 0) {
-      throw new Error(`testHost account "${account.name}": \`uri\` ${NO_DERIVATION_URI}`);
-    }
-    if (account.entropy !== void 0) {
-      if (account.entropy.length !== 32) {
-        throw new Error(`testHost account "${account.name}": entropy must be 32 bytes, got ${account.entropy.length}`);
-      }
-      return { name: account.name, entropy: account.entropy };
-    }
-    return account.name;
-  });
 }
 function createTestHostFixture(defaults) {
   if (defaults.productAccounts) {
@@ -932,15 +1041,9 @@ function createTestHostFixture(defaults) {
     ownServer ??= createTestHostServer({ unref: true });
     return (await ownServer).url;
   };
-  if (defaults.chain && defaults.networks) {
-    throw new Error("testHost fixture: pass either `chain` (one chain, the older `@parity/host-api-test-sdk` spelling) or `networks` (several), not both -- `chain: x` is exactly `networks: [x]`.");
-  }
-  const chains = defaults.networks ?? (defaults.chain ? [defaults.chain] : void 0);
   const loopbackStatements = defaults.loopbackStatements ?? ((defaults.allowances ?? "granted") === "granted" ? "default" : false);
   const withheldResources = Object.entries(defaults.behaviors?.resourceAllocation ?? {}).filter(([, allowed]) => !allowed).map(([resource]) => resource);
-  const expanded = chains ? fromNetworks(chains, loopbackStatements) : void 0;
-  const mock = expanded ? { ...expanded.mock, ...defaults.mock } : defaults.mock;
-  const runtimeConfig = expanded ? { ...expanded.runtimeConfig, ...defaults.runtimeConfig } : defaults.runtimeConfig;
+  const { mock, runtimeConfig } = withNetworks(defaults, loopbackStatements);
   return {
     testHost: async ({ page }, use) => {
       const url = hostPageUrl(await hostBase(), {
@@ -953,7 +1056,8 @@ function createTestHostFixture(defaults) {
         topology: defaults.topology,
         allowances: defaults.allowances,
         withheldResources,
-        logLevel: defaults.logLevel
+        logLevel: defaults.logLevel,
+        productStorage: defaults.productStorage
       });
       await page.goto(url);
       await page.waitForFunction(() => !!window.__TRUAPI_TEST_HOST__, {
@@ -1009,6 +1113,16 @@ function createTestHostFixture(defaults) {
           ]));
         },
         getProductAccountAddress: (productId, index) => call("getProductAccountAddress", productId, index),
+        seedProductStorage: (key, value, productId) => page.evaluate(([storageKey, stored, product]) => {
+          const host = window.__TRUAPI_TEST_HOST__;
+          if (!host)
+            throw new Error("test host is not running on this page");
+          return host.seedProductStorage(storageKey, typeof stored === "string" ? stored : Uint8Array.from(stored), product);
+        }, [
+          key,
+          typeof value === "string" ? value : Array.from(value),
+          productId
+        ]),
         findProductStorage: async (key) => productStorageEntry(await testHost.getProductStorage(), key),
         getProductStorageValue: async (key) => page.evaluate((storageKey) => {
           const host = window.__TRUAPI_TEST_HOST__;
@@ -1025,11 +1139,26 @@ function createTestHostFixture(defaults) {
           });
           return raw.map((value) => Uint8Array.from(value));
         },
-        seedPreimage: (value) => call("seedPreimage", value),
+        // Bytes cross `page.evaluate` as arrays in both directions, as for
+        // `getPreimages`, rather than relying on how a Playwright version
+        // serialises a Uint8Array.
+        seedPreimage: async (value) => Uint8Array.from(await page.evaluate((bytes) => {
+          const host = window.__TRUAPI_TEST_HOST__;
+          if (!host)
+            throw new Error("test host is not running on this page");
+          return Array.from(host.seedPreimage(Uint8Array.from(bytes)));
+        }, Array.from(value))),
         clearPreimages: () => call("clearPreimages"),
         getTheme: () => call("getTheme"),
         setTheme: (variant) => call("setTheme", variant),
         setScanAnswer: (answer) => call("setScanAnswer", answer),
+        setConfirmUserActions: (confirm) => call("setConfirmUserActions", confirm),
+        openDeepLink: async (link) => {
+          await page.goto(deepLinkUrl(url, link));
+          await page.waitForFunction(() => !!window.__TRUAPI_TEST_HOST__, {
+            timeout: defaults.readyTimeoutMs ?? 3e4
+          });
+        },
         getIsAuthenticated: () => call("getIsAuthenticated"),
         getChainStatus: () => call("getChainStatus"),
         getConnectionStatus: () => call("getConnectionStatus"),
@@ -1042,8 +1171,9 @@ function createTestHostFixture(defaults) {
         },
         getAccounts: () => call("getAccounts"),
         getActiveAccount: () => call("getActiveAccount"),
-        // Switching account re-activates the session, which reloads the
-        // product iframe; wait for it so the next action does not race it.
+        // Switching account re-activates the session; the product is not
+        // reloaded, as on a real host. The wait below only confirms the frame
+        // is still attached, so a spec waits on the product's UI for the change.
         switchAccount: async (name) => {
           await call("switchAccount", name);
           await page.frameLocator(PRODUCT_FRAME).locator("body").waitFor({ state: "attached" });
@@ -1096,8 +1226,11 @@ function createTestHostFixture(defaults) {
             throw new Error("test host is not running on this page");
           return host.injectChatAction(value);
         }, action),
-        setLoginBehavior: () => {
-          throw new Error(`testHost.setLoginBehavior ${LOGIN_BEHAVIOR_IS_CONSTRUCTION_TIME}`);
+        setLoginBehavior: (behavior, account) => {
+          if (typeof behavior === "function") {
+            throw new Error('testHost.setLoginBehavior takes "success" or "reject". A function cannot reach the host page, which answers the request.');
+          }
+          return call("setLoginBehavior", behavior, account);
         }
       };
       await use(testHost);

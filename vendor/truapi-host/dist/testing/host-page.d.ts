@@ -1,5 +1,6 @@
-import { type MockHost, type MockHostConfig } from "../web/create-mock-host.js";
-import type { ProductRuntimeConfig } from "../runtime.js";
+import type { ProductId } from "@parity/truapi";
+import { type LoginRequestBehavior } from "./login-requests.js";
+import { type MockHost, type MockHostConfig, type MockRuntimeConfig } from "../web/create-mock-host.js";
 import { type DevAccount, type DevAccountName } from "./dev-accounts.js";
 /**
  * Id the test host gives the product iframe.
@@ -17,7 +18,7 @@ export interface TestHostPageOptions {
     /** Behaviour knobs forwarded to {@link createMockHost}. */
     mock?: MockHostConfig;
     /** Overrides merged into {@link mockRuntimeConfig}. */
-    runtimeConfig?: Partial<ProductRuntimeConfig>;
+    runtimeConfig?: Partial<MockRuntimeConfig>;
     /**
      * Resolved WASM entry. Defaults to the signing-enabled `testing` bundle,
      * which is what lets the host own dev accounts instead of waiting on a
@@ -73,6 +74,12 @@ export interface TestHostPageOptions {
      * `topology: "main-thread"` to read them from a test.
      */
     logLevel?: string;
+    /**
+     * Product storage held before the product loads, by the product's own keys,
+     * stored as UTF-8: what a product reads once at startup has to be there
+     * before it starts.
+     */
+    productStorage?: Record<string, string>;
 }
 /** How the test host answers login at boot. */
 export type LoginBehavior = "auto" | "manual";
@@ -103,6 +110,17 @@ export interface AccountControl {
     /** Drop the session, leaving the host signed out. */
     signOut(): Promise<void>;
     /**
+     * Answer a product's login request while the host is signed out, as a user
+     * would on a real host. `"success"` signs in `account`, or the first account
+     * when none is named, and answers `Success`. `"reject"` answers `Rejected`.
+     * Unset, the request reaches the core, which answers `Rejected` while signed
+     * out. A request made while signed in always reaches the core, which
+     * answers `AlreadyConnected`, and so does a second request made while the
+     * first is signing in. A withdrawn request is answered `Cancelled`.
+     * `reset` unsets it.
+     */
+    setLoginBehavior(behavior: LoginRequestBehavior, account?: string): void;
+    /**
      * The SS58 address of a product account, at the prefix the core mandates.
      *
      * Derived from the active session's root, so it answers `undefined` while
@@ -116,10 +134,23 @@ export interface AccountControl {
      * rendering by decoding both, and pass this to a faucet or a transfer as it
      * stands.
      */
-    getProductAccountAddress(productId?: string, index?: number): Promise<string | undefined>;
+    getProductAccountAddress(productId?: ProductId, index?: number): Promise<string | undefined>;
+}
+/**
+ * Product storage control. The core namespaces a product's storage keys, so
+ * seeding goes through the core's own encoding rather than the mock's raw
+ * store, which keeps a suite from depending on that format.
+ */
+export interface StorageControl {
+    /**
+     * Store `value` under the product's own `key`, where the core will read it,
+     * as an entry persisted from an earlier session would be. A string is stored
+     * as UTF-8. `productId` defaults to the product this host runs.
+     */
+    seedProductStorage(key: string, value: Uint8Array | string, productId?: ProductId): Promise<void>;
 }
 /** What the fixture reaches on `window.__TRUAPI_TEST_HOST__`. */
-export type TestHostControl = MockHost & AccountControl;
+export type TestHostControl = MockHost & AccountControl & StorageControl;
 /** The running test host. */
 export interface TestHostPage {
     /** The control surface the fixture reaches. */
@@ -152,7 +183,8 @@ export declare function publishTestHostGlobals(control: TestHostControl): () => 
 /**
  * Boot the test host into `container` and publish its control surface.
  *
- * Resolves once the core is running and the product iframe has its port, so a
- * fixture that awaits this can assume the wire is live.
+ * Resolves once the core is running and the product iframe is created. The
+ * product may still be loading, so a caller waits for the product itself
+ * before relying on the wire.
  */
 export declare function startTestHost(options: TestHostPageOptions): Promise<TestHostPage>;

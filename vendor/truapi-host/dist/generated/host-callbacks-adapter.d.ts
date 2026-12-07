@@ -1,4 +1,4 @@
-import type { GenericError } from "@parity/truapi";
+import type { GenericError, ProductId } from "@parity/truapi";
 import type { RequiredHostCallbacks } from "./host-callbacks.js";
 import type { ChainConnect } from "../runtime.js";
 /**
@@ -9,18 +9,19 @@ import type { ChainConnect } from "../runtime.js";
 export interface RawCallbacks {
     authStateChanged(state: Uint8Array): void;
     chainConnect: ChainConnect;
-    createChatRoom?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
+    createChatRoom?(product: Uint8Array, roomId: string, request: Uint8Array): Promise<Uint8Array>;
     registerChatBot?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
     postChatMessage?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
     setChatRoomFooter?(product: Uint8Array, request: Uint8Array): Promise<void>;
     subscribeChatRooms?(product: Uint8Array, sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
     contacts?(lookup: Uint8Array): Promise<Uint8Array>;
     pickContact?(product: Uint8Array): Promise<Uint8Array>;
+    contactUsernames?(product: Uint8Array): Promise<Uint8Array>;
     readCoreStorage(key: Uint8Array): Promise<Uint8Array | null | undefined>;
     writeCoreStorage(key: Uint8Array, value: Uint8Array): Promise<void>;
     clearCoreStorage(key: Uint8Array): Promise<void>;
+    transactionExtensionVersions(): Promise<Uint8Array>;
     featureSupported(request: Uint8Array): Promise<Uint8Array>;
-    supportedChains(): Promise<Uint8Array>;
     scheduleGameReminder?(product: Uint8Array, startsAt: bigint): Promise<void>;
     cancelGameReminder?(product: Uint8Array): Promise<void>;
     subscribeLocale(sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
@@ -39,6 +40,7 @@ export interface RawCallbacks {
     read(key: string): Promise<Uint8Array | null | undefined>;
     write(key: string, value: Uint8Array): Promise<void>;
     clear(key: string): Promise<void>;
+    clearProduct(productId: ProductId): Promise<void>;
     subscribeStorage(key: string, sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
     scanCode?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
     subscribeTheme(sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;

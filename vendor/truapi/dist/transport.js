@@ -21,7 +21,10 @@ export class UnsupportedMessageError extends Error {
         this.methodId = methodId;
     }
 }
-/** The host connection ended; interrupted operations are not retried. */
+/**
+ * The host connection ended after this operation was sent, before its frame
+ * could be written, or with no reconnect left to wait for.
+ */
 export class ConnectionResetError extends Error {
     constructor(options) {
         super("TrUAPI host connection interrupted", options);
@@ -55,6 +58,44 @@ export class SubscriptionError extends Error {
         if (options?.reason !== undefined)
             this.reason = options.reason;
     }
+}
+/** Adapt one typed answer to an item; the host stops after receiving it. */
+export function hostRequestHandler(handler) {
+    return (request, send, interrupt) => {
+        const controller = new AbortController();
+        let settled = false;
+        const fail = (error) => {
+            if (controller.signal.aborted)
+                return;
+            settled = true;
+            interrupt({
+                tag: "HostFailure",
+                value: {
+                    reason: error instanceof Error ? error.message : String(error),
+                },
+            });
+        };
+        void Promise.resolve()
+            .then(async () => {
+            if (controller.signal.aborted)
+                return;
+            const result = await handler(request, { signal: controller.signal });
+            if (controller.signal.aborted)
+                return;
+            if (result.isOk())
+                send(result.value);
+            if (controller.signal.aborted)
+                return;
+            settled = true;
+            if (result.isErr())
+                interrupt(result.error);
+        })
+            .catch(fail);
+        return () => {
+            if (!settled)
+                controller.abort();
+        };
+    };
 }
 /** See {@link Payload.messageType}. */
 export const MESSAGE_TYPE_REQUEST = 0;
@@ -360,7 +401,8 @@ export function createMessagePortProvider(port) {
     };
 }
 /**
- * Wire provider over a binary WebSocket, one message per SCALE frame.
+ * Wire provider over a binary WebSocket at an absolute URL, one message per
+ * SCALE frame.
  *
  * This is the transport a host exposes on a loopback socket: the Rust core's
  * `ws-bridge`, and `truapi-host signing-host --frame-listen`. The frame bytes
@@ -383,8 +425,12 @@ export function createWebSocketProviderFactory() {
     const setBinaryType = Object.getOwnPropertyDescriptor(NativeWebSocket.prototype, "binaryType").set;
     const apply = Reflect.apply;
     const bufferLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
+    const NativeURL = URL;
+    const urlOrigin = Object.getOwnPropertyDescriptor(NativeURL.prototype, "origin").get;
     return (url) => {
         const base = createBaseProvider();
+        // The query can hold a bridge token, so errors name only the origin.
+        const origin = apply(urlOrigin, new NativeURL(url), []);
         const socket = new NativeWebSocket(url);
         apply(setBinaryType, socket, ["arraybuffer"]);
         const pending = [];
@@ -429,7 +475,7 @@ export function createWebSocketProviderFactory() {
         apply(addEventListener, socket, [
             "error",
             () => {
-                const error = new Error(`websocket error (${url})`);
+                const error = new Error(`websocket error (${origin})`);
                 rejectOpened(error);
                 base.close(error);
             },
@@ -437,7 +483,7 @@ export function createWebSocketProviderFactory() {
         apply(addEventListener, socket, [
             "close",
             () => {
-                const error = new Error(`websocket closed (${url})`);
+                const error = new Error(`websocket closed (${origin})`);
                 rejectOpened(error);
                 base.close(error);
             },

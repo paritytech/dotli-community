@@ -43,10 +43,23 @@ export interface RetainedStatement {
 }
 /** A statement to inject, in the decoded shape a suite writes. */
 export interface StatementInput {
-    /** Up to four `0x`-hex topics; an empty list matches a bare subscription. */
+    /**
+     * Up to four 32-byte `0x`-hex topics; an empty list matches a bare
+     * subscription.
+     */
     topics: string[];
     /** `0x`-hex payload. */
     data?: string;
+    /** `0x`-hex 32-byte channel. */
+    channel?: string;
+    /**
+     * Expiry as the store encodes it: the expiration timestamp in seconds in the
+     * high 32 bits and a sequence number in the low 32. A number must be a safe
+     * integer, so a realistic expiry is passed as a bigint.
+     */
+    expiry?: bigint | number;
+    /** `0x`-hex 32-byte decryption key. */
+    decryptionKey?: string;
 }
 /** Encode `input` the way a product's submission arrives. */
 export declare function encodeStatement(input: StatementInput): string;

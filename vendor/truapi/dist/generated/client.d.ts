@@ -2,13 +2,13 @@ import { ResultAsync, type Result } from 'neverthrow';
 import * as S from '../scale.js';
 import type { HexString } from '../scale.js';
 import { SubscriptionError } from '../transport.js';
-import type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Subscription, TrUApiTransport } from '../transport.js';
+import type { CallOptions, HostInitiatedSubscriptionHandler, HostInitiatedRequestHandler, ObservableLike, Observer, Subscription, TrUApiTransport } from '../transport.js';
 import * as T from './types.js';
 export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
 export declare const TRUAPI_VERSION: 2;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "ee4f207ed8eaecd4";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "d2c84ee89580411b";
 /** Account lookup, aliasing, and proof generation. */
 export declare class AccountClient {
     #private;
@@ -94,7 +94,17 @@ export declare class ChainClient {
 export declare class ChatClient {
     #private;
     constructor(transport: TrUApiTransport);
-    /** Create a chat room. */
+    /**
+     * Create a chat room. The host derives the room id from the product and
+     * `roomIdSource`, so the same source gives the same room again. Every
+     * later call names the room with the `roomId` of the answer.
+     *
+     * `config` declares the parts of the room that the product serves: its
+     * messages (`productSource`), who reacted (`reactionDetails`) and the
+     * reports of what the user saw (`reportSeen`). The host keeps it across
+     * restarts. Each call replaces it, also for a room that exists, so a
+     * product declares its rooms again when it starts.
+     */
     createRoom(request: T.HostChatCreateRoomRequest, options?: CallOptions): ResultAsync<T.HostChatCreateRoomResponse, S.CallErrorValue<T.VersionedHostChatCreateRoomError>>;
     /** Register a chat bot. */
     registerBot(request: T.HostChatRegisterBotRequest, options?: CallOptions): ResultAsync<T.HostChatRegisterBotResponse, S.CallErrorValue<T.VersionedHostChatRegisterBotError>>;
@@ -121,9 +131,70 @@ export declare class ChatClient {
     /**
      * Set what a room the product created shows below its messages. A room
      * keeps the footer until the product sets another, and a new room shows
-     * the text input.
+     * the text input. A `Card` is drawn through the product's renderer with a
+     * `ChatRoomFooter` context.
      */
     setRoomFooter(request: T.HostChatSetRoomFooterRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomFooterError>>;
+    /**
+     * Replace the name, description and empty-room text of a room, and its
+     * icon when the metadata names one.
+     */
+    setRoomMetadata(request: T.HostChatSetRoomMetadataRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomMetadataError>>;
+    /**
+     * Replace how a room shows in the chat list. The preview gives the sort time,
+     * the badge, whether the room is pinned, and the newest message and reaction
+     * for the preview line, or an activity line that replaces it. In a room the
+     * host stores, the preview cannot show a message or a reaction of the user.
+     */
+    setRoomPreview(request: T.HostChatSetRoomPreviewRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomPreviewError>>;
+    /**
+     * Delete a room and all the host keeps for it: messages, configuration
+     * and cache. A delete of a room that does not exist succeeds.
+     */
+    deleteRoom(request: T.HostChatDeleteRoomRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatDeleteRoomError>>;
+    /**
+     * Push one change to the messages of a room. The change is a new message, an
+     * edit, a reaction, a status, new content for a message with no edit mark,
+     * or a deletion.
+     * The host stores the change for a room it stores, and only shows it for a
+     * room the product keeps.
+     */
+    updateFeed(request: T.HostChatUpdateFeedRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatUpdateFeedError>>;
+    /**
+     * Answer one page of messages of a room the product keeps. The host asks
+     * only for a room whose configuration sets `productSource`.
+     */
+    onMessagesQuery(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductChatMessagesQueryRequest, {
+        tag: "V2";
+    }>["value"], Extract<T.VersionedProductChatMessagesQueryResponse, {
+        tag: "V2";
+    }>["value"], S.CallErrorValue<T.VersionedProductChatQueryError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Apply what the user did in a room the product keeps. For a new message,
+     * the answer is the stored message. Store it under the `messageId` of the
+     * action when the action has one. For each other action, the answer is an
+     * acknowledgement.
+     */
+    onUserAction(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductChatUserActionRequest, {
+        tag: "V2";
+    }>["value"], Extract<T.VersionedProductChatUserActionResponse, {
+        tag: "V2";
+    }>["value"], S.CallErrorValue<T.VersionedProductChatUserActionError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Answer who reacted to one message. The host asks only for a room whose
+     * configuration sets `reactionDetails`.
+     */
+    onReactionsQuery(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductChatReactionsQueryRequest, {
+        tag: "V2";
+    }>["value"], Extract<T.VersionedProductChatReactionsQueryResponse, {
+        tag: "V2";
+    }>["value"], S.CallErrorValue<T.VersionedProductChatQueryError>>): {
+        unsubscribe(): void;
+    };
 }
 /**
  * CoinPayment operations.
@@ -167,14 +238,15 @@ export declare class CoinPaymentClient {
 /**
  * User-mediated access to the user's contacts.
  *
- * A product never reads the contact list. It opens the host's picker; the host
- * renders an overlay from the chat lists its chat extensions hold, and
- * returns only the person the user selected. Names, accounts, and every other
- * contact the user did not pick stay host-side.
+ * The picker is how every product reaches a contact. It opens an overlay the
+ * host draws from the chat lists its chat extensions hold, and returns only
+ * the person the user selected. Accounts, and every contact the user did not
+ * pick, stay host-side.
  *
  * That is also why there is no permission to request: the user choosing a
- * contact in host UI is the consent, and a product that is never handed the
- * list has nothing to be granted.
+ * contact in host UI is the consent. The one exception is the game product,
+ * Jollity, which may also read the dotNS usernames of the contacts of the
+ * user, never their accounts.
  */
 export declare class ContactsClient {
     #private;
@@ -192,6 +264,15 @@ export declare class ContactsClient {
      * anywhere else is 32 bytes that resolve to nobody.
      */
     pick(request: T.HostContactsPickRequest, options?: CallOptions): ResultAsync<T.HostContactsPickResponse, S.CallErrorValue<T.VersionedHostContactsPickError>>;
+    /**
+     * Return the dotNS usernames of the chat contacts of the user.
+     *
+     * Served only to the game product, `dim2` on every network, with no prompt.
+     * Any other product, and a host that lists no usernames, gets `Unsupported`.
+     * While nobody is signed in, the game product gets a `Domain` error whose
+     * reason is `No active session`.
+     */
+    usernames(request: T.HostContactsUsernamesRequest, options?: CallOptions): ResultAsync<T.HostContactsUsernamesResponse, S.CallErrorValue<T.VersionedHostContactsUsernamesError>>;
 }
 /** Deterministic entropy derivation. */
 export declare class EntropyClient {
@@ -199,6 +280,166 @@ export declare class EntropyClient {
     constructor(transport: TrUApiTransport);
     /** Derive deterministic entropy. */
     derive(request: T.HostDeriveEntropyRequest, options?: CallOptions): ResultAsync<T.HostDeriveEntropyResponse, S.CallErrorValue<T.VersionedHostDeriveEntropyError>>;
+}
+/**
+ * The card a Widget is shown under.
+ *
+ * Only a Widget execution may call it.
+ */
+export declare class ExpandedCardClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Cover or uncover the face under the calling Widget.
+     *
+     * A covered face stays where it is and its touches go to the Widget;
+     * neither state moves the face or resizes the Widget. Succeeds when the
+     * face is already in that state. Fails with `NotPresented` when the Widget
+     * is not shown under its card, and `UserMoving` while the user moves or
+     * turns the card.
+     */
+    setFaceShown(request: T.HostExpandedCardSetFaceShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetFaceShownError>>;
+    /**
+     * Turn the card under the calling Widget so its back or its front is up.
+     *
+     * Succeeds when that side is already up. Fails with `NotPresented` when
+     * the Widget is not shown under its card, `UserMoving` while the user moves
+     * or turns the card, `NoBack` when the card has no back to show
+     * right now, and `Unsupported` on a host that cannot turn cards.
+     */
+    setBackShown(request: T.HostExpandedCardSetBackShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetBackShownError>>;
+}
+/**
+ * Move value into or out of the user's balance and watch it to completion.
+ *
+ * The host draws the whole flow. The core decides `Delivered` and `Released`
+ * itself, from the funds that moved, never from the host's or a provider's
+ * word.
+ */
+export declare class FundingClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Open the funding modality for a direction and, optionally, an amount.
+     * Answers at once with the session's `intent`, while the host shows the
+     * overlay; watch the session by it. A user who closes the overlay
+     * without starting ends the session as `Cancelled`.
+     */
+    request(request: T.HostFundingRequest, options?: CallOptions): ResultAsync<T.HostFundingResponse, S.CallErrorValue<T.VersionedHostFundingError>>;
+    /**
+     * Watch one of the caller's funding sessions to completion.
+     *
+     * Emits the current stage, later stages, then exactly one terminal item.
+     */
+    statusSubscribe({ request }: {
+        request: T.HostFundingStatusSubscribeRequest;
+    }): ObservableLike<T.HostFundingStatusSubscribeItem, S.CallErrorValue<T.VersionedHostFundingStatusSubscribeError>>;
+}
+/** Reminders for a product's next game. */
+export declare class GameClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Remind the user when this product's next game starts.
+     *
+     * Replaces the reminder this product already holds. Served only to the
+     * game product: any other product, or a host that cannot hold reminders,
+     * gets `Unsupported`. A `startsAt` that is not in the future fails with
+     * `StartsInPast`, and a reminder the host cannot hold fails as a host
+     * failure carrying its reason.
+     */
+    remindNextGame(request: T.HostRemindNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostRemindNextGameError>>;
+    /** Drop the reminder. Safe to call whether one is held or not. */
+    cancelNextGame(request: T.HostCancelNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostCancelNextGameError>>;
+}
+/**
+ * Serve the funding sessions the user chooses this provider for.
+ *
+ * The core calls the provider's worker to hand it sessions and cancels, and
+ * awaits one answer to each. The worker calls the core to report progress. The core decides
+ * `Delivered` and `Released` itself, from the top-ups and payments the worker names.
+ *
+ * Once the worker has connected and a user is signed in, the core assigns it
+ * every session it still serves, then repeats any cancel or cancel
+ * settlement it never answered.
+ * The worker keeps its own state per session, such as an onramp order id, in
+ * its storage under the session's `intent`.
+ */
+export declare class FundingProviderClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Price an ask for the host's quote list, or say why the provider will
+     * not. The core asks every provider and drops a call that has not
+     * answered within 10 seconds.
+     */
+    onQuote(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingQuoteRequest, {
+        tag: "V1";
+    }>["value"], Extract<T.VersionedProductFundingQuoteResponse, {
+        tag: "V1";
+    }>["value"], S.CallErrorValue<T.VersionedProductFundingQuoteError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Take a session the user chose this provider for, or resume one after
+     * the worker restarted: `last_update` says where it stopped. The worker
+     * answers once it holds the session.
+     */
+    onAssign(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingAssignRequest, {
+        tag: "V1";
+    }>["value"], undefined, S.CallErrorValue<T.VersionedProductFundingAssignError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Stop a session the user wants to cancel. Before money moved the
+     * provider answers `Stopped`; after, `Offer` or `Refused`.
+     */
+    onCancel(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingCancelRequest, {
+        tag: "V1";
+    }>["value"], Extract<T.VersionedProductFundingCancelResponse, {
+        tag: "V1";
+    }>["value"], S.CallErrorValue<T.VersionedProductFundingCancelError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Hear whether the user accepted the provider's cancel offer. On
+     * `Accepted` the provider returns the refund and reports `Failed`; on
+     * `Declined` it carries on. The worker answers once it has the
+     * decision.
+     */
+    onSettleCancel(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingSettleCancelRequest, {
+        tag: "V1";
+    }>["value"], undefined, S.CallErrorValue<T.VersionedProductFundingSettleCancelError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Report progress on a session assigned to the calling provider.
+     *
+     * The host stores the update before answering.
+     */
+    report(request: T.HostFundingReportRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostFundingReportError>>;
+    /**
+     * Show one of the provider's screens, such as KYC or card entry, or an
+     * external https page such as an onramp's widget, in a frame the host
+     * owns. Answers once it closes.
+     *
+     * The screen never opens on its own: the host opens it, at once while
+     * the user looks at the session, otherwise once the user taps a notice
+     * that the provider wants to show something. Until then the call waits.
+     * One screen waits per session: a newer call replaces it, and the one it
+     * replaced answers `Dismissed`. `close_frame` closes the screen on show
+     * and drops a waiting one, which answers `Closed`; so do the session's
+     * payment moving and the session ending.
+     */
+    presentFrame(request: T.HostFundingPresentFrameRequest, options?: CallOptions): ResultAsync<T.HostFundingPresentFrameResponse, S.CallErrorValue<T.VersionedHostFundingPresentFrameError>>;
+    /**
+     * Close the screen `present_frame` opened for a session once the
+     * provider is done with it, such as a card payment the user made. That
+     * `present_frame` call answers `Closed`, and the host shows the
+     * session's progress in its place. Closing a session with no screen
+     * open does nothing.
+     */
+    closeFrame(request: T.HostFundingCloseFrameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostFundingCloseFrameError>>;
 }
 /**
  * Host-terminated QUIC/WebTransport streams to JAM peers (JAMNP-S).
@@ -235,39 +476,6 @@ export declare class JamPeerTransportClient {
     /** Drain connection, stream-finish and inbound-stream events. */
     events(options?: CallOptions): ResultAsync<T.HostJamPeerTransportEventsResponse, S.CallErrorValue<T.VersionedHostJamPeerTransportEventsError>>;
 }
-/**
- * The card a Widget is shown under.
- *
- * Only a Widget execution may call it.
- */
-export declare class ExpandedCardClient {
-    #private;
-    constructor(transport: TrUApiTransport);
-    /**
-     * Show or hide the face above the calling Widget.
-     *
-     * Succeeds when the face is already in that state. Fails with
-     * `NotPresented` when the Widget is not shown under its card.
-     */
-    setFaceShown(request: T.HostExpandedCardSetFaceShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetFaceShownError>>;
-}
-/** Reminders for a product's next game. */
-export declare class GameClient {
-    #private;
-    constructor(transport: TrUApiTransport);
-    /**
-     * Remind the user when this product's next game starts.
-     *
-     * Replaces the reminder this product already holds. Served only to the
-     * game product: any other product, or a host that cannot hold reminders,
-     * gets `Unsupported`. A `startsAt` that is not in the future fails with
-     * `StartsInPast`, and a reminder the host cannot hold fails as a host
-     * failure carrying its reason.
-     */
-    remindNextGame(request: T.HostRemindNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostRemindNextGameError>>;
-    /** Drop the reminder. Safe to call whether one is held or not. */
-    cancelNextGame(request: T.HostCancelNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostCancelNextGameError>>;
-}
 /** Local key/value storage scoped to the calling product. */
 export declare class LocalStorageClient {
     #private;
@@ -298,6 +506,139 @@ export declare class LocaleClient {
     /** Localize a bounded batch of UTC instants in a host locale snapshot. */
     localizeTimestamps(request: T.HostLocaleLocalizeTimestampsRequest, options?: CallOptions): ResultAsync<T.HostLocaleLocalizeTimestampsResponse, S.CallErrorValue<T.VersionedHostLocaleLocalizeTimestampsError>>;
 }
+/**
+ * Purses of NFT items, each item held by its own host-derived key.
+ *
+ * A product uses the purses it created without any check. Reading a purse
+ * owned by Root or another product needs the `NftPurseRead` permission for
+ * that owner; draining one asks the user to confirm each call. A chain
+ * operation returns once it is registered under the product's idempotency
+ * key, and `observe_operation_status` follows it.
+ */
+export declare class NftPurseClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Create a purse owned by the calling product.
+     *
+     * The name is at most 64 bytes of UTF-8. A longer name fails with a
+     * generic error carrying its length.
+     */
+    createPurse(request: T.HostNftPurseCreatePurseRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreatePurseResponse, S.CallErrorValue<T.VersionedHostNftPurseCreatePurseError>>;
+    /** Create new item keys in a purse. */
+    createItems(request: T.HostNftPurseCreateItemsRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreateItemsResponse, S.CallErrorValue<T.VersionedHostNftPurseCreateItemsError>>;
+    /** Read one page of the items in a purse that are on chain and not in use. */
+    queryPurse(request: T.HostNftPurseQueryPurseRequest, options?: CallOptions): ResultAsync<T.HostNftPurseQueryPurseResponse, S.CallErrorValue<T.VersionedHostNftPurseQueryPurseError>>;
+    /**
+     * List the purses of an owner, by id.
+     *
+     * The caller's own purses need no permission. Root's purses, or another
+     * product's, need the `NftPurseRead` permission for that owner.
+     */
+    listPurses(request: T.HostNftPurseListPursesRequest, options?: CallOptions): ResultAsync<T.HostNftPurseListPursesResponse, S.CallErrorValue<T.VersionedHostNftPurseListPursesError>>;
+    /**
+     * Transfer items from one purse to fresh keys of another. Returns once
+     * the transfers are registered under the idempotency key.
+     */
+    rebalancePurse(request: T.HostNftPurseRebalancePurseRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseRebalancePurseError>>;
+    /** Create a one-time receive key for a payment into a purse. */
+    createReceiveKey(request: T.HostNftPurseCreateReceiveKeyRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreateReceiveKeyResponse, S.CallErrorValue<T.VersionedHostNftPurseCreateReceiveKeyError>>;
+    /**
+     * Listen for the cheque sent to a receive key the caller made. Emits the
+     * channel, then the first cheque addressed to the key, then ends. Every
+     * call emits a cheque the statement store still holds, including one
+     * already deposited.
+     *
+     * The channel's topic is `blake2_256("nft-purse/payment-channel" ‖ key)`.
+     * A sender publishes a statement under that topic whose data is the
+     * cheque sealed to the receive key: the ephemeral X25519 key, then the
+     * 12-byte nonce, then the ChaCha20-Poly1305 ciphertext and tag of
+     * `SCALE(version: u8 = 0, topic, cheque)`, keyed by HKDF-SHA256 over the
+     * X25519 shared secret. The cheque must fit in one statement.
+     */
+    listenOneTimePayment({ request }: {
+        request: T.HostNftPurseListenOneTimePaymentRequest;
+    }): ObservableLike<T.HostNftPurseListenOneTimePaymentItem, S.CallErrorValue<T.VersionedHostNftPurseListenOneTimePaymentError>>;
+    /**
+     * Hand items off in a cheque that the product delivers. The items are
+     * spent from then on. The cheque id is the destination's: derived from
+     * the receive key, or the given static `cheque_id`. A product creating a
+     * second cheque with the same id gets `OperationExists`.
+     * `encrypted_secrets` is the ephemeral X25519 key, then the 12-byte nonce,
+     * then the ChaCha20-Poly1305 ciphertext of the SCALE-encoded 64-byte
+     * sr25519 secrets in `items` order, each as schnorrkel's
+     * `SecretKey::to_bytes` writes it (scalar, then nonce), not the
+     * ed25519-expanded form.
+     */
+    createCheque(request: T.HostNftPurseCreateChequeRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreateChequeResponse, S.CallErrorValue<T.VersionedHostNftPurseCreateChequeError>>;
+    /**
+     * Move the items of a cheque the calling product created back into fresh
+     * keys of the purse they left, so its secrets no longer reach them.
+     * Returns once the moves are registered. Their status is observed under
+     * the idempotency key `blake2_256("nft-purse/revoke" ‖ chequeId)`.
+     * Revoking again retries only the keys whose move failed.
+     */
+    revokeCheque(request: T.HostNftPurseRevokeChequeRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseRevokeChequeError>>;
+    /**
+     * Deposit a received cheque into a purse. Returns once the deposit is
+     * registered under the cheque id.
+     */
+    deposit(request: T.HostNftPurseDepositRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseDepositError>>;
+    /**
+     * Return the items of a cheque the calling product deposited to the
+     * cheque's keys, once every move of the deposit finalized or failed.
+     * Items spent since stay and are listed as unavailable. Asks the user to
+     * confirm when the product does not own the purse. Returns once the moves
+     * are registered. Their status is observed under the idempotency key
+     * `blake2_256("nft-purse/refund" ‖ chequeId)`.
+     */
+    refund(request: T.HostNftPurseRefundRequest, options?: CallOptions): ResultAsync<T.HostNftPurseRefundResponse, S.CallErrorValue<T.VersionedHostNftPurseRefundError>>;
+    /**
+     * Transfer one item to a key outside the purses. Returns once the transfer is
+     * registered under the idempotency key.
+     */
+    transferItem(request: T.HostNftPurseTransferItemRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseTransferItemError>>;
+    /**
+     * Follow an operation the calling product registered: a rebalance or
+     * transfer by its idempotency key, a deposit by its cheque id, and a
+     * revoke or refund by the key derived from its cheque id, as
+     * `revokeCheque` and `refund` describe. Ends after a terminal status.
+     */
+    observeOperationStatus({ request }: {
+        request: T.HostNftPurseObserveOperationStatusRequest;
+    }): ObservableLike<T.NftPurseStatus, S.CallErrorValue<T.VersionedHostNftPurseObserveOperationStatusError>>;
+    /**
+     * The X25519 key a sender seals a `Static` cheque to, so the product can
+     * publish it. The same for every product.
+     */
+    staticReceiveKey(request: T.HostNftPurseStaticReceiveKeyRequest, options?: CallOptions): ResultAsync<T.HostNftPurseStaticReceiveKeyResponse, S.CallErrorValue<T.VersionedHostNftPurseStaticReceiveKeyError>>;
+    /**
+     * Listen to one of the caller's payment inboxes. Emits the channel, then
+     * the `Static` cheques already stored there, possibly none, then each
+     * batch of new ones. Never ends on its own. Every call emits every cheque
+     * the statement store still holds, including ones already deposited, so
+     * the product skips those by cheque id.
+     *
+     * The channel's topic is `blake2_256("nft-purse/payment-inbox" ‖
+     * identity_account_id ‖ blake2_256(product_id) ‖ inbox_domain)`, with
+     * the session's wallet identity account and the caller's product id as
+     * UTF-8. A sender publishes a statement under that topic whose data is
+     * the cheque sealed to the static receive key, in the envelope that
+     * `listen_one_time_payment` describes. Senders choose `Static` cheque ids,
+     * so two cheques may share one.
+     */
+    listenPaymentInbox({ request }: {
+        request: T.HostNftPurseListenPaymentInboxRequest;
+    }): ObservableLike<T.HostNftPurseListenPaymentInboxItem, S.CallErrorValue<T.VersionedHostNftPurseListenPaymentInboxError>>;
+    /**
+     * List the cheques the calling product created on this host, oldest
+     * first, each exactly as `createCheque` returned it, so a product that
+     * lost a cheque can deliver it again or revoke it. A cheque stays listed
+     * whatever happened to it since. Another product's cheques are never
+     * listed.
+     */
+    listCheques(request: T.HostNftPurseListChequesRequest, options?: CallOptions): ResultAsync<T.HostNftPurseListChequesResponse, S.CallErrorValue<T.VersionedHostNftPurseListChequesError>>;
+}
 /** Notification methods for locally-rendered push notifications. */
 export declare class NotificationsClient {
     #private;
@@ -310,6 +651,11 @@ export declare class NotificationsClient {
      * to retract a scheduled notification. When `scheduled_at` is set the host
      * persists the notification across restarts and fires it through the
      * platform-native scheduler. See [RFC 0019].
+     *
+     * The host titles the notification with the product id. A trusted product,
+     * one the core grants every remote permission without a prompt, may name
+     * its own `title` instead. The core drops a blank title, and the title any
+     * other product sends, and the call still succeeds.
      *
      * [RFC 0019]: https://github.com/paritytech/trinity-user-agents/blob/main/docs/rfcs/0019-scheduled-notifications.md
      */
@@ -332,14 +678,31 @@ export declare class PaymentClient {
     balanceSubscribe({ request }: {
         request: T.HostPaymentBalanceSubscribeRequest;
     }): ObservableLike<T.HostPaymentBalanceSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentBalanceSubscribeError>>;
-    /** Request a payment from the user. */
-    request(request: T.HostPaymentRequest, options?: CallOptions): ResultAsync<T.HostPaymentResponse, S.CallErrorValue<T.VersionedHostPaymentError>>;
-    /** Subscribe to payment lifecycle updates for a specific payment. */
+    /**
+     * Request a payment from the user, followed by `id` through
+     * `statusSubscribe`. Returns once the host has accepted it.
+     */
+    request(request: T.HostPaymentRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostPaymentError>>;
+    /**
+     * Subscribe to payment lifecycle updates for a specific payment. Emits
+     * the current status first, so a caller that reloads re-attaches.
+     */
     statusSubscribe({ request }: {
         request: T.HostPaymentStatusSubscribeRequest;
     }): ObservableLike<T.HostPaymentStatusSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentStatusSubscribeError>>;
-    /** Top up the user's payment balance. */
+    /**
+     * Top up the user's payment balance, followed by `id` through
+     * `topUpStatusSubscribe`.
+     */
     topUp(request: T.HostPaymentTopUpRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostPaymentTopUpError>>;
+    /**
+     * Follow one top-up to its end.
+     *
+     * Emits the current status first, so a caller that reloads re-attaches.
+     */
+    topUpStatusSubscribe({ request }: {
+        request: T.HostPaymentTopUpStatusSubscribeRequest;
+    }): ObservableLike<T.HostPaymentTopUpStatusSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentTopUpStatusSubscribeError>>;
 }
 /** Permission request methods. */
 export declare class PermissionsClient {
@@ -393,22 +756,31 @@ export declare class PreimageClient {
      * explicit bounded automatic-upload policy approves it. Allocating or
      * renewing the Bulletin allowance may also require approval.
      */
-    submit(request: HexString, options?: CallOptions): ResultAsync<HexString, S.CallErrorValue<T.VersionedRemotePreimageSubmitError>>;
+    submit(request: HexString, options?: CallOptions): ResultAsync<HexString, S.CallErrorValue<T.VersionedPreimageSubmitError>>;
 }
-/** Product-rendered bodies and the actions triggered inside them. */
+/**
+ * Product-rendered bodies, the actions triggered inside them, and the
+ * materials that fell back in them.
+ */
 export declare class RendererClient {
     #private;
     constructor(transport: TrUApiTransport);
     /**
      * Streams renderer trees for one product-rendered body. Each item
      * replaces the previous tree. The stream stays open while the body is
-     * displayed so the product can redraw in place.
+     * displayed so the product can redraw in place. The context may name a
+     * card the product docked in a room footer.
      */
     onRender(handler: HostInitiatedSubscriptionHandler<T.ProductRendererRenderRequest, T.RendererNode, S.CallErrorValue<T.VersionedProductRendererRenderError>>): {
         unsubscribe(): void;
     };
     /** Subscribe to actions triggered inside this product's rendered bodies. */
     actionSubscribe(): ObservableLike<T.HostRendererActionSubscribeItem, S.CallErrorValue<T.VersionedHostRendererActionSubscribeError>>;
+    /**
+     * Subscribe to the `Materials` nodes that fell back in this product's
+     * rendered bodies, each reported once per tree.
+     */
+    failureSubscribe(): ObservableLike<T.HostRendererFailureSubscribeItem, S.CallErrorValue<T.VersionedHostRendererFailureSubscribeError>>;
 }
 /** Resource pre-allocation (allowance management). */
 export declare class ResourceAllocationClient {
@@ -464,7 +836,17 @@ export declare class SigningClient {
      * or signed. A declared handle the call does not contain, or one no
      * contact matches, refuses the whole call as `UnknownContact` rather than
      * signing something that names somebody else. A call paying nobody from
-     * the picker leaves it empty.
+     * the picker leaves it empty. Deprecated for contacts: the returned
+     * transaction carries the account each declared handle resolves to, so a
+     * product learns the account of every contact it pays, and products that
+     * pay the same contact can link it. Contact payments will move to a call
+     * where the host submits the transaction and returns only its outcome.
+     *
+     * Fails as `ChainUnavailable` when the chain stays unreachable, such as
+     * during a halt. Nothing was signed, so the call can be retried. Bound the
+     * attempts, and expect a confirmed call to prompt again. When the paired
+     * wallet builds the transaction, it reports this only if it answers
+     * through the TrUAPI core. Other and older wallets report it as `Unknown`.
      */
     createTransaction(request: T.ProductAccountTxPayload, options?: CallOptions): ResultAsync<T.HostCreateTransactionResponse, S.CallErrorValue<T.VersionedHostCreateTransactionError>>;
     /**
@@ -564,7 +946,7 @@ export declare class SystemClient {
      * An `http` or `https` URL outside the ecosystem needs a
      * `RemotePermission::Remote` grant for the target host, and prompts for one
      * on first use. dotNS names, `localhost`, and the app-handoff schemes
-     * (`mailto:`, `tel:`, `polkadot:`, `dot:`) consume no grant. The grant is
+     * (`mailto:`, `tel:`, `polkadot:`, `polkadotapp:`) consume no grant. The grant is
      * per host and shared with outbound data access to that host, so approving
      * one covers the other.
      */
@@ -612,11 +994,14 @@ export interface TrUApiClient {
     readonly coinPayment: CoinPaymentClient;
     readonly contacts: ContactsClient;
     readonly entropy: EntropyClient;
-    readonly jamPeerTransport: JamPeerTransportClient;
     readonly expandedCard: ExpandedCardClient;
+    readonly funding: FundingClient;
     readonly game: GameClient;
+    readonly fundingProvider: FundingProviderClient;
+    readonly jamPeerTransport: JamPeerTransportClient;
     readonly localStorage: LocalStorageClient;
     readonly locale: LocaleClient;
+    readonly nftPurse: NftPurseClient;
     readonly notifications: NotificationsClient;
     readonly payment: PaymentClient;
     readonly permissions: PermissionsClient;

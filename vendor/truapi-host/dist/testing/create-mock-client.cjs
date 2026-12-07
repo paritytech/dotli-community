@@ -547,43 +547,55 @@ var require_index_cjs = __commonJS({
 });
 
 // dist/generated/host-callbacks.js
-var S, import_truapi3, AccountAccessReview, AccountAliasReview, AuthState, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, HostChainEntry, HostChainSet, HostContactLookup, HostContactMatches, HostContactPick, HostScan, IdentityDisclosureReview, LoginFailureKind, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductContext, ProductExecutionKind, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, UserConfirmationReview;
+var S, import_truapi4, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductContext, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
 var init_host_callbacks = __esm({
   "dist/generated/host-callbacks.js"() {
     "use strict";
     S = __toESM(require("@parity/truapi/scale"), 1);
-    import_truapi3 = require("@parity/truapi");
-    AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: S.str, targetProductId: S.str }));
-    AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: S.str, context: import_truapi3.ProductProofContext, ringLocation: import_truapi3.RingLocation }));
+    import_truapi4 = require("@parity/truapi");
+    AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: import_truapi4.ProductId, targetProductId: import_truapi4.ProductId }));
+    AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, context: import_truapi4.ProductProofContext, ringLocation: import_truapi4.RingLocation }));
     AuthState = S.lazy(() => S.TaggedUnion({ Disconnected: S._void, Pairing: S.Struct({ deeplink: S.str }), Connected: SessionUiInfo, LoginFailed: S.Struct({ kind: LoginFailureKind, reason: S.str }), Authenticating: S._void }));
-    CoreStorageKey = S.lazy(() => S.TaggedUnion({ AuthSession: S._void, PairingDeviceIdentity: S._void, PermissionAuthorization: S.Struct({ productId: S.str, request: PermissionAuthorizationRequest }), AllowanceKeys: S.Struct({ sessionId: S.str }), LastProcessedPairingStatement: S._void, AutoSigningKey: S.Struct({ productId: S.str }), AutoSigningKeys: S._void, RingVrfRegistry: S.Struct({ rootPublicKey: S.Bytes(32) }), StatementRenewalTargets: S._void, DeviceEncryptionKey: S._void, ProductSubtree: S.Struct({ sessionId: S.str, productId: S.str }), SsoResponderRequestLedger: S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) }), ProductManifest: S.Struct({ productId: S.str }) }));
-    CreateProofReview = S.lazy(() => S.Struct({ callingProductId: S.str, context: import_truapi3.ProductProofContext, ringLocation: import_truapi3.RingLocation, message: S.Bytes() }));
-    CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), payload: import_truapi3.ProductAccountTxPayload }), LegacyAccount: import_truapi3.LegacyAccountTxPayload }));
+    ChainExtensionVersion = S.lazy(() => S.Struct({ genesisHash: import_truapi4.Bytes32, extensionVersion: S.u8 }));
+    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi4.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi4.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })] }));
+    CreateProofReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, context: import_truapi4.ProductProofContext, ringLocation: import_truapi4.RingLocation, message: S.Bytes() }));
+    CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), payload: import_truapi4.ProductAccountTxPayload }), LegacyAccount: S.Struct({ account: LegacySigningAccount, payload: import_truapi4.LegacyAccountTxPayload }) }));
     CrossProductSignatureKind = S.lazy(() => S.Status("Payload", "Transaction", "Raw", "StatementProof"));
     DevicePermissionStatus = S.lazy(() => S.Status("Granted", "Denied", "NotDetermined", "NotApplicable"));
     ExpandedCardFaceOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported"));
-    HostChainEntry = S.lazy(() => S.Struct({ identifier: import_truapi3.ChainIdentifier, genesisHash: import_truapi3.Bytes32 }));
-    HostChainSet = S.lazy(() => S.Struct({ network: S.str, chains: S.Vector(HostChainEntry) }));
-    HostContactLookup = S.lazy(() => S.Struct({ handleKey: import_truapi3.Bytes32, handles: S.Vector(import_truapi3.Bytes32) }));
-    HostContactMatches = S.lazy(() => S.Struct({ accounts: S.Vector(S.Option(import_truapi3.Bytes32)) }));
-    HostContactPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ account: import_truapi3.Bytes32 }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
-    HostScan = S.lazy(() => S.TaggedUnion({ Scanned: S.Struct({ text: S.str, format: import_truapi3.CodeFormat }), Dismissed: S._void, CameraUnavailable: S._void, NotVisible: S._void }));
-    IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: S.str }));
+    ExpandedCardTurnOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported", "NoBack"));
+    ExtensionVersionMap = S.lazy(() => S.Struct({ chains: S.Vector(ChainExtensionVersion) }));
+    FundingAmountIssue = S.lazy(() => S.TaggedUnion({ NotEnoughBalance: S._void, BelowMinimum: S.Struct({ min: S.u128 }), AboveMaximum: S.Struct({ max: S.u128 }) }));
+    FundingPresentOutcome = S.lazy(() => S.Status("Started", "Dismissed"));
+    FundingPresentation = S.lazy(() => S.Struct({ intent: S.str, direction: import_truapi4.FundingDirection, amount: S.Option(S.u128) }));
+    FundingQuoteList = S.lazy(() => S.Struct({ requestId: S.u64, rows: S.Vector(FundingQuoteRow), best: S.Option(import_truapi4.ProductId), refreshAtMs: S.u64, amount: S.u128, refusal: S.Option(FundingQuoteUnavailable), issue: S.Option(FundingAmountIssue), complete: S.bool }));
+    FundingQuoteRow = S.lazy(() => S.Struct({ providerId: import_truapi4.ProductId, state: FundingQuoteState }));
+    FundingQuoteState = S.lazy(() => S.TaggedUnion({ Pending: S._void, Quoted: S.Struct({ quote: import_truapi4.FundingQuote }), Unavailable: S.Struct({ reason: FundingQuoteUnavailable }) }));
+    FundingQuoteUnavailable = S.lazy(() => S.TaggedUnion({ Refused: S.Struct({ reason: import_truapi4.FundingQuoteRefusal }), Timeout: S._void }));
+    HostContactLookup = S.lazy(() => S.Struct({ handleKey: import_truapi4.Bytes32, handles: S.Vector(import_truapi4.Bytes32) }));
+    HostContactMatches = S.lazy(() => S.Struct({ accounts: S.Vector(S.Option(import_truapi4.Bytes32)) }));
+    HostContactPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ account: import_truapi4.Bytes32 }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
+    HostContactUsernames = S.lazy(() => S.TaggedUnion({ Listed: S.Struct({ usernames: S.Vector(S.str) }), Unsupported: S._void }));
+    HostScan = S.lazy(() => S.TaggedUnion({ Scanned: S.Struct({ text: S.str, format: import_truapi4.CodeFormat }), Dismissed: S._void, CameraUnavailable: S._void, NotVisible: S._void }));
+    IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
+    LegacySigningAccount = S.lazy(() => S.TaggedUnion({ Identity: S._void, Product: import_truapi4.ProductAccountId }));
     LoginFailureKind = S.lazy(() => S.Status("NoFreeAllowanceSlots", "Other"));
-    PermissionAuthorizationRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi3.HostDevicePermissionRequest, Remote: import_truapi3.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ targetProductId: S.str }), CrossProductSignature: S.Struct({ targetProductId: S.str, kind: CrossProductSignatureKind }) }));
+    NftPurseDrainDestination = S.lazy(() => S.TaggedUnion({ Purse: S.Struct({ purse: S.u32 }), ExternalKey: S.Struct({ key: import_truapi4.Bytes32 }), Cheque: S._void, Refund: S._void }));
+    NftPurseDrainReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, fromPurse: S.u32, owner: import_truapi4.NftPurseOwner, itemCount: S.u32, destination: NftPurseDrainDestination }));
+    PermissionAuthorizationRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi4.HostDevicePermissionRequest, Remote: import_truapi4.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ targetProductId: import_truapi4.ProductId }), CrossProductSignature: S.Struct({ targetProductId: import_truapi4.ProductId, kind: CrossProductSignatureKind }) }));
     PermissionAuthorizationStatus = S.lazy(() => S.Status("NotDetermined", "Denied", "Authorized"));
     PermissionDecision = S.lazy(() => S.Status("AllowOnce", "AllowAlways", "Deny"));
     PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64 }));
-    ProductContext = S.lazy(() => S.Struct({ productId: S.str, executionKind: ProductExecutionKind }));
-    ProductExecutionKind = S.lazy(() => S.Status("App", "Widget", "Worker"));
-    ProductSubtreeReview = S.lazy(() => S.Struct({ productId: S.str }));
-    ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: S.str, resources: S.Vector(import_truapi3.AllocatableResource) }));
-    SessionUiInfo = S.lazy(() => S.Struct({ publicKey: import_truapi3.Bytes32, identityAccountId: S.Option(import_truapi3.Bytes32), chatPublicKey: S.Option(import_truapi3.Bytes32), deviceEncPublicKey: S.Option(import_truapi3.Bytes32), peerStatementAccountId: S.Option(import_truapi3.Bytes32), deviceStatementAccountId: S.Option(import_truapi3.Bytes32), liteUsername: S.Option(S.str), fullUsername: S.Option(S.str) }));
-    SignPayloadReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), request: import_truapi3.HostSignPayloadRequest }), LegacyAccount: import_truapi3.HostSignPayloadWithLegacyAccountRequest }));
-    SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), request: import_truapi3.HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ request: import_truapi3.HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
-    SignVrfReview = S.lazy(() => S.Struct({ callingProductId: S.str, request: import_truapi3.HostAccountSignVrfRequest }));
-    StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(S.str), account: import_truapi3.ProductAccountId, payload: S.Bytes() }));
-    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview }));
+    ProductContext = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId, executionKind: import_truapi4.ExecutableKind }));
+    ProductSubtreeReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
+    ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, resources: S.Vector(import_truapi4.AllocatableResource) }));
+    SessionUiInfo = S.lazy(() => S.Struct({ publicKey: import_truapi4.Bytes32, identityAccountId: S.Option(import_truapi4.Bytes32), chatPublicKey: S.Option(import_truapi4.Bytes32), peerDeviceEncPublicKey: S.Option(import_truapi4.Bytes32), peerStatementAccountId: S.Option(import_truapi4.Bytes32), deviceStatementAccountId: S.Option(import_truapi4.Bytes32), deviceEncPublicKey: S.Option(import_truapi4.Bytes32), liteUsername: S.Option(S.str), fullUsername: S.Option(S.str) }));
+    SignPayloadReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), request: import_truapi4.HostSignPayloadRequest }), LegacyAccount: S.Struct({ account: import_truapi4.ProductAccountId, request: import_truapi4.HostSignPayloadWithLegacyAccountRequest }) }));
+    SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), request: import_truapi4.HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ account: LegacySigningAccount, request: import_truapi4.HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
+    SignVrfReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, request: import_truapi4.HostAccountSignVrfRequest }));
+    StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), account: import_truapi4.ProductAccountId, payload: S.Bytes() }));
+    StoredPermissionRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi4.HostDevicePermissionRequest, Remote: import_truapi4.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ target: S.str }), CrossProductSignature: S.Struct({ target: S.str, kind: CrossProductSignatureKind }) }));
+    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview }));
   }
 });
 
@@ -692,59 +704,61 @@ function createWasmRawCallbacks(callbacks) {
     authStateChanged: async (state) => await callbacks.auth.authStateChanged(AuthState.dec(state)),
     chainConnect: chainConnectAdapter(callbacks.chain),
     ...chat ? {
-      createChatRoom: async (product, request) => import_truapi4.HostChatCreateRoomResponse.enc(await chat.createChatRoom(ProductContext.dec(product), import_truapi4.HostChatCreateRoomRequest.dec(request))),
-      registerChatBot: async (product, request) => import_truapi4.HostChatRegisterBotResponse.enc(await chat.registerChatBot(ProductContext.dec(product), import_truapi4.HostChatRegisterBotRequest.dec(request))),
-      postChatMessage: async (product, request) => import_truapi4.HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), import_truapi4.HostChatPostMessageRequest.dec(request))),
-      setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), import_truapi4.HostChatSetRoomFooterRequest.dec(request)),
-      subscribeChatRooms: (product, sendItem, sendError) => driveResultStream(chat.subscribeChatRooms(ProductContext.dec(product)), (item) => sendItem(import_truapi4.HostChatListSubscribeItem.enc(item)), sendError)
+      createChatRoom: async (product, roomId, request) => import_truapi5.ChatRoomRegistrationStatus.enc(await chat.createChatRoom(ProductContext.dec(product), roomId, import_truapi5.HostChatCreateRoomRequest.dec(request))),
+      registerChatBot: async (product, request) => import_truapi5.HostChatRegisterBotResponse.enc(await chat.registerChatBot(ProductContext.dec(product), import_truapi5.HostChatRegisterBotRequest.dec(request))),
+      postChatMessage: async (product, request) => import_truapi5.HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), import_truapi5.HostChatPostMessageRequest.dec(request))),
+      setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), import_truapi5.HostChatSetRoomFooterRequest.dec(request)),
+      subscribeChatRooms: (product, sendItem, sendError) => driveResultStream(chat.subscribeChatRooms(ProductContext.dec(product)), (item) => sendItem(import_truapi5.HostChatListSubscribeItem.enc(item)), sendError)
     } : {},
     ...contacts ? {
       contacts: async (lookup) => HostContactMatches.enc(await contacts.contacts(HostContactLookup.dec(lookup))),
-      pickContact: async (product) => HostContactPick.enc(await contacts.pickContact(ProductContext.dec(product)))
+      pickContact: async (product) => HostContactPick.enc(await contacts.pickContact(ProductContext.dec(product))),
+      contactUsernames: async (product) => HostContactUsernames.enc(await contacts.contactUsernames(ProductContext.dec(product)))
     } : {},
     readCoreStorage: async (key) => await callbacks.coreStorage.readCoreStorage(CoreStorageKey.dec(key)),
     writeCoreStorage: async (key, value) => await callbacks.coreStorage.writeCoreStorage(CoreStorageKey.dec(key), value),
     clearCoreStorage: async (key) => await callbacks.coreStorage.clearCoreStorage(CoreStorageKey.dec(key)),
-    featureSupported: async (request) => import_truapi4.HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(import_truapi4.HostFeatureSupportedRequest.dec(request))),
-    supportedChains: async () => HostChainSet.enc(await callbacks.features.supportedChains()),
+    transactionExtensionVersions: async () => ExtensionVersionMap.enc(await callbacks.extrinsicVersion.transactionExtensionVersions()),
+    featureSupported: async (request) => import_truapi5.HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(import_truapi5.HostFeatureSupportedRequest.dec(request))),
     ...game ? {
       scheduleGameReminder: async (product, startsAt) => await game.scheduleGameReminder(ProductContext.dec(product), startsAt),
       cancelGameReminder: async (product) => await game.cancelGameReminder(ProductContext.dec(product))
     } : {},
-    subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(import_truapi4.HostLocaleSubscribeItem.enc(item)), sendError),
-    localizeTimestamps: async (request) => import_truapi4.HostLocaleLocalizeTimestampsResponse.enc(await callbacks.locale.localizeTimestamps(import_truapi4.HostLocaleLocalizeTimestampsRequest.dec(request))),
+    subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(import_truapi5.HostLocaleSubscribeItem.enc(item)), sendError),
+    localizeTimestamps: async (request) => import_truapi5.HostLocaleLocalizeTimestampsResponse.enc(await callbacks.locale.localizeTimestamps(import_truapi5.HostLocaleLocalizeTimestampsRequest.dec(request))),
     navigateTo: async (url) => await callbacks.navigation.navigateTo(url),
-    pushNotification: async (notification) => import_truapi4.HostPushNotificationResponse.enc(await callbacks.notifications.pushNotification(import_truapi4.HostPushNotificationRequest.dec(notification))),
+    pushNotification: async (notification) => import_truapi5.HostPushNotificationResponse.enc(await callbacks.notifications.pushNotification(import_truapi5.HostPushNotificationRequest.dec(notification))),
     cancelNotification: async (id) => await callbacks.notifications.cancelNotification(id),
     ...permissionStatus ? {
-      devicePermissionStatus: async (request) => DevicePermissionStatus.enc(await permissionStatus.devicePermissionStatus(import_truapi4.HostDevicePermissionRequest.dec(request)))
+      devicePermissionStatus: async (request) => DevicePermissionStatus.enc(await permissionStatus.devicePermissionStatus(import_truapi5.HostDevicePermissionRequest.dec(request)))
     } : {},
-    devicePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.devicePermission(ProductContext.dec(product), import_truapi4.HostDevicePermissionRequest.dec(request))),
-    remotePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.remotePermission(ProductContext.dec(product), import_truapi4.RemotePermissionRequest.dec(request))),
+    devicePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.devicePermission(ProductContext.dec(product), import_truapi5.HostDevicePermissionRequest.dec(request))),
+    remotePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.remotePermission(ProductContext.dec(product), import_truapi5.RemotePermissionRequest.dec(request))),
     ...pocket ? {
-      subscribePocketCards: (product, sendItem, sendError) => driveResultStream(pocket.subscribePocketCards(ProductContext.dec(product)), (item) => sendItem(import_truapi4.HostPocketListSubscribeItem.enc(item)), sendError),
-      removePocketCard: async (product, request) => await pocket.removePocketCard(ProductContext.dec(product), import_truapi4.HostPocketRemoveCardRequest.dec(request))
+      subscribePocketCards: (product, sendItem, sendError) => driveResultStream(pocket.subscribePocketCards(ProductContext.dec(product)), (item) => sendItem(import_truapi5.HostPocketListSubscribeItem.enc(item)), sendError),
+      removePocketCard: async (product, request) => await pocket.removePocketCard(ProductContext.dec(product), import_truapi5.HostPocketRemoveCardRequest.dec(request))
     } : {},
     lookupPreimage: (key, sendItem, sendError) => driveResultStream(callbacks.preimage.lookupPreimage(key), sendItem, sendError),
-    beginOperation: async (product, label) => import_truapi4.HostWorkerBeginOperationResponse.enc(await callbacks.productOperations.beginOperation(ProductContext.dec(product), label)),
+    beginOperation: async (product, label) => import_truapi5.HostWorkerBeginOperationResponse.enc(await callbacks.productOperations.beginOperation(ProductContext.dec(product), label)),
     endOperation: async (product, id) => await callbacks.productOperations.endOperation(ProductContext.dec(product), id),
     read: async (key) => await callbacks.productStorage.read(key),
     write: async (key, value) => await callbacks.productStorage.write(key, value),
     clear: async (key) => await callbacks.productStorage.clear(key),
-    subscribeStorage: (key, sendItem, sendError) => driveResultStream(callbacks.productStorage.subscribeStorage(key), (item) => sendItem(import_truapi4.HostLocalStorageChangeItem.enc(item)), sendError),
+    clearProduct: async (productId) => await callbacks.productStorage.clearProduct(productId),
+    subscribeStorage: (key, sendItem, sendError) => driveResultStream(callbacks.productStorage.subscribeStorage(key), (item) => sendItem(import_truapi5.HostLocalStorageChangeItem.enc(item)), sendError),
     ...scanner ? {
-      scanCode: async (product, request) => HostScan.enc(await scanner.scanCode(ProductContext.dec(product), import_truapi4.HostScannerScanRequest.dec(request)))
+      scanCode: async (product, request) => HostScan.enc(await scanner.scanCode(ProductContext.dec(product), import_truapi5.HostScannerScanRequest.dec(request)))
     } : {},
-    subscribeTheme: (sendItem, sendError) => driveResultStream(callbacks.theme.subscribeTheme(), (item) => sendItem(import_truapi4.HostThemeSubscribeItem.enc(item)), sendError),
+    subscribeTheme: (sendItem, sendError) => driveResultStream(callbacks.theme.subscribeTheme(), (item) => sendItem(import_truapi5.HostThemeSubscribeItem.enc(item)), sendError),
     confirmPermission: async (review) => PermissionDecision.enc(await callbacks.userConfirmation.confirmPermission(UserConfirmationReview.dec(review))),
     confirmUserAction: async (review) => await callbacks.userConfirmation.confirmUserAction(UserConfirmationReview.dec(review))
   };
 }
-var import_truapi4;
+var import_truapi5;
 var init_host_callbacks_adapter = __esm({
   "dist/generated/host-callbacks-adapter.js"() {
     "use strict";
-    import_truapi4 = require("@parity/truapi");
+    import_truapi5 = require("@parity/truapi");
     init_host_callbacks();
     init_adapter_support();
   }
@@ -756,7 +770,10 @@ __export(create_mock_client_exports, {
   createMockClient: () => createMockClient
 });
 module.exports = __toCommonJS(create_mock_client_exports);
-var import_truapi5 = require("@parity/truapi");
+var import_truapi6 = require("@parity/truapi");
+
+// dist/web/create-mock-host.js
+var import_truapi2 = require("@parity/truapi");
 
 // ../../../node_modules/@noble/hashes/utils.js
 function isBytes(a) {
@@ -1414,7 +1431,7 @@ var blake2b = /* @__PURE__ */ createHasher((opts) => new _BLAKE2b(opts));
 
 // dist/web/create-mock-host.js
 var import_neverthrow = __toESM(require_index_cjs(), 1);
-var import_truapi2 = require("@parity/truapi");
+var import_truapi3 = require("@parity/truapi");
 
 // dist/locale.js
 var localizeTimestamps = async (request) => {
@@ -1518,15 +1535,45 @@ var UNVERIFIED_PROOF = {
     signer: `0x${"00".repeat(32)}`
   }
 };
+var MAX_EXPIRY = 2n ** 64n - 1n;
+function field32(name, value) {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(value)) {
+    throw new Error(`testHost injectStatement: \`${name}\` must be 32 bytes of \`0x\` hex, got "${value}".`);
+  }
+  return value;
+}
+function expiryOf(value) {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    throw new Error(`testHost injectStatement: \`expiry\` ${value} is not a safe integer, so its low bits are already lost. Pass it as a bigint.`);
+  }
+  const expiry = BigInt(value);
+  if (expiry < 0n || expiry > MAX_EXPIRY) {
+    throw new Error(`testHost injectStatement: \`expiry\` ${expiry} is outside a u64, which the store would wrap rather than keep.`);
+  }
+  return expiry;
+}
 function encodeStatement(input) {
   if (input.topics.length > TOPIC_TAGS.length) {
     throw new Error(`testHost injectStatement: a statement carries at most ${TOPIC_TAGS.length} topics, and this one has ${input.topics.length}.`);
   }
   return hex(StatementFields.enc([
     { tag: "Proof", value: UNVERIFIED_PROOF },
+    ...input.decryptionKey === void 0 ? [] : [
+      {
+        tag: "DecryptionKey",
+        value: field32("decryptionKey", input.decryptionKey)
+      }
+    ],
+    ...input.expiry === void 0 ? [] : [{ tag: "Expiry", value: expiryOf(input.expiry) }],
+    ...input.channel === void 0 ? [] : [
+      {
+        tag: "Channel",
+        value: field32("channel", input.channel)
+      }
+    ],
     ...input.topics.map((topic, index) => ({
       tag: TOPIC_TAGS[index],
-      value: topic
+      value: field32(`topics[${index}]`, topic)
     })),
     ...input.data === void 0 ? [] : [{ tag: "Data", value: input.data }]
   ]));
@@ -1662,12 +1709,15 @@ function normalizePermissionPolicy(behavior) {
     return "deny-all";
   throw new Error(`testHost \`setPermissionBehavior\` does not know the policy "${String(behavior)}". Use "allow-all", or "deny-all" (which \`@parity/host-api-test-sdk\` spells "reject-all").`);
 }
-var CORE_PRODUCT_STORAGE_PREFIX = /^truapi:product-storage:v\d+:/;
+var CORE_PRODUCT_STORAGE_PREFIX = "truapi:product-storage:v1:";
+function coreProductStorageOwnerPrefix(productId) {
+  const length = new TextEncoder().encode(productId).length;
+  return `${CORE_PRODUCT_STORAGE_PREFIX}${length}:${productId}:`;
+}
 function coreProductStorageKey(stored) {
-  const prefix = CORE_PRODUCT_STORAGE_PREFIX.exec(stored);
-  if (!prefix)
+  if (!stored.startsWith(CORE_PRODUCT_STORAGE_PREFIX))
     return void 0;
-  const rest = stored.slice(prefix[0].length);
+  const rest = stored.slice(CORE_PRODUCT_STORAGE_PREFIX.length);
   const separator = rest.indexOf(":");
   if (separator < 0)
     return void 0;
@@ -1729,7 +1779,7 @@ function liveSubscription(first, closers, register) {
   return stream;
 }
 var NOT_MODELLED_REASONS = {
-  payment: "the protocol declares payments but no host implements them; see docs/rfcs/0006-payments.md",
+  payment: "payments are served only by native and Rust hosts, since the browser host-callback bridge cannot carry the payment platforms yet",
   coinPayment: "the protocol declares coin payments but no host implements them; see docs/rfcs/0006-payments.md",
   statements: "the core owns the statement store and submits it over the people chain, so there is no host seam for the mock to record or inject through"
 };
@@ -1864,14 +1914,7 @@ function hex2(bytes2) {
   return Array.from(bytes2, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 function createMockHost(config = {}) {
-  const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, supportedChains = {
-    network: "mock",
-    chains: [
-      { identifier: "People", genesisHash: MOCK_GENESIS.people },
-      { identifier: "Bulletin", genesisHash: MOCK_GENESIS.bulletin },
-      { identifier: "AssetHub", genesisHash: MOCK_GENESIS.assetHub }
-    ]
-  } } = config;
+  const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, onlyServedChains = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, servedChains = Object.values(MOCK_GENESIS) } = config;
   const scan = scanner === void 0 ? void 0 : { answer: scanner };
   const storage = /* @__PURE__ */ new Map();
   const preimages = /* @__PURE__ */ new Map();
@@ -1901,6 +1944,7 @@ function createMockHost(config = {}) {
   let remotePermissions = remotePermissionsInitial;
   let enforcePermissions = false;
   let currentTheme = theme;
+  let confirming = confirmUserActions;
   const subscriptionClosers = /* @__PURE__ */ new Set();
   const themeSubscribers = /* @__PURE__ */ new Set();
   const chatRoomSubscribers = /* @__PURE__ */ new Set();
@@ -1940,11 +1984,15 @@ function createMockHost(config = {}) {
   };
   const asEntry = (statement) => {
     const fields = decodeStatement(statement.encoded) ?? [];
-    const proof = fields.find((field) => field.tag === "Proof")?.value;
+    const field = (tag) => fields.find((candidate) => candidate.tag === tag)?.value;
+    const proof = field("Proof");
     return {
-      topics: fields.filter((field) => TOPIC_FIELD_TAGS.includes(field.tag)).map((field) => String(field.value).toLowerCase()),
-      data: fields.find((field) => field.tag === "Data")?.value,
+      topics: fields.filter((field2) => TOPIC_FIELD_TAGS.includes(field2.tag)).map((field2) => String(field2.value).toLowerCase()),
+      data: fields.find((field2) => field2.tag === "Data")?.value,
       proof: proof && proof.tag !== "OnChain" ? { signature: proof.value.signature, signer: proof.value.signer } : void 0,
+      channel: field("Channel"),
+      expiry: field("Expiry"),
+      decryptionKey: field("DecryptionKey"),
       fromProduct: statement.fromProduct,
       timestamp: statement.timestamp
     };
@@ -1953,10 +2001,11 @@ function createMockHost(config = {}) {
   const decision = (approved) => approved ? "AllowAlways" : "Deny";
   const storageSubscribers = /* @__PURE__ */ new Map();
   const publishStorage = (key, value) => {
-    const item = { value: value && import_truapi2.scale.bytesToHex(value) };
+    const item = { value: value && import_truapi3.scale.bytesToHex(value) };
     for (const push of storageSubscribers.get(key) ?? [])
       push(item);
   };
+  const preimageSubscribers = /* @__PURE__ */ new Map();
   let hostCallCount = 0;
   const countCallsIn = (namespace) => {
     for (const [name, value] of Object.entries(namespace)) {
@@ -1988,9 +2037,22 @@ function createMockHost(config = {}) {
         storage.delete(productKey(key));
         publishStorage(key, void 0);
       },
+      async clearProduct(productId) {
+        if (faults.storageError)
+          throw new Error(faults.storageError);
+        const owned = coreProductStorageOwnerPrefix(productId);
+        for (const stored of [...storage.keys()]) {
+          if (stored.startsWith(productKey(owned)))
+            storage.delete(stored);
+        }
+        for (const key of [...storageSubscribers.keys()]) {
+          if (key.startsWith(owned))
+            publishStorage(key, void 0);
+        }
+      },
       subscribeStorage(key) {
         const current = storage.get(productKey(key));
-        return liveSubscription({ value: current && import_truapi2.scale.bytesToHex(current) }, subscriptionClosers, (push) => {
+        return liveSubscription({ value: current && import_truapi3.scale.bytesToHex(current) }, subscriptionClosers, (push) => {
           const subscribers = storageSubscribers.get(key) ?? /* @__PURE__ */ new Set();
           storageSubscribers.set(key, subscribers);
           subscribers.add(push);
@@ -2045,6 +2107,7 @@ function createMockHost(config = {}) {
         const id = nextNotificationId++;
         pushedNotifications.push({
           id,
+          title: notification.title,
           text: notification.text,
           deeplink: notification.deeplink,
           scheduledAt: notification.scheduledAt,
@@ -2085,16 +2148,18 @@ function createMockHost(config = {}) {
         return decision(decidePermission("remote", request.permission.tag, request.permission, remotePermissions));
       }
     },
+    // The mock builds every chain as V4, as the CLI host does.
+    extrinsicVersion: {
+      async transactionExtensionVersions() {
+        return { chains: [] };
+      }
+    },
     features: {
-      async featureSupported() {
+      async featureSupported(request) {
         if (faults.featureError)
           throw new Error(faults.featureError);
-        return { supported: featureSupported };
-      },
-      async supportedChains() {
-        if (faults.featureError)
-          throw new Error(faults.featureError);
-        return supportedChains;
+        const served = request.tag === "Chain" && (!onlyServedChains || servedChains.some((genesisHash) => normalizeHash(genesisHash) === normalizeHash(request.value.genesisHash)));
+        return { supported: featureSupported && served };
       }
     },
     chain: {
@@ -2151,7 +2216,7 @@ function createMockHost(config = {}) {
         reviews.push(review);
         if (faults.confirmationError)
           throw new Error(faults.confirmationError);
-        return confirmUserActions;
+        return confirming;
       },
       // The Rust trait answers this from `confirm_user_action` by default, so
       // a review is recorded here too and one knob still answers both.
@@ -2159,7 +2224,7 @@ function createMockHost(config = {}) {
         reviews.push(review);
         if (faults.confirmationError)
           throw new Error(faults.confirmationError);
-        return decision(confirmUserActions);
+        return decision(confirming);
       }
     },
     theme: {
@@ -2171,19 +2236,19 @@ function createMockHost(config = {}) {
       }
     },
     chat: {
-      async createChatRoom(_product, request) {
+      async createChatRoom(_product, roomId) {
         if (faults.chatError)
           throw new Error(faults.chatError);
-        if (chatRooms.has(request.roomId))
-          return { status: "Exists" };
-        chatRooms.set(request.roomId, {
-          roomId: request.roomId,
+        if (chatRooms.has(roomId))
+          return "Exists";
+        chatRooms.set(roomId, {
+          roomId,
           // A product that creates a room hosts it; a product reaching a room
           // as a bot registers the bot instead.
           participatingAs: "RoomHost"
         });
         publishChatRooms();
-        return { status: "New" };
+        return "New";
       },
       async registerChatBot(_product, request) {
         if (faults.chatError)
@@ -2229,9 +2294,17 @@ function createMockHost(config = {}) {
       localizeTimestamps
     },
     preimage: {
-      async *lookupPreimage(key) {
-        yield (0, import_neverthrow.ok)(preimages.get(hex2(key)));
-        await new Promise(() => {
+      lookupPreimage(key) {
+        const id = hex2(key);
+        return liveSubscription(preimages.get(id), subscriptionClosers, (push) => {
+          const subscribers = preimageSubscribers.get(id) ?? /* @__PURE__ */ new Set();
+          preimageSubscribers.set(id, subscribers);
+          subscribers.add(push);
+          return () => {
+            subscribers.delete(push);
+            if (subscribers.size === 0)
+              preimageSubscribers.delete(id);
+          };
         });
       }
     }
@@ -2323,6 +2396,9 @@ function createMockHost(config = {}) {
       }
       scan.answer = answer;
     },
+    setConfirmUserActions: (confirm) => {
+      confirming = confirm;
+    },
     setTheme: (variant) => {
       currentTheme = variant;
       const item = {
@@ -2347,8 +2423,17 @@ function createMockHost(config = {}) {
     getChatMessageLog: () => [...chatMessages],
     seedPreimage(value) {
       const key = preimageKey(value);
-      preimages.set(hex2(key), value);
+      const id = hex2(key);
+      if (preimages.has(id))
+        return key;
+      preimages.set(id, value);
+      for (const push of preimageSubscribers.get(id) ?? [])
+        push(value);
       return key;
+    },
+    writeProductStorage(storedKey, value) {
+      storage.set(productKey(storedKey), value);
+      publishStorage(storedKey, value);
     },
     getProductStorage: () => {
       const prefix = productKey("");
@@ -2424,6 +2509,7 @@ function createMockHost(config = {}) {
       remotePermissions = remotePermissionsInitial;
       chainStatus = "Idle";
       enforcePermissions = false;
+      confirming = confirmUserActions;
       nextNotificationId = 1;
       nextChatMessageId = 0;
       hostCallCount = 0;
@@ -2438,9 +2524,20 @@ var MOCK_GENESIS = {
   bulletin: "0x2222222222222222222222222222222222222222222222222222222222222222",
   assetHub: "0x3333333333333333333333333333333333333333333333333333333333333333"
 };
+function mockTestStack() {
+  return {
+    id: "mock",
+    generation: "mock",
+    network: "mock",
+    tld: "paseo",
+    people: { genesisHash: MOCK_GENESIS.people },
+    bulletin: { genesisHash: MOCK_GENESIS.bulletin },
+    assetHub: { genesisHash: MOCK_GENESIS.assetHub }
+  };
+}
 function mockRuntimeConfig(overrides = {}) {
   return {
-    productId: "mock.dot",
+    productId: (0, import_truapi2.asProductId)("mock.dot"),
     host: {
       name: "Mock Host",
       icon: "https://example.invalid/mock.png",
@@ -2450,17 +2547,24 @@ function mockRuntimeConfig(overrides = {}) {
       type: "node",
       version: "0"
     },
-    people: { genesisHash: MOCK_GENESIS.people },
-    bulletin: { genesisHash: MOCK_GENESIS.bulletin },
-    assetHub: { genesisHash: MOCK_GENESIS.assetHub },
+    testStack: mockTestStack(),
     pairing: {
       deeplinkScheme: "polkadotapp"
     },
-    // A signing host refuses to start without this; a pairing host ignores it.
-    // Setting it unconditionally keeps one config usable for both roles.
-    networkSuffix: "paseo",
     ...overrides
   };
+}
+
+// dist/testing/networks.js
+function stackGenesisHashes(stack) {
+  const chains = [stack.people, stack.bulletin, stack.assetHub, stack.relay];
+  return chains.flatMap((chain) => {
+    if (!chain)
+      return [];
+    const { genesisHash } = chain;
+    const hex3 = typeof genesisHash === "string" ? genesisHash.replace(/^0x/i, "") : Array.from(genesisHash, (b) => b.toString(16).padStart(2, "0")).join("");
+    return [`0x${hex3.toLowerCase()}`];
+  });
 }
 
 // dist/testing/dev-accounts.js
@@ -2524,12 +2628,15 @@ async function createMockClient(options = {}) {
   );
   await glue.default();
   const { createWasmRawCallbacks: createWasmRawCallbacks2 } = await Promise.resolve().then(() => (init_host_callbacks_adapter(), host_callbacks_adapter_exports));
-  const host = createMockHost(options.mock);
   const { productId, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
-  const runtime = new glue.WasmSigningHostRuntime({
+  const host = createMockHost({
+    servedChains: stackGenesisHashes(hostConfig.testStack),
+    ...options.mock
+  });
+  const runtime = await glue.WasmSigningHostRuntime.create({
     // Supplied outside the generated adapter, as the worker runtime does.
     ...createWasmRawCallbacks2(host.callbacks),
-    workerDemandChanged: () => {
+    requestWorkerTransition: () => {
     }
   }, hostConfig);
   const account = resolveAccount(options.account ?? "alice");
@@ -2546,9 +2653,9 @@ async function createMockClient(options = {}) {
       void core.receiveFrame(frame);
   };
   channel.port1.start();
-  const provider = (0, import_truapi5.createMessagePortProvider)(channel.port2);
-  const transport = (0, import_truapi5.createTransport)(provider);
-  const client = (0, import_truapi5.createClient)(transport);
+  const provider = (0, import_truapi6.createMessagePortProvider)(channel.port2);
+  const transport = (0, import_truapi6.createTransport)(provider);
+  const client = (0, import_truapi6.createClient)(transport);
   return {
     client,
     host,

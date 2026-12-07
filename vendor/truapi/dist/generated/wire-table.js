@@ -189,6 +189,41 @@ export const CHAT_SET_ROOM_FOOTER = {
     method: 6,
     kind: "request",
 };
+export const CHAT_SET_ROOM_METADATA = {
+    trait: 4,
+    method: 8,
+    kind: "request",
+};
+export const CHAT_SET_ROOM_PREVIEW = {
+    trait: 4,
+    method: 9,
+    kind: "request",
+};
+export const CHAT_DELETE_ROOM = {
+    trait: 4,
+    method: 10,
+    kind: "request",
+};
+export const CHAT_UPDATE_FEED = {
+    trait: 4,
+    method: 11,
+    kind: "request",
+};
+export const CHAT_MESSAGES_QUERY = {
+    trait: 4,
+    method: 12,
+    kind: "subscription",
+};
+export const CHAT_USER_ACTION = {
+    trait: 4,
+    method: 13,
+    kind: "subscription",
+};
+export const CHAT_REACTIONS_QUERY = {
+    trait: 4,
+    method: 14,
+    kind: "subscription",
+};
 export const COIN_PAYMENT_CREATE_PURSE = {
     trait: 5,
     method: 0,
@@ -287,6 +322,11 @@ export const PAYMENT_REQUEST = {
 export const PAYMENT_STATUS_SUBSCRIBE = {
     trait: 9,
     method: 3,
+    kind: "subscription",
+};
+export const PAYMENT_TOP_UP_STATUS_SUBSCRIBE = {
+    trait: 9,
+    method: 4,
     kind: "subscription",
 };
 export const PERMISSIONS_REQUEST_DEVICE_PERMISSION = {
@@ -409,6 +449,11 @@ export const RENDERER_ACTION_SUBSCRIBE = {
     method: 1,
     kind: "subscription",
 };
+export const RENDERER_FAILURE_SUBSCRIBE = {
+    trait: 17,
+    method: 2,
+    kind: "subscription",
+};
 export const POCKET_LIST_SUBSCRIBE = {
     trait: 18,
     method: 0,
@@ -434,6 +479,11 @@ export const CONTACTS_PICK = {
     method: 0,
     kind: "request",
 };
+export const CONTACTS_USERNAMES = {
+    trait: 20,
+    method: 1,
+    kind: "request",
+};
 export const GAME_REMIND_NEXT_GAME = {
     trait: 21,
     method: 0,
@@ -444,14 +494,144 @@ export const GAME_CANCEL_NEXT_GAME = {
     method: 1,
     kind: "request",
 };
+export const FUNDING_REQUEST = {
+    trait: 22,
+    method: 0,
+    kind: "request",
+};
+export const FUNDING_STATUS_SUBSCRIBE = {
+    trait: 22,
+    method: 1,
+    kind: "subscription",
+};
 export const EXPANDED_CARD_SET_FACE_SHOWN = {
     trait: 23,
     method: 0,
     kind: "request",
 };
+export const EXPANDED_CARD_SET_BACK_SHOWN = {
+    trait: 23,
+    method: 1,
+    kind: "request",
+};
+export const FUNDING_PROVIDER_QUOTE = {
+    trait: 24,
+    method: 0,
+    kind: "subscription",
+};
+export const FUNDING_PROVIDER_ASSIGN = {
+    trait: 24,
+    method: 1,
+    kind: "subscription",
+};
+export const FUNDING_PROVIDER_CANCEL = {
+    trait: 24,
+    method: 2,
+    kind: "subscription",
+};
+export const FUNDING_PROVIDER_SETTLE_CANCEL = {
+    trait: 24,
+    method: 3,
+    kind: "subscription",
+};
+export const FUNDING_PROVIDER_REPORT = {
+    trait: 24,
+    method: 4,
+    kind: "request",
+};
+export const FUNDING_PROVIDER_PRESENT_FRAME = {
+    trait: 24,
+    method: 5,
+    kind: "request",
+};
+export const FUNDING_PROVIDER_CLOSE_FRAME = {
+    trait: 24,
+    method: 6,
+    kind: "request",
+};
 export const SCANNER_SCAN = {
     trait: 25,
     method: 0,
+    kind: "request",
+};
+export const NFT_PURSE_CREATE_PURSE = {
+    trait: 26,
+    method: 0,
+    kind: "request",
+};
+export const NFT_PURSE_CREATE_ITEMS = {
+    trait: 26,
+    method: 1,
+    kind: "request",
+};
+export const NFT_PURSE_QUERY_PURSE = {
+    trait: 26,
+    method: 2,
+    kind: "request",
+};
+export const NFT_PURSE_LIST_PURSES = {
+    trait: 26,
+    method: 3,
+    kind: "request",
+};
+export const NFT_PURSE_REBALANCE_PURSE = {
+    trait: 26,
+    method: 4,
+    kind: "request",
+};
+export const NFT_PURSE_CREATE_RECEIVE_KEY = {
+    trait: 26,
+    method: 5,
+    kind: "request",
+};
+export const NFT_PURSE_LISTEN_ONE_TIME_PAYMENT = {
+    trait: 26,
+    method: 6,
+    kind: "subscription",
+};
+export const NFT_PURSE_CREATE_CHEQUE = {
+    trait: 26,
+    method: 7,
+    kind: "request",
+};
+export const NFT_PURSE_REVOKE_CHEQUE = {
+    trait: 26,
+    method: 8,
+    kind: "request",
+};
+export const NFT_PURSE_DEPOSIT = {
+    trait: 26,
+    method: 9,
+    kind: "request",
+};
+export const NFT_PURSE_REFUND = {
+    trait: 26,
+    method: 10,
+    kind: "request",
+};
+export const NFT_PURSE_TRANSFER_ITEM = {
+    trait: 26,
+    method: 11,
+    kind: "request",
+};
+export const NFT_PURSE_OBSERVE_OPERATION_STATUS = {
+    trait: 26,
+    method: 12,
+    kind: "subscription",
+};
+export const NFT_PURSE_STATIC_RECEIVE_KEY = {
+    trait: 26,
+    method: 13,
+    kind: "request",
+};
+export const NFT_PURSE_LISTEN_PAYMENT_INBOX = {
+    trait: 26,
+    method: 14,
+    kind: "subscription",
+};
+export const NFT_PURSE_LIST_CHEQUES = {
+    trait: 26,
+    method: 15,
     kind: "request",
 };
 export const JAM_PEER_TRANSPORT_DIAL = {
