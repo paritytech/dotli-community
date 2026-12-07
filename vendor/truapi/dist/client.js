@@ -19,6 +19,11 @@ import * as W from "./generated/wire-table.js";
 // pair.
 const KNOWN_WIRE_IDS = new Set(Object.values(W).map((ids) => `${ids.trait}:${ids.method}`));
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+const MAX_EARLY_HOST_STOPS = 64;
+const FRAMEWORK_INTERRUPT = S.Result(S._void, S.CallError(S._void));
+function frameworkInterrupt(failure) {
+    return FRAMEWORK_INTERRUPT.enc({ success: false, value: failure });
+}
 /** A request received no matching response before its transport deadline. */
 export class RequestTimeoutError extends Error {
     /** Transport-assigned request identifier. */
@@ -99,8 +104,25 @@ function pairKey(traitId, methodId) {
     return `${traitId}:${methodId}`;
 }
 /**
- * Decode `V1(UnsupportedMessage { trait_id, method_id })` from the reserved
- * `(255, 255)` address.
+ * `VersionedProtocolError`, the payload on the reserved `(255, 255)` address,
+ * as Rust declares it, followed by whatever bytes it leaves unread.
+ */
+const PROTOCOL_ERROR = S.Tuple(S.indexedTaggedUnion({
+    V1: [
+        0,
+        S.indexedTaggedUnion({
+            UnsupportedMessage: [0, S.Struct({ traitId: S.u8, methodId: S.u8 })],
+            UnsupportedVersion: [
+                1,
+                S.Struct({ traitId: S.u8, methodId: S.u8, newestVersion: S.u8 }),
+            ],
+        }),
+    ],
+}), S.Bytes(Infinity));
+/**
+ * Decode a protocol error from the reserved `(255, 255)` address.
+ * `UnsupportedMessage` and `UnsupportedVersion` both mean the peer cannot
+ * handle the call they name; `newestVersion` is set only for the second.
  *
  * `undefined` is a protocol error this build does not know: a version or a
  * variant index it has never heard of, from a peer built against a later
@@ -109,24 +131,35 @@ function pairKey(traitId, methodId) {
  * transport, so a build that rejected an unfamiliar payload here could never be
  * told anything new without the whole connection dying.
  *
- * A payload this build does recognise stays strict: codec 2 addresses a frame
- * by a pair, so `V1(UnsupportedMessage)` is exactly four bytes (version index,
- * variant index, then the trait and method the peer could not handle), and a
- * truncated or over-long one is corruption rather than a newer peer.
+ * A payload this build does recognise stays strict: a truncated or over-long
+ * one is corruption rather than a newer peer.
  */
-function decodeUnsupportedMessage(payload) {
+function decodeProtocolError(payload) {
     if (payload.length === 0) {
         throw new Error("Malformed protocol error payload: empty");
     }
-    if (payload[0] !== 0 || (payload.length > 1 && payload[1] !== 0)) {
-        // A version or variant from a later protocol. Its length is unknowable
-        // here, so the remaining bytes are not validated.
-        return undefined;
+    let decoded;
+    try {
+        decoded = PROTOCOL_ERROR.dec(payload);
     }
-    if (payload.length !== 4) {
-        throw new Error(`Malformed protocol error payload: expected 4 bytes, received ${payload.length}`);
+    catch (cause) {
+        // An unknown version or error means a newer peer. We don't know its
+        // layout, so we don't check the rest.
+        if (cause instanceof S.UnknownDiscriminantError)
+            return undefined;
+        throw new Error("Malformed protocol error payload: truncated", { cause });
     }
-    return { traitId: payload[2], methodId: payload[3] };
+    const [error, unread] = decoded;
+    if (unread.length > 0) {
+        throw new Error("Malformed protocol error payload: trailing bytes");
+    }
+    return error.value.value;
+}
+/** Warns that the host refused a call's version, naming the newest it accepts. */
+function reportRefusedVersion(requestId, { traitId, methodId, newestVersion, }) {
+    if (newestVersion === undefined)
+        return;
+    console.warn(`[truapi] the host refused request ${requestId} for (${traitId}, ${methodId}): it accepts versions up to V${newestVersion}`);
 }
 /**
  * Build a `TrUApiTransport` on top of a `WireProvider`, adding request/response
@@ -141,14 +174,16 @@ export function createTransport(provider, options = {}) {
     const requestIdPrefix = options.requestIdPrefix ?? "p:";
     let closedError = null;
     const pending = new Map();
-    // Sent requests abandoned at their deadline, oldest first. A response for
-    // one of these is a normal late answer; any other unmatched response is not.
+    // Sent requests abandoned at their deadline or by a connection reset,
+    // oldest first. Their answers may still be in flight.
     const abandoned = new Set();
     const MAX_ABANDONED = 256;
     const subscriptions = new Map();
     // Keyed by the full (trait, method) pair: a bare method id would collide
     // the moment two traits both number a subscription the same.
     const hostRoutes = new Map();
+    const earlyHostStops = new Map();
+    let hostConnectionGeneration = 0;
     /**
      * Normalize arbitrary thrown values into `Error` instances.
      */
@@ -164,6 +199,12 @@ export function createTransport(provider, options = {}) {
         entry.cancelTimeout();
         entry.detachAbort();
         return entry;
+    }
+    function rememberAbandoned(requestId) {
+        abandoned.add(requestId);
+        if (abandoned.size > MAX_ABANDONED) {
+            abandoned.delete(abandoned.values().next().value);
+        }
     }
     /**
      * Withdraw an in-flight call. The frame rides the method's own address and
@@ -192,15 +233,28 @@ export function createTransport(provider, options = {}) {
         }
     }
     function interruptOperations(error) {
-        const requests = [...pending.keys()].map((requestId) => takePending(requestId));
-        const streams = [...subscriptions.values()];
-        subscriptions.clear();
+        hostConnectionGeneration++;
+        const closing = closedError !== null;
+        const requests = [...pending]
+            .filter(([, request]) => request.sent || closing)
+            .map(([requestId, request]) => {
+            if (request.sent && !closing)
+                rememberAbandoned(requestId);
+            return takePending(requestId);
+        });
+        const streams = [...subscriptions]
+            .filter(([, stream]) => stream.sent || closing)
+            .map(([requestId, stream]) => {
+            subscriptions.delete(requestId);
+            return stream;
+        });
         const instances = [];
         for (const route of hostRoutes.values()) {
             route.buffered.length = 0;
             instances.push(...route.instances.values());
             route.instances.clear();
         }
+        earlyHostStops.clear();
         for (const request of requests)
             request.reject(error);
         // Product callbacks must not stop the provider's remaining close listeners.
@@ -217,7 +271,7 @@ export function createTransport(provider, options = {}) {
             catch { }
         }
     }
-    /** Close permanently; a provider reset only interrupts current operations. */
+    /** Close permanently. A provider reset interrupts only the work the host may have started. */
     function closeWithError(error) {
         if (closedError)
             return;
@@ -246,7 +300,7 @@ export function createTransport(provider, options = {}) {
             payload.methodId === PROTOCOL_ERROR_METHOD_ID) {
             let unsupported;
             try {
-                unsupported = decodeUnsupportedMessage(payload.value);
+                unsupported = decodeProtocolError(payload.value);
             }
             catch (error) {
                 onProtocolError(toError(error));
@@ -274,12 +328,14 @@ export function createTransport(provider, options = {}) {
             const request = pending.get(requestId);
             if (request?.ids.trait === unsupported.traitId &&
                 request?.ids.method === unsupported.methodId) {
+                reportRefusedVersion(requestId, unsupported);
                 takePending(requestId)?.resolveUnsupported();
                 return;
             }
             const subscription = subscriptions.get(requestId);
             if (subscription?.ids.trait === unsupported.traitId &&
                 subscription?.ids.method === unsupported.methodId) {
+                reportRefusedVersion(requestId, unsupported);
                 subscriptions.delete(requestId);
                 subscription.onClose?.(new UnsupportedMessageError(unsupported.traitId, unsupported.methodId));
             }
@@ -345,6 +401,14 @@ export function createTransport(provider, options = {}) {
                 if (instance) {
                     hostRoute.instances.delete(requestId);
                     instance.unsubscribe();
+                }
+                else if (bufferedIndex < 0 &&
+                    hostRoute.singleResponse &&
+                    !earlyHostStops.has(requestId)) {
+                    if (earlyHostStops.size === MAX_EARLY_HOST_STOPS) {
+                        earlyHostStops.delete(earlyHostStops.keys().next().value);
+                    }
+                    earlyHostStops.set(requestId, hostRoute);
                 }
             }
             else {
@@ -419,10 +483,9 @@ export function createTransport(provider, options = {}) {
         }
         if (KNOWN_WIRE_IDS.has(`${payload.traitId}:${payload.methodId}`)) {
             if (payload.messageType === MESSAGE_TYPE_RESPONSE) {
-                // A late answer to a request this side abandoned at its deadline is
-                // normal, as is one for another transport sharing the connection or a
-                // pending request whose mismatch is reported above. A response to a
-                // request this transport never sent is not.
+                // An answer abandoned after a timeout or connection reset is normal,
+                // as is one for another transport or a pending request whose mismatch
+                // is reported above. A response to an unsent request is not.
                 const ours = requestId.startsWith(requestIdPrefix);
                 if (ours && !pending.has(requestId) && !abandoned.delete(requestId)) {
                     reportProtocolViolation(`ignoring response for request ${requestId} on (${payload.traitId}, ${payload.methodId}): no such request was sent`);
@@ -512,11 +575,15 @@ export function createTransport(provider, options = {}) {
      * cannot recurse.
      */
     function interruptHostSubscription(route, requestId, payload) {
+        const generation = hostConnectionGeneration;
         const instance = route.instances.get(requestId);
         if (instance) {
             route.instances.delete(requestId);
             instance.unsubscribe();
         }
+        if (generation !== hostConnectionGeneration ||
+            route.instances.has(requestId))
+            return;
         try {
             send({
                 requestId,
@@ -533,27 +600,69 @@ export function createTransport(provider, options = {}) {
         }
     }
     function startHostSubscription(route, requestId, payload) {
+        const generation = hostConnectionGeneration;
+        if (route.singleResponse) {
+            if ([...hostRoutes.values()].some((candidate) => candidate.instances.has(requestId) ||
+                candidate.buffered.some((start) => start.requestId === requestId)))
+                return;
+            if (earlyHostStops.get(requestId) === route) {
+                earlyHostStops.delete(requestId);
+                return;
+            }
+            const { requestVersion } = route.singleResponse;
+            if (payload.length === 0 || payload[0] < requestVersion - 1) {
+                interruptHostSubscription(route, requestId, frameworkInterrupt(payload.length === 0
+                    ? {
+                        tag: "MalformedFrame",
+                        value: { reason: "host request payload did not decode" },
+                    }
+                    : { tag: "Unsupported" }));
+                return;
+            }
+            if (payload[0] !== requestVersion - 1) {
+                try {
+                    send({
+                        requestId,
+                        payload: {
+                            traitId: PROTOCOL_ERROR_TRAIT_ID,
+                            methodId: PROTOCOL_ERROR_METHOD_ID,
+                            messageType: MESSAGE_TYPE_RESPONSE,
+                            value: PROTOCOL_ERROR.enc([
+                                {
+                                    tag: "V1",
+                                    value: {
+                                        tag: "UnsupportedVersion",
+                                        value: {
+                                            traitId: route.ids.trait,
+                                            methodId: route.ids.method,
+                                            newestVersion: requestVersion,
+                                        },
+                                    },
+                                },
+                                new Uint8Array(),
+                            ]),
+                        },
+                    });
+                }
+                catch { }
+                return;
+            }
+        }
         const previous = route.instances.get(requestId);
         if (previous) {
             route.instances.delete(requestId);
             previous.unsubscribe();
         }
+        if (generation !== hostConnectionGeneration || closedError)
+            return;
         const handler = route.handler;
         if (!handler) {
-            if (route.buffered.length === route.bufferCapacity) {
+            route.buffered.push({ requestId, payload });
+            if (route.buffered.length > route.bufferCapacity) {
                 const evicted = route.buffered.shift();
                 if (evicted)
                     interruptHostSubscription(route, evicted.requestId, route.declinePayload);
             }
-            route.buffered.push({ requestId, payload });
-            return;
-        }
-        let request;
-        try {
-            request = route.decodeRequest(payload);
-        }
-        catch {
-            interruptHostSubscription(route, requestId, route.declinePayload);
             return;
         }
         let active = true;
@@ -567,22 +676,37 @@ export function createTransport(provider, options = {}) {
             },
         };
         route.instances.set(requestId, instance);
+        let request;
+        try {
+            request = route.decodeRequest(payload);
+        }
+        catch {
+            if (active)
+                interruptHostSubscription(route, requestId, route.declinePayload);
+            return;
+        }
+        if (!active)
+            return;
         const sendItem = (item) => {
             if (!active)
                 return;
             try {
+                const value = route.encodeItem(item);
+                if (!active)
+                    return;
                 send({
                     requestId,
                     payload: {
                         traitId: route.ids.trait,
                         methodId: route.ids.method,
                         messageType: MESSAGE_TYPE_RECEIVE,
-                        value: route.encodeItem(item),
+                        value,
                     },
                 });
             }
             catch {
-                interruptHostSubscription(route, requestId, route.declinePayload);
+                if (active)
+                    interruptHostSubscription(route, requestId, route.declinePayload);
             }
         };
         const interrupt = (reason) => {
@@ -595,15 +719,17 @@ export function createTransport(provider, options = {}) {
             catch {
                 encoded = route.declinePayload;
             }
-            interruptHostSubscription(route, requestId, encoded);
+            if (active)
+                interruptHostSubscription(route, requestId, encoded);
         };
         try {
-            teardown = handler(request, sendItem, interrupt);
+            teardown = handler.call(request, sendItem, interrupt);
             if (!active)
                 teardown?.();
         }
         catch {
-            interruptHostSubscription(route, requestId, route.declinePayload);
+            if (active)
+                interruptHostSubscription(route, requestId, route.declinePayload);
         }
     }
     return {
@@ -640,11 +766,8 @@ export function createTransport(provider, options = {}) {
                     // deadline that only rejects locally is exactly the leak the
                     // `Cancel` leg exists to close.
                     if (entry.sent) {
+                        rememberAbandoned(requestId);
                         sendCancel(requestId, ids);
-                        abandoned.add(requestId);
-                        if (abandoned.size > MAX_ABANDONED) {
-                            abandoned.delete(abandoned.values().next().value);
-                        }
                     }
                     reject(isHandshake
                         ? new Error(`TrUAPI handshake timed out after ${HANDSHAKE_TIMEOUT_MS}ms; the host did not answer on wire codec ${TRUAPI_CODEC_VERSION}`)
@@ -756,10 +879,21 @@ export function createTransport(provider, options = {}) {
                 },
             };
         },
-        registerHostInitiatedSubscription({ ids, decodeRequest, encodeItem, encodeInterrupt, declinePayload, bufferCapacity, }) {
+        registerHostInitiatedSubscription({ ids, decodeRequest, encodeItem, encodeInterrupt, declinePayload, bufferCapacity, singleResponse, }) {
             const key = pairKey(ids.trait, ids.method);
             if (hostRoutes.has(key)) {
                 throw new Error(`host-initiated subscription (${ids.trait}, ${ids.method}) is already registered`);
+            }
+            if (singleResponse) {
+                const { requestVersion } = singleResponse;
+                if (!Number.isInteger(requestVersion) ||
+                    requestVersion < 1 ||
+                    requestVersion > 255) {
+                    throw new RangeError("requestVersion must be an integer from 1 to 255");
+                }
+                if (!Number.isInteger(bufferCapacity) || bufferCapacity < 1) {
+                    throw new RangeError("bufferCapacity must be a positive integer");
+                }
             }
             const route = {
                 ids,
@@ -768,15 +902,22 @@ export function createTransport(provider, options = {}) {
                 encodeInterrupt: encodeInterrupt,
                 declinePayload,
                 bufferCapacity,
+                singleResponse,
                 buffered: [],
                 instances: new Map(),
             };
             hostRoutes.set(key, route);
             return {
                 setHandler(handler) {
-                    const installed = handler;
+                    const installed = {
+                        call: handler,
+                    };
                     route.handler = installed;
-                    for (const start of route.buffered.splice(0)) {
+                    for (const start of [...route.buffered]) {
+                        const index = route.buffered.indexOf(start);
+                        if (index < 0)
+                            continue;
+                        route.buffered.splice(index, 1);
                         startHostSubscription(route, start.requestId, start.payload);
                     }
                     return {

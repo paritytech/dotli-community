@@ -12,6 +12,7 @@
 // asserts a literal `5Grw...` address from polkadot-js will not match. Fund or
 // pin addresses by reading them back from the host, never by hard-coding a
 // well-known one.
+import { mockTestStack, withChainsGeneration, } from "../web/create-mock-host.js";
 /** Fill 32 bytes with a marker, so each account is visibly distinct in a dump. */
 function entropyFor(marker) {
     return new Uint8Array(32).fill(marker);
@@ -110,13 +111,17 @@ export const PASEO_ASSET_HUB = {
     tokenSymbol: "PAS",
     tokenDecimals: 10,
 };
-/** The chain a suite gets when it names none. */
+/**
+ * Paseo Asset Hub, for a suite that wants one chain without declaring its own.
+ * Nothing applies it: a suite that names no chain is served none, so pass it
+ * in `networks`.
+ */
 export const DEFAULT_CHAIN = PASEO_ASSET_HUB;
 /**
  * Fixture settings for proxying one real chain.
  *
- * A live chain has to agree in three places -- what the host proxies to, what
- * it reports serving, and what its runtime config declares -- and the product
+ * A live chain has to agree in three places: what the host proxies to, what
+ * it reports serving, and the Asset Hub of the test stack it runs. The product
  * checks the last two against its own descriptor bundle. Getting one of them
  * wrong fails as a genesis mismatch that names neither the setting nor the
  * file, so this builds all three from one value.
@@ -130,18 +135,20 @@ export const DEFAULT_CHAIN = PASEO_ASSET_HUB;
  * ```
  */
 export function liveChain(chain) {
-    const genesisHash = chain.genesisHash;
     return {
         mock: {
             // No hash on the proxy: it takes every request, so routing survives a
             // reset even while the declared hash below has to be re-pinned.
             chainProxies: [{ rpcUrl: chain.rpcUrl }],
-            supportedChains: {
-                network: "paseo",
-                chains: [{ identifier: "AssetHub", genesisHash }],
-            },
+            servedChains: [chain.genesisHash],
         },
-        runtimeConfig: { assetHub: { genesisHash } },
+        runtimeConfig: {
+            testStack: withChainsGeneration({
+                ...mockTestStack(),
+                network: "paseo",
+                assetHub: { genesisHash: chain.genesisHash },
+            }),
+        },
     };
 }
 /**

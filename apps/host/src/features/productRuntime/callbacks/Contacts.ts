@@ -3,6 +3,7 @@
 
 import { blake2b } from '@noble/hashes/blake2.js';
 import { getActiveTldSuffix } from '@dotli/config';
+import { createDeferred } from '@dotli/shared';
 import { isValidDotName } from '@dotli/resolver';
 import type { Bytes32 } from '@parity/truapi';
 import { bytesToHex, hexToBytes } from '@parity/truapi/scale';
@@ -138,7 +139,7 @@ function assertContactSnapshot(snapshot: NativeChatContactsSnapshot): asserts sn
 }
 
 function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
-  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  const { promise, resolve, reject } = createDeferred<T>();
   const abort = (): void => {
     reject(toBlockingModalAbortError(signal.reason));
   };

@@ -17,6 +17,7 @@ let nextSessionChatIdentityKeyRequestId = 0;
 let nextDeviceStatementKeyRequestId = 0;
 let nextDeviceEncryptionKeyRequestId = 0;
 let nextProductSubtreePublicKeyRequestId = 0;
+let nextProductIdRequestId = 0;
 let nextSessionActivationRequestId = 0;
 let nextLocalIdentityRequestId = 0;
 let nextAllowanceSnapshotRequestId = 0;
@@ -27,8 +28,22 @@ function encodePermissionAuthorizationRequest(request) {
     return PermissionAuthorizationRequestCodec.enc(request);
 }
 const DEV_LOG_LEVEL_KEY = "truapi:logLevel";
+/**
+ * The global `localStorage`, when it is usable. Node 25 defines the global
+ * without a working `getItem` unless `--localstorage-file` is set, and a
+ * browser that blocks storage throws on access.
+ */
+function devStorage() {
+    try {
+        const storage = globalThis.localStorage;
+        return typeof storage?.getItem === "function" ? storage : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
 function readPersistedLogLevel() {
-    return globalThis.localStorage?.getItem(DEV_LOG_LEVEL_KEY) ?? null;
+    return devStorage()?.getItem(DEV_LOG_LEVEL_KEY) ?? null;
 }
 /**
  * Dial URL a dev build was compiled with, when it was given one. The default,
@@ -170,7 +185,7 @@ function reportDebuggerEnablement(e) {
         `build carries no VITE_TRUAPI_DEBUGGER_URL) on origin ${origin}`);
 }
 function persistLogLevel(level) {
-    globalThis.localStorage?.setItem(DEV_LOG_LEVEL_KEY, level);
+    devStorage()?.setItem(DEV_LOG_LEVEL_KEY, level);
 }
 let devLogLevelOverride = readPersistedLogLevel();
 const devGlobalTargets = new Set();
@@ -555,6 +570,7 @@ function rejectPendingRuntimeRequests(state, error) {
     rejectAll(state.pendingDeviceStatementKeys, error);
     rejectAll(state.pendingDeviceEncryptionKeys, error);
     rejectAll(state.pendingProductSubtreePublicKeys, error);
+    rejectAll(state.pendingProductIds, error);
     rejectAll(state.pendingActions, error);
     for (const renderId of [...state.renders.keys()]) {
         const sink = takeRender(state, renderId);
@@ -788,6 +804,18 @@ function teardown(state, error, fault) {
         setTimeout(() => state.worker.terminate(), 0);
     }
 }
+function optionalCapabilities(host, runtimeCallbacks) {
+    return {
+        chat: host.chat !== undefined,
+        permissionStatus: host.permissionStatus !== undefined,
+        pocket: host.pocket !== undefined,
+        game: host.game !== undefined,
+        contacts: host.contacts !== undefined,
+        scanner: host.scanner !== undefined,
+        identityBackend: host.identityBackend !== undefined,
+        coinageWallet: runtimeCallbacks.nativeCoinage !== undefined,
+    };
+}
 export function createWebWorkerPairingHostRuntime(worker, host, options) {
     // No role default: a host that asks for none must put exactly what it put
     // on the wire before the field existed, and the worker reads absent as
@@ -812,9 +840,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
         const state = {
             worker,
             role: options.role ?? "pairing",
-            networkSuffix: "networkSuffix" in options.hostConfig
-                ? options.hostConfig.networkSuffix
-                : undefined,
+            networkSuffix: undefined,
             identityAccountId: null,
             identityGeneration: 0,
             pendingAllowanceSnapshots: new Map(),
@@ -839,6 +865,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
             pendingSetPermissionAuthorizationStatuses: new Map(),
             pendingSessionChatIdentityKeys: new Map(),
             pendingProductSubtreePublicKeys: new Map(),
+            pendingProductIds: new Map(),
             pendingDeviceStatementKeys: new Map(),
             pendingDeviceEncryptionKeys: new Map(),
             pendingActions: new Map(),
@@ -941,6 +968,9 @@ function createWebWorkerHostRuntime(worker, host, options) {
                     break;
                 case "productSubtreePublicKeyResponse":
                     handleProductSubtreePublicKeyResponse(state, msg);
+                    break;
+                case "parseProductIdResponse":
+                    settlePending(state.pendingProductIds, msg.requestId, msg);
                     break;
                 case "workerDemandChanged":
                     // Teardown has already reported every worker unwanted, so a level
@@ -1058,21 +1088,13 @@ function createWebWorkerHostRuntime(worker, host, options) {
                     logLevel: devLogLevelOverride ?? options.logLevel ?? "off",
                     hostConfig: options.hostConfig,
                     role: options.role,
-                    capabilities: {
-                        chat: host.chat !== undefined,
-                        permissionStatus: host.permissionStatus !== undefined,
-                        pocket: host.pocket !== undefined,
-                        identityBackend: host.identityBackend !== undefined,
-                        coinageWallet: callbacks.nativeCoinage !== undefined,
-                        game: host.game !== undefined,
-                        contacts: host.contacts !== undefined,
-                        scanner: host.scanner !== undefined,
-                    },
+                    capabilities: optionalCapabilities(host, callbacks),
                     debuggerUrl: debuggerDial,
                 });
             }
             else if (msg.kind === "ready") {
                 state.coreWireSchemaHash = msg.schema;
+                state.networkSuffix = msg.networkSuffix;
                 cleanupInit();
                 worker.addEventListener("message", onMessage);
                 worker.addEventListener("error", onRuntimeError);
@@ -1083,6 +1105,11 @@ function createWebWorkerHostRuntime(worker, host, options) {
             }
             else if (msg.kind === "fatalError") {
                 failInit(new Error(`worker init reported error: ${msg.error}`));
+            }
+            else {
+                // Building the runtime reads core storage through the host, so the
+                // worker's requests are answered before it is ready.
+                onMessage(ev);
             }
         };
         const cleanupInit = () => {
@@ -1159,8 +1186,6 @@ function buildRuntime(state) {
             }
             return new Promise((resolve, reject) => {
                 const coreId = ++state.nextCoreId;
-                if (callbacks)
-                    state.coreCallbacks.set(coreId, createWasmRawCallbacks(callbacks));
                 state.pendingCores.set(coreId, {
                     productId: product.productId,
                     resolve,
@@ -1176,15 +1201,7 @@ function buildRuntime(state) {
                         ...(callbacks === undefined
                             ? {}
                             : {
-                                capabilities: {
-                                    chat: callbacks.chat !== undefined,
-                                    contacts: callbacks.contacts !== undefined,
-                                    permissionStatus: callbacks.permissionStatus !== undefined,
-                                    pocket: callbacks.pocket !== undefined,
-                                    identityBackend: callbacks.identityBackend !== undefined,
-                                    coinageWallet: state.rawCallbacks.nativeCoinage !== undefined,
-                                    game: callbacks.game !== undefined,
-                                },
+                                capabilities: optionalCapabilities(callbacks, state.rawCallbacks),
                             }),
                     });
                 }
@@ -1198,6 +1215,25 @@ function buildRuntime(state) {
         disconnectSession() {
             invalidateAllowanceIdentity(state);
             return sendWorkerRequest(state, state.pendingDisconnects, () => ++nextDisconnectRequestId, undefined, (requestId) => ({ kind: "disconnectSession", requestId }));
+        },
+        parseProductId(value) {
+            if (state.disposed)
+                return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+            return new Promise((resolve, reject) => {
+                const requestId = ++nextProductIdRequestId;
+                state.pendingProductIds.set(requestId, { resolve, reject });
+                try {
+                    state.worker.postMessage({
+                        kind: "parseProductId",
+                        requestId,
+                        value,
+                    });
+                }
+                catch (error) {
+                    state.pendingProductIds.delete(requestId);
+                    reject(error);
+                }
+            });
         },
         cancelPairing() {
             if (state.disposed)
@@ -1213,13 +1249,7 @@ function buildRuntime(state) {
             return sendWorkerRequest(state, state.pendingDeviceStatementKeys, () => ++nextDeviceStatementKeyRequestId, undefined, (requestId) => ({ kind: "getDeviceStatementKey", requestId }));
         },
         getDeviceEncryptionKey() {
-            // A key has no safe empty value: callers encrypt with what they get back,
-            // so a disposed runtime must fail rather than hand out a zero-length one.
-            // The check is synchronous with the send, so the fallback is unreachable.
-            if (state.disposed) {
-                return Promise.reject(new Error("worker host runtime is disposed"));
-            }
-            return sendWorkerRequest(state, state.pendingDeviceEncryptionKeys, () => ++nextDeviceEncryptionKeyRequestId, new Uint8Array(), (requestId) => ({ kind: "getDeviceEncryptionKey", requestId }));
+            return sendWorkerRequest(state, state.pendingDeviceEncryptionKeys, () => ++nextDeviceEncryptionKeyRequestId, undefined, (requestId) => ({ kind: "getDeviceEncryptionKey", requestId }));
         },
         getProductSubtreePublicKey(productId, timeoutMs) {
             return sendWorkerRequest(state, state.pendingProductSubtreePublicKeys, () => ++nextProductSubtreePublicKeyRequestId, undefined, (requestId) => ({
@@ -1334,6 +1364,9 @@ function buildRuntime(state) {
                 baseUsername,
                 identityBackendBaseUrl,
             }), onProgress);
+        },
+        clearProductState(productId) {
+            return sendSessionActivationRequest(state, (requestId) => ({ kind: "clearProductState", requestId, productId }), false);
         },
         getPermissionAuthorizationStatus(productId, request) {
             return sendWorkerRequest(state, state.pendingPermissionAuthorizationStatuses, () => ++nextPermissionAuthorizationRequestId, "NotDetermined", (requestId) => ({
@@ -1517,10 +1550,10 @@ function buildProvider(state, core, runtime) {
             return runtime.getDeviceStatementKey();
         },
         async getDeviceEncryptionKey() {
-            if (core.disposed) {
-                throw new Error("product connection is closed");
-            }
-            return bytesToHex(await runtime.getDeviceEncryptionKey());
+            if (core.disposed)
+                return undefined;
+            const key = await runtime.getDeviceEncryptionKey();
+            return key && bytesToHex(key);
         },
         async getProductSubtreePublicKey(productId, timeoutMs) {
             if (core.disposed)
@@ -1573,7 +1606,7 @@ function buildProvider(state, core, runtime) {
             }
             const renderId = nextRenderId++;
             // No worker reference is taken here: the core holds the one an open
-            // render is worth and reports it through `workerDemandChanged`.
+            // render is worth and requests it through `requestWorkerTransition`.
             state.renders.set(renderId, {
                 coreId: core.coreId,
                 onUpdate: (node) => sink.onUpdate(node),

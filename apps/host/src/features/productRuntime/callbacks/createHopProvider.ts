@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { getActiveServicesConfig } from '@dotli/config';
+import { createDeferred } from '@dotli/shared';
 import { bytesToHex } from '@parity/truapi/scale';
 import type { HopProvider } from '@parity/truapi-host';
 
@@ -23,7 +24,7 @@ export function createHopProvider(): Required<HopProvider> {
         throw new Error('HOP endpoint is not configured for this Bulletin chain');
       }
       const socket = new WebSocket(endpoint);
-      const opened = Promise.withResolvers<undefined>();
+      const opened = createDeferred<undefined>();
       const queue: string[] = [];
       let stopped = false;
       let wake: (() => void) | undefined;
@@ -69,7 +70,7 @@ export function createHopProvider(): Required<HopProvider> {
                 yield response;
                 continue;
               }
-              const next = Promise.withResolvers<undefined>();
+              const next = createDeferred<undefined>();
               wake = () => {
                 next.resolve(undefined);
               };

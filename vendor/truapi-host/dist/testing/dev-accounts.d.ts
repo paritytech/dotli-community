@@ -1,3 +1,4 @@
+import { type TestStack } from "../web/create-mock-host.js";
 /** Name of a built-in dev account. */
 export type DevAccountName = "alice" | "bob" | "charlie" | "dave";
 /** A dev account: a name and the entropy its session is activated from. */
@@ -82,7 +83,11 @@ export declare const PASEO_ASSET_HUB: {
     readonly tokenSymbol: "PAS";
     readonly tokenDecimals: 10;
 };
-/** The chain a suite gets when it names none. */
+/**
+ * Paseo Asset Hub, for a suite that wants one chain without declaring its own.
+ * Nothing applies it: a suite that names no chain is served none, so pass it
+ * in `networks`.
+ */
 export declare const DEFAULT_CHAIN: {
     readonly id: "paseo-asset-hub";
     readonly name: "Paseo Asset Hub";
@@ -94,8 +99,8 @@ export declare const DEFAULT_CHAIN: {
 /**
  * Fixture settings for proxying one real chain.
  *
- * A live chain has to agree in three places -- what the host proxies to, what
- * it reports serving, and what its runtime config declares -- and the product
+ * A live chain has to agree in three places: what the host proxies to, what
+ * it reports serving, and the Asset Hub of the test stack it runs. The product
  * checks the last two against its own descriptor bundle. Getting one of them
  * wrong fails as a genesis mismatch that names neither the setting nor the
  * file, so this builds all three from one value.
@@ -116,15 +121,11 @@ export declare function liveChain(chain: {
         chainProxies: {
             rpcUrl: string;
         }[];
-        supportedChains: {
-            network: string;
-            chains: {
-                identifier: "AssetHub";
-                genesisHash: `0x${string}`;
-            }[];
-        };
+        servedChains: string[];
     };
-    runtimeConfig: Record<string, unknown>;
+    runtimeConfig: {
+        testStack: TestStack;
+    };
 };
 /**
  * Check a product account's derivation index, refusing one `u32` would reshape.

@@ -1,13 +1,15 @@
 /**
  * Sandbox bootstrap for browser-embedded hosts.
  *
- * Detects whether the app runs inside a TrUAPI host (iframe or webview), adopts
- * its client or builds the matching {@link WireProvider}, and exposes a cached
+ * Detects whether the app runs inside a TrUAPI host (iframe or webview), builds
+ * a client over the host's injected {@link HostTransport} or the matching
+ * {@link WireProvider}, and exposes a cached
  * {@link TrUApiClient} via {@link getClientSync}. {@link subscribeConnectionStatus}
  * surfaces a connected / disconnected signal over that client.
  *
  * @module
  */
+import { type MethodIds } from "./transport.js";
 import { type TrUApiClient } from "./generated/index.js";
 /**
  * Connection lifecycle state. {@link subscribeConnectionStatus} emits
@@ -16,13 +18,33 @@ import { type TrUApiClient } from "./generated/index.js";
  * after the channel closes.
  */
 export type ConnectionStatus = "disconnected" | "connecting" | "connected";
+/**
+ * Frame channel a webview host injects as `window.__HOST_API_TRANSPORT__`.
+ *
+ * The host owns the connection to its core and recovers it. The product's own
+ * client encodes every frame it sends, so a product speaks the protocol
+ * version it was built against whatever version the host was built with.
+ */
+export interface HostTransport {
+    /** Send one encoded frame to the host. */
+    postMessage(frame: Uint8Array): void;
+    /**
+     * Receive the frames addressed to the product. Subscribing opens the
+     * connection. The channel serves one client: a later subscriber replaces
+     * the earlier one.
+     */
+    subscribe(callback: (frame: Uint8Array) => void): () => void;
+    /** Learn that the connection was replaced, losing the work the host may have started. */
+    subscribeReset(callback: (error: Error) => void): () => void;
+    /** Resolve once the connection can carry a call to `ids`; reject if it cannot. */
+    prepare(ids: MethodIds): Promise<void>;
+    /** Observe the connection's status, starting with the current one. */
+    subscribeConnectionStatus(callback: (status: ConnectionStatus) => void): () => void;
+}
 declare global {
     interface Window {
-        /** Public client and connection status supplied by the embedding host. */
-        __HOST_API_CLIENT__?: {
-            readonly client: TrUApiClient;
-            subscribeConnectionStatus(callback: (status: ConnectionStatus) => void): () => void;
-        };
+        /** Frame channel supplied by the embedding host. */
+        __HOST_API_TRANSPORT__?: HostTransport;
         /** Set by webview hosts (Polkadot Desktop / Mobile) to mark the embedding. */
         __HOST_WEBVIEW_MARK__?: boolean;
         /** Injected by webview hosts to carry the host-side `MessagePort`. */
@@ -32,13 +54,14 @@ declare global {
 /**
  * Detect whether the app is running inside a TrUAPI host container: an iframe
  * (including a cross-origin parent), a marked webview, or a window carrying an
- * injected host client or message port. Synchronous, so it can gate hot paths.
+ * injected host transport or message port. Synchronous, so it can gate hot paths.
  */
 export declare function isCorrectEnvironment(): boolean;
 /**
  * Build (or return the cached) {@link TrUApiClient}. Returns `null` outside a
- * host container or if the provider can't be built. Host-injected clients retain
- * their identity across connection resets; other closed pipes renegotiate.
+ * host container or if the provider can't be built. A client over an injected
+ * host transport retains its identity across connection resets; other closed
+ * pipes renegotiate.
  */
 export declare function getClientSync(): TrUApiClient | null;
 /**
