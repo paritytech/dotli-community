@@ -4,6 +4,8 @@
 import { createSignal } from 'solid-js';
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
 import { expect, waitFor, within } from 'storybook/test';
+import { trustedInput } from '@config/storybook/play';
+import { byId } from '@dotli/ui/testing';
 import { Tooltip } from './Tooltip.js';
 
 // The tooltip is portalled into the body, outside the story's canvas.
@@ -28,6 +30,58 @@ function Harness() {
   );
 }
 
+function SwapHarness() {
+  const [first, setFirst] = createSignal<HTMLButtonElement | undefined>(undefined, { ownedWrite: true });
+  const [second, setSecond] = createSignal<HTMLButtonElement | undefined>(undefined, { ownedWrite: true });
+  const [onSecond, setOnSecond] = createSignal(false);
+  return (
+    <div style={{ display: 'flex', gap: '8px' }}>
+      <button ref={setFirst} type="button" data-testid="tip-first">
+        First
+      </button>
+      <button ref={setSecond} type="button" data-testid="tip-second">
+        Second
+      </button>
+      <button type="button" data-testid="tip-swap" onClick={() => setOnSecond(true)}>
+        Swap
+      </button>
+      <Tooltip id="swap-tip" trigger={onSecond() ? second() : first()}>
+        <p style={{ margin: 0, padding: '12px' }}>Loaded through a light client.</p>
+      </Tooltip>
+    </div>
+  );
+}
+
+/** A trigger pinned near the bottom of the screen, with too little room below it for its tooltip. */
+function NearBottomHarness() {
+  const [trigger, setTrigger] = createSignal<HTMLButtonElement | undefined>(undefined, { ownedWrite: true });
+  return (
+    <div style={{ position: 'fixed', left: '16px', bottom: '8px' }}>
+      <button ref={setTrigger} type="button" data-testid="tip-bottom-trigger">
+        Shield
+      </button>
+      <Tooltip id="bottom-tip" trigger={trigger()}>
+        <p style={{ margin: 0, padding: '12px' }}>Loaded through a light client.</p>
+      </Tooltip>
+    </div>
+  );
+}
+
+/** A trigger at the top of the screen whose tooltip is taller than the screen. */
+function TallHarness() {
+  const [trigger, setTrigger] = createSignal<HTMLButtonElement | undefined>(undefined, { ownedWrite: true });
+  return (
+    <div>
+      <button ref={setTrigger} type="button" data-testid="tip-tall-trigger">
+        Shield
+      </button>
+      <Tooltip id="tall-tip" trigger={trigger()}>
+        <p style={{ margin: 0, padding: '12px', height: '200vh' }}>Loaded through a light client.</p>
+      </Tooltip>
+    </div>
+  );
+}
+
 const meta = {
   title: 'Floating/Tooltip',
   component: Harness,
@@ -38,133 +92,198 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * Trusted input, so `:focus-visible` tells a real Tab from a click. Imported lazily so Storybook loads the stories
- * outside Vitest.
- */
-const input = async () => (await import('vitest/browser')).userEvent;
+/** As a mouse user, I rest on the trigger and the tooltip shows and stays while I am on it, then hides when I leave. */
+export const ShowsOnHover: Story = {
+  play: async ({ step }) => {
+    await step('When the mouse rests on the trigger', async () => {
+      await (await trustedInput()).hover(getTrigger());
+    });
+    await step('Then the tooltip shows, describing the trigger, and focus stays put', async () => {
+      await waitFor(() => expect(getTip()).toHaveAttribute('data-open'));
+      await expect(getTip()).toHaveAttribute('role', 'tooltip');
+      await expect(getTip()).toHaveAttribute('popover', 'manual');
+      await expect(getTrigger()).toHaveAttribute('aria-describedby', 'story-tip');
+      await expect(getTrigger()).toHaveAttribute('aria-expanded', 'true');
+      await expect(getTrigger()).not.toHaveFocus();
+    });
+    await step('When the mouse moves onto the tooltip', async () => {
+      await (await trustedInput()).hover(body.getByTestId('tip-text'));
+    });
+    await step('Then it stays', async () => {
+      await expect(getTip()).toHaveAttribute('data-open');
+    });
+    await step('When the mouse leaves both', async () => {
+      await (await trustedInput()).hover(body.getByTestId('elsewhere'));
+    });
+    await step('Then it hides', async () => {
+      await waitFor(() => expect(getTip()).not.toHaveAttribute('data-open'));
+      await expect(getTrigger()).toHaveAttribute('aria-expanded', 'false');
+    });
+  },
+};
+
+/** As a keyboard user, I tab to the trigger and the tooltip shows, and Escape hides it while focus stays. */
+export const ShowsOnKeyboardFocusAndEscapeHides: Story = {
+  play: async ({ step }) => {
+    await step('When I Tab to the trigger', async () => {
+      await (await trustedInput()).tab();
+    });
+    await step('Then the trigger has focus and the tooltip shows at once', async () => {
+      await expect(getTrigger()).toHaveFocus();
+      await waitFor(() => expect(getTip()).toHaveAttribute('data-open'));
+    });
+    await step('When I press Escape', async () => {
+      await (await trustedInput()).keyboard('{Escape}');
+    });
+    await step('Then it hides and focus stays on the trigger', async () => {
+      await waitFor(() => expect(getTip()).not.toHaveAttribute('data-open'));
+      await expect(getTrigger()).toHaveFocus();
+    });
+    await step('When I press Enter on the trigger', async () => {
+      await (await trustedInput()).keyboard('{Enter}');
+    });
+    await step('Then it shows again', async () => {
+      await waitFor(() => expect(getTip()).toHaveAttribute('data-open'));
+    });
+    await step('When I Tab on', async () => {
+      await (await trustedInput()).tab();
+    });
+    await step('Then focus moved on and it hides', async () => {
+      await expect(body.getByTestId('elsewhere')).toHaveFocus();
+      await waitFor(() => expect(getTip()).not.toHaveAttribute('data-open'));
+    });
+  },
+};
+
+/** As a phone user, I tap the trigger to show the tooltip and tap elsewhere or on it again to hide it. */
+export const TapToggles: Story = {
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  play: async ({ step }) => {
+    await step('When I tap the trigger', async () => {
+      await tap(getTrigger());
+    });
+    await step('Then the tooltip shows', async () => {
+      await waitFor(() => expect(getTip()).toHaveAttribute('data-open'));
+    });
+    await step('When I tap elsewhere', async () => {
+      await tap(body.getByTestId('elsewhere'));
+    });
+    await step('Then it hides', async () => {
+      await waitFor(() => expect(getTip()).not.toHaveAttribute('data-open'));
+    });
+    await step('When I tap the trigger', async () => {
+      await tap(getTrigger());
+    });
+    await step('Then it shows again', async () => {
+      await waitFor(() => expect(getTip()).toHaveAttribute('data-open'));
+    });
+    await step('When I tap the trigger a second time', async () => {
+      await tap(getTrigger());
+    });
+    await step('Then the second tap hid it', async () => {
+      await waitFor(() => expect(getTip()).not.toHaveAttribute('data-open'));
+    });
+  },
+};
+
+/** As a screen reader user, I meet a tooltip moved to another trigger, and the old trigger refers to nothing. */
+export const MovedTriggerKeepsNoAria: Story = {
+  render: () => <SwapHarness />,
+  play: async ({ mount, step }) => {
+    await step('When the tooltip renders on the first trigger', async () => {
+      await mount();
+    });
+    const first = () => body.getByTestId('tip-first');
+    const second = () => body.getByTestId('tip-second');
+    await step('Then the first trigger refers to the tooltip', async () => {
+      await waitFor(() => expect(first()).toHaveAttribute('aria-describedby', 'swap-tip'));
+      await expect(first()).toHaveAttribute('aria-expanded', 'false');
+    });
+    await step('When it moves to the second trigger', async () => {
+      await (await trustedInput()).click(body.getByTestId('tip-swap'));
+    });
+    await step('Then only the second trigger refers to it', async () => {
+      await waitFor(() => expect(second()).toHaveAttribute('aria-describedby', 'swap-tip'));
+      await expect(second()).toHaveAttribute('aria-expanded', 'false');
+      await expect(first()).not.toHaveAttribute('aria-describedby');
+      await expect(first()).not.toHaveAttribute('aria-expanded');
+    });
+  },
+};
+
+/** As a mouse user, I rest on a trigger near the bottom of the screen and the tooltip opens above it. */
+export const OpensAboveNearBottom: Story = {
+  render: () => <NearBottomHarness />,
+  play: async ({ step }) => {
+    const trigger = body.getByTestId('tip-bottom-trigger');
+    await step('When the mouse rests on the trigger', async () => {
+      await (await trustedInput()).hover(trigger);
+    });
+    await step('Then the tooltip shows above the trigger', async () => {
+      await waitFor(async () => {
+        const tip = byId('bottom-tip');
+        await expect(tip).toHaveAttribute('data-open');
+        await expect(tip).toHaveAttribute('data-side', 'top');
+        await expect(tip.getBoundingClientRect().bottom).toBeLessThanOrEqual(trigger.getBoundingClientRect().top);
+      });
+    });
+  },
+};
+
+/** As a mouse user, I rest on a trigger whose tooltip is taller than the screen and it fits on screen, scrolling inside. */
+export const TallFitsOnScreen: Story = {
+  render: () => <TallHarness />,
+  play: async ({ step }) => {
+    const trigger = body.getByTestId('tip-tall-trigger');
+    await step('When the mouse rests on the trigger', async () => {
+      await (await trustedInput()).hover(trigger);
+    });
+    await step('Then the tooltip ends inside the visible area and scrolls inside', async () => {
+      const tip = byId('tall-tip');
+      const visibleHeight = window.visualViewport?.height ?? window.innerHeight;
+      await waitFor(() => expect(tip).toHaveAttribute('data-side'));
+      await Promise.all(tip.getAnimations().map(animation => animation.finished));
+      await waitFor(async () => {
+        await expect(tip.getBoundingClientRect().bottom).toBeLessThanOrEqual(visibleHeight);
+        await expect(tip.scrollHeight).toBeGreaterThan(tip.clientHeight);
+      });
+    });
+  },
+};
 
 /**
  * A real tap through the DevTools protocol, in top-page coordinates since the runner may scale the test's frame.
  * A scripted touch would read as keyboard focus to `:focus-visible`, and `Input.synthesizeTapGesture` never
  * reaches the page on Linux CI.
  */
-const tap = async (el: Element) => {
+async function tap(element: Element): Promise<void> {
   const { cdp } = await import('vitest/browser');
   const session = cdp();
-  const box = el.getBoundingClientRect();
-  let x = box.left + box.width / 2;
-  let y = box.top + box.height / 2;
-  let win: Window = window;
-  while (win.frameElement !== null) {
-    const frame = win.frameElement.getBoundingClientRect();
-    const scale = frame.width / win.innerWidth;
-    x = frame.left + x * scale;
-    y = frame.top + y * scale;
-    win = win.parent;
+  const box = element.getBoundingClientRect();
+  let centerX = box.left + box.width / 2;
+  let centerY = box.top + box.height / 2;
+  let frameWindow: Window = window;
+  while (frameWindow.frameElement !== null) {
+    const frame = frameWindow.frameElement.getBoundingClientRect();
+    const scale = frame.width / frameWindow.innerWidth;
+    centerX = frame.left + centerX * scale;
+    centerY = frame.top + centerY * scale;
+    frameWindow = frameWindow.parent;
   }
   // Chromium turns touches into a click only while touch is emulated.
   await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
   try {
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: centerX, y: centerY }] });
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } finally {
     await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }
-};
+}
 
-const tip = (): HTMLElement => {
-  const el = document.getElementById('story-tip');
-  if (el === null) {
-    throw new Error('No #story-tip');
-  }
-  return el;
-};
-const trigger = () => body.getByTestId('tip-trigger');
+function getTip(): HTMLElement {
+  return byId('story-tip');
+}
 
-export const ShowsOnHover: Story = {
-  play: async ({ step }) => {
-    await step('When the mouse rests on the trigger', async () => {
-      await (await input()).hover(trigger());
-    });
-    await step('Then the tooltip shows, describing the trigger, and focus stays put', async () => {
-      await waitFor(() => expect(tip()).toHaveAttribute('data-open'));
-      await expect(tip()).toHaveAttribute('role', 'tooltip');
-      await expect(tip()).toHaveAttribute('popover', 'manual');
-      await expect(trigger()).toHaveAttribute('aria-describedby', 'story-tip');
-      await expect(trigger()).toHaveAttribute('aria-expanded', 'true');
-      await expect(trigger()).not.toHaveFocus();
-    });
-    await step('When the mouse moves onto the tooltip', async () => {
-      await (await input()).hover(body.getByTestId('tip-text'));
-    });
-    await step('Then it stays', async () => {
-      await expect(tip()).toHaveAttribute('data-open');
-    });
-    await step('When the mouse leaves both', async () => {
-      await (await input()).hover(body.getByTestId('elsewhere'));
-    });
-    await step('Then it hides', async () => {
-      await waitFor(() => expect(tip()).not.toHaveAttribute('data-open'));
-      await expect(trigger()).toHaveAttribute('aria-expanded', 'false');
-    });
-  },
-};
-
-export const ShowsOnKeyboardFocusAndEscapeHides: Story = {
-  play: async ({ step }) => {
-    await step('When I Tab to the trigger', async () => {
-      await (await input()).tab();
-      await expect(trigger()).toHaveFocus();
-    });
-    await step('Then the tooltip shows at once', async () => {
-      await waitFor(() => expect(tip()).toHaveAttribute('data-open'));
-    });
-    await step('When I press Escape', async () => {
-      await (await input()).keyboard('{Escape}');
-    });
-    await step('Then it hides and focus stays on the trigger', async () => {
-      await waitFor(() => expect(tip()).not.toHaveAttribute('data-open'));
-      await expect(trigger()).toHaveFocus();
-    });
-    await step('When I press Enter on the trigger', async () => {
-      await (await input()).keyboard('{Enter}');
-    });
-    await step('Then it shows again', async () => {
-      await waitFor(() => expect(tip()).toHaveAttribute('data-open'));
-    });
-    await step('When I Tab on', async () => {
-      await (await input()).tab();
-      await expect(body.getByTestId('elsewhere')).toHaveFocus();
-    });
-    await step('Then it hides', async () => {
-      await waitFor(() => expect(tip()).not.toHaveAttribute('data-open'));
-    });
-  },
-};
-
-export const TapToggles: Story = {
-  globals: { viewport: { value: 'phone', isRotated: false } },
-  play: async ({ step }) => {
-    await step('When I tap the trigger', async () => {
-      await tap(trigger());
-    });
-    await step('Then the tooltip shows', async () => {
-      await waitFor(() => expect(tip()).toHaveAttribute('data-open'));
-    });
-    await step('When I tap elsewhere', async () => {
-      await tap(body.getByTestId('elsewhere'));
-    });
-    await step('Then it hides', async () => {
-      await waitFor(() => expect(tip()).not.toHaveAttribute('data-open'));
-    });
-    await step('When I tap the trigger twice', async () => {
-      await tap(trigger());
-      await waitFor(() => expect(tip()).toHaveAttribute('data-open'));
-      await tap(trigger());
-    });
-    await step('Then the second tap hid it', async () => {
-      await waitFor(() => expect(tip()).not.toHaveAttribute('data-open'));
-    });
-  },
-};
+function getTrigger(): HTMLElement {
+  return body.getByTestId('tip-trigger');
+}

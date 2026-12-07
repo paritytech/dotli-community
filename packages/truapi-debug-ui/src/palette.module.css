@@ -1,0 +1,71 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The panel's own palette, as --td-* properties read by its other modules. */
+
+.palette {
+  --td-bg: #0b0c0f;
+  --td-bg-bar: #0e0f12;
+  --td-bg-raised: #131418;
+  --td-bg-chip: #1a1b20;
+  --td-line: #1d1f24;
+  --td-line-strong: #282a2f;
+  --td-line-hover: #383a40;
+  --td-fg-bright: #fff;
+  --td-fg-strong: #dfe0e4;
+  --td-fg: #d3d4d9;
+  /* Text accents and dim text keep Lc 75 on every panel background, the selected row included. Text never uses
+     --td-fg-faint, which is for lines and marks. */
+  --td-fg-muted: #cfd1d6;
+  --td-fg-dim: #cfd1d6;
+  --td-fg-faint: #4f5259;
+  --td-slate: #96a2b8;
+  --td-slate-bg: #1e293b;
+  --td-slate-line: #344155;
+  --td-accent: #2f6fea;
+  --td-focus: #4081f6;
+  --td-selected: color-mix(in srgb, var(--td-accent) 25%, var(--td-bg));
+  --td-paired: color-mix(in srgb, var(--td-accent) 14%, var(--td-bg));
+  --td-danger: #d9363e;
+  --td-rid-bg: rgba(255, 255, 255, 0.04);
+  --td-rid-line: rgba(255, 255, 255, 0.06);
+  --td-shadow: rgba(0, 0, 0, 0.4);
+  --td-info-bg: #101a2b;
+  --td-info-fg: #dbeafe;
+  --td-green: #7be7a0;
+  --td-amber: #ffc95c;
+  --td-purple: #d8cbff;
+  --td-orange: #f6c9a6;
+  --td-cyan: #81dff6;
+  --td-blue: #bcd4ff;
+  --td-blue-soft: #bad2ff;
+  --td-sky: #b7e8f9;
+  --td-pink: #fbc0e0;
+  --td-pink-line: #9d174d;
+  --td-pink-bg: #2a0f1d;
+  --td-system-edge: rgba(76, 212, 170, 0.3);
+  --td-teal: #4cd4aa;
+  --td-teal-soft: #70eac1;
+  --td-teal-pale: #a7f3d0;
+  --td-teal-bg: #0b1410;
+  --td-teal-tint: rgba(76, 212, 170, 0.08);
+  /* The network panel's block-health colours, shared by the Resolution view. */
+  --td-health-ok: #22c55e;
+  --td-health-warn: #ebb309;
+  --td-health-bad: #ff7a7a;
+  --td-health-idle: #8c8f98;
+  --td-boot-bg: #0f172a;
+  --td-boot-line: #1e40af;
+  --td-resolve-bg: #011b15;
+  --td-resolve-line: #166534;
+  --td-render-bg: #1a1306;
+  --td-render-line: #914102;
+  --td-bridge-bg: #1c0e17;
+  --td-bridge-line: #5d29b2;
+  --td-failover-bg: #1f1313;
+  --td-failover-line: #9a3412;
+  --td-chain-bg: #0b1418;
+  --td-chain-line: #025d73;
+  --td-font: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  --td-font-sans: var(--font-sans);
+}

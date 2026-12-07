@@ -6,12 +6,10 @@ on:
     types: [labeled, synchronize]
   push:
     branches: [main]
-  release:
-    types: [published]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
-concurrency:
-  group: deploy-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
   plan:
@@ -19,7 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environments: ${{ steps.plan.outputs.environments }}
-      smoke_environments: ${{ steps.plan.outputs.smoke_environments }}
       ref: ${{ steps.plan.outputs.ref }}
     steps:
       - id: plan
@@ -29,29 +26,29 @@ jobs:
           ADDED_LABEL: ${{ github.event.label.name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          DISPATCH_SHA: ${{ github.sha }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          # Environments a PR label is allowed to target (development only).
+          # PR labels may target only these development environments.
           ALLOWED='["paseoli.dev","paseo.fyi"]'
           case "$EVENT_NAME" in
             workflow_dispatch)
               echo 'environments=["westendli.dev"]' >> "$GITHUB_OUTPUT"
-              echo 'smoke_environments=["westendli.dev"]' >> "$GITHUB_OUTPUT"
-              echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-              ;;
-            release)
-              echo 'environments=["paseo.li","testnet.li"]' >> "$GITHUB_OUTPUT"
-              echo "ref=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+              echo "ref=$DISPATCH_SHA" >> "$GITHUB_OUTPUT"
               ;;
             push)
-              echo 'environments=["paseoli.dev"]' >> "$GITHUB_OUTPUT"
-              echo 'smoke_environments=["paseoli.dev"]' >> "$GITHUB_OUTPUT"
-              echo "ref=" >> "$GITHUB_OUTPUT"
+              if [ "$REF_TYPE" = "tag" ]; then
+                echo 'environments=["paseo.li","testnet.li"]' >> "$GITHUB_OUTPUT"
+                echo "ref=$REF_NAME" >> "$GITHUB_OUTPUT"
+              else
+                echo 'environments=["paseoli.dev"]' >> "$GITHUB_OUTPUT"
+                echo "ref=" >> "$GITHUB_OUTPUT"
+              fi
               ;;
             pull_request)
-              # On `labeled` only the just-added label triggers a deploy; on
-              # `synchronize` (new commit) consider all labels currently on the PR.
+              # On `labeled` only the added label counts, on `synchronize` every label on the PR.
               if [ "$ACTION" = "labeled" ]; then
                 CANDIDATES="$(jq -nc --arg l "$ADDED_LABEL" '[$l]')"
               else
@@ -64,12 +61,6 @@ jobs:
                   | select(IN($allowed[])) ]
                 | unique')"
               echo "environments=$ENVS" >> "$GITHUB_OUTPUT"
-              # Smoke whatever this label actually deployed. The old filter
-              # named `westendli.dev`, which no PR label can select, so a
-              # label deploy shipped published products without ever loading
-              # one — that is how a broken product reached paseo.fyi unnoticed.
-              SMOKE_ENVS="$ENVS"
-              echo "smoke_environments=$SMOKE_ENVS" >> "$GITHUB_OUTPUT"
               echo "ref=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
               ;;
           esac
@@ -79,32 +70,59 @@ jobs:
     needs: plan
     if: needs.plan.outputs.environments != '[]'
     runs-on: ubuntu-latest
+    # A newer push to the same PR or branch cancels this gate, so the superseded run never deploys.
+    concurrency:
+      group: deploy-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+      cancel-in-progress: true
     steps:
+      # The commit the deploy builds. A PR's default checkout is its merge commit, which the deploy never builds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.ref || github.sha }}
 
       - uses: ./.github/actions/setup-node
 
+      # The PR checks' own scripts, so whatever deploys passes them too.
       - name: Check formatting
-        run: npx prettier --check "**/*.{ts,tsx,md}"
+        run: npm run format:check
 
-      - name: Lint
-        run: npx turbo run lint
-
-      - name: Type check
-        run: npx turbo run typecheck
       - name: Verify PolkaVM runtime assets
         run: npm run check:polkavm-runtime
 
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unused files, exports and dependencies
+        run: npm run knip
+
       - name: Unit tests
-        run: npx turbo run test
+        run: npm test
+
+  # A release deploys only once the Tests workflow passes on its tag.
+  release-tests:
+    name: Release tests
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/test.yml
 
   deploy:
     name: Deploy ${{ matrix.environment }}
-    needs: [plan, quality-gate]
+    needs: [plan, quality-gate, release-tests]
+    # Release tests run only for a tag, so a branch or PR deploy goes ahead with them skipped.
+    if:
+      ${{ !cancelled() && needs.quality-gate.result == 'success' && contains(fromJSON('["success", "skipped"]'),
+      needs.release-tests.result) }}
     runs-on: ubuntu-latest
     environment: ${{ matrix.environment }}
+    # One deploy per environment at a time, whichever event started it. A running deploy is never cut mid-rsync.
+    concurrency:
+      group: deploy-env-${{ matrix.environment }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -113,23 +131,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.ref || github.sha }}
-          # Tags and history: the Sentry release is named from the newest
-          # vX.Y.Z tag (`git describe`), and its upload reads the commits since
-          # the previous release.
+          # The Sentry release is named from the newest tag, and its upload reads the commits since the previous one.
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-node
 
-      # Sync every workspace package.json to the release tag
       - name: Sync package versions to release tag
-        if: github.event_name == 'release'
-        run: node scripts/set-version.ts "${{ github.event.release.tag_name }}"
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/setVersion.ts "$RELEASE_TAG"
 
+      # No VITE_COMMIT_SHA: the build reads it from the checkout, which is the PR head on a PR deploy.
       - run: npx turbo run build:prod
         env:
           VITE_APP_URL: ${{ vars.APP_URL }}
           VITE_APP_DEBUG: ${{ vars.APP_DEBUG }}
-          VITE_COMMIT_SHA: ${{ needs.plan.outputs.ref || github.sha }}
           VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           VITE_METRICS: ${{ secrets.VITE_METRICS }}
           VITE_NETWORKS: ${{ vars.NETWORKS }}
@@ -141,25 +158,11 @@ jobs:
 
       - run: ssh-keyscan ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts
 
-      # Only these environments can opt into config updates. Validate routing
-      # before config or frontend uploads; other environments stay dist-only.
-      # The Cloudflare TURN key id and API token go only to the server's
-      # root-only Media TURN include; the frontend build never sees them.
-      - name: Deploy identity proxy config
-        if:
-          (matrix.environment == 'dotli.dev' || matrix.environment == 'westendli.dev' || matrix.environment ==
-          'paseo.fyi') && vars.DEPLOY_NGINX == 'true'
-        run: |
-          set -euo pipefail
-          case "$DEPLOY_SITE" in
-            dotli.dev) NGINX_ENV=dev-polkadot ;;
-            westendli.dev) NGINX_ENV=dev-westend ;;
-            paseo.fyi) NGINX_ENV=fyi-paseo ;;
-            *) echo "Identity proxy rollout is not allowed for $DEPLOY_SITE"; exit 1 ;;
-          esac
-          make ci-deploy-nginx ENV="$NGINX_ENV"
+      # TURN secrets go directly to the server's root-only include, never to the frontend build.
+      - name: Roll out paseo.fyi nginx config
+        if: matrix.environment == 'paseo.fyi' && vars.DEPLOY_NGINX == 'true'
+        run: make ci-deploy-nginx ENV=fyi-paseo
         env:
-          DEPLOY_SITE: ${{ matrix.environment }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
@@ -175,9 +178,7 @@ jobs:
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
 
       - name: Smoke identity proxy
-        if:
-          (matrix.environment == 'dotli.dev' || matrix.environment == 'westendli.dev' || matrix.environment ==
-          'paseo.fyi') && vars.DEPLOY_NGINX == 'true'
+        if: matrix.environment == 'paseo.fyi' && vars.DEPLOY_NGINX == 'true'
         run: |
           set -euo pipefail
           curl --fail --silent --show-error "https://${DEPLOY_SITE}/__dotli-identity/paseo/attester" \
@@ -188,13 +189,11 @@ jobs:
       # Mints one short-lived relay credential through the public route; only
       # the jq verdict is printed. Skipped while the TURN secrets are unset.
       - name: Smoke Media TURN route
-        if:
-          (matrix.environment == 'dotli.dev' || matrix.environment == 'westendli.dev' || matrix.environment ==
-          'paseo.fyi') && vars.DEPLOY_NGINX == 'true'
+        if: matrix.environment == 'paseo.fyi' && vars.DEPLOY_NGINX == 'true'
         run: |
           set -euo pipefail
           if [ "$TURN_CONFIGURED" != true ]; then
-            echo "::warning title=No Media TURN relay::DOTLI_TURN_CLOUDFLARE_KEY_ID is not set; /__dotli-media/turn answers 503 and host Media calls cannot connect."
+            echo "::warning title=No Media TURN relay::DOTLI_TURN_CLOUDFLARE_KEY_ID is not set; /__dotli-media/turn answers 503 and calling continues without relay fallback."
             exit 0
           fi
           curl --fail --silent --show-error "https://${DEPLOY_SITE}/__dotli-media/turn" \
@@ -206,47 +205,85 @@ jobs:
           DEPLOY_SITE: ${{ matrix.environment }}
           TURN_CONFIGURED: ${{ secrets.DOTLI_TURN_CLOUDFLARE_KEY_ID != '' }}
 
+  # The suite again, against the deployed sites, whose server config and TLS a localhost run cannot reach.
+  live:
+    name: Live E2E
+    needs: [plan, deploy]
+    # Release tests are skipped outside a tag, and a skipped job upstream would skip this one too.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/live.yml
+    with:
+      environments: ${{ needs.plan.outputs.environments }}
+      ref: ${{ needs.plan.outputs.ref || github.sha }}
+
   product-smoke:
     name: Smoke ${{ matrix.environment }} products
     needs: [plan, deploy]
-    if: needs.plan.outputs.smoke_environments != '[]'
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(needs.plan.outputs.smoke_environments) }}
+        environment: ${{ fromJSON(needs.plan.outputs.environments) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.ref || github.sha }}
-
-      - name: Setup Playwright
-        uses: ./.github/actions/setup-playwright
-
+      - uses: ./.github/actions/setup-playwright
       - name: Smoke published PolkaVM products
         working-directory: apps/host
         run: npm run test:smoke:products -- --output=test-results/products
         env:
           DOTLI_SMOKE_ROOT: ${{ matrix.environment }}
           DOTLI_WEBGPU: '1'
-
-      # Capability coverage against the deployed host: the paired E2E suite
-      # only ever talks to a local build, so without this a deployment could
-      # serve a host the published products cannot call.
       - name: Smoke published TrUAPI capabilities
-        # Run even when a product smoke fails: a broken published product
-        # and a broken host capability are separate findings.
         if: ${{ !cancelled() }}
         working-directory: apps/host
         run: npm run test:smoke:truapi -- --output=test-results/truapi
         env:
           DOTLI_SMOKE_ROOT: ${{ matrix.environment }}
-
       - name: Retain deployed product smoke diagnostics
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deployed-product-smoke-${{ matrix.environment }}-${{ github.run_attempt }}
           path: apps/host/test-results/
           retention-days: 3
           if-no-files-found: ignore
+
+  # The release goes out only once every environment runs the tag, so its announcement never runs ahead of the deploy.
+  publish-release:
+    name: Publish release
+    needs: deploy
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # A re-run after a failed artifacts build finds the release already published.
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            echo "Release $TAG is already published"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"
+          fi
+
+  # A release published with the workflow token starts no workflow, so the artifacts build is called here.
+  release-artifacts:
+    name: Release artifacts
+    needs: publish-release
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release-artifacts.yml
+    with:
+      tag: ${{ github.ref_name }}
+      latest: true

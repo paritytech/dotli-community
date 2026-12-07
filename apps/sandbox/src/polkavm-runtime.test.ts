@@ -17,9 +17,7 @@ import {
   installPageCacheRestoreReload,
   postFirstUiPlatformCommand,
   polkavmWebFallbackEntrypoint,
-  polkaVmCompatibilityError,
   validateFiles,
-  expectedPolkaVmParentOrigin,
   validatedUiPlatformOutput,
   validatedPolkaVmViewInsets,
   webGpuAdapterMeetsRequirements,
@@ -28,6 +26,7 @@ import {
   type TruapiPortScope,
   type TruapiPortTarget,
 } from './polkavm-runtime.js';
+import { describeSandboxFailure } from './boot/describeSandboxFailure.js';
 
 const encoder = new TextEncoder();
 
@@ -105,12 +104,12 @@ function webGpuRasterAppV2Manifest(): string {
 
 describe('PolkaVM pointer input', () => {
   it('preserves signed pointer deltas for the guest runtime', () => {
-    const large = encodedInput(6, 0, 32_000, -32_000);
+    const large = encodedInput({ type: 6, code: 0, x: 32_000, y: -32_000 });
     const largeView = new DataView(large.buffer);
     expect(largeView.getInt16(2, true)).toBe(32_000);
     expect(largeView.getInt16(4, true)).toBe(-32_000);
 
-    const normal = encodedInput(6, 0, 23, -19);
+    const normal = encodedInput({ type: 6, code: 0, x: 23, y: -19 });
     const normalView = new DataView(normal.buffer);
     expect(normalView.getInt16(2, true)).toBe(23);
     expect(normalView.getInt16(4, true)).toBe(-19);
@@ -120,11 +119,11 @@ describe('PolkaVM pointer input', () => {
     let x = 0;
     let y = 0;
     for (let index = 0; index < 64; index++) {
-      [x, y] = accumulateRelativePointerDelta(x, y, 5, -3);
+      [x, y] = accumulateRelativePointerDelta({ currentX: x, currentY: y, deltaX: 5, deltaY: -3 });
     }
     expect([x, y]).toEqual([127, -127]);
 
-    expect(accumulateRelativePointerDelta(x, y, -20, 20)).toEqual([107, -107]);
+    expect(accumulateRelativePointerDelta({ currentX: x, currentY: y, deltaX: -20, deltaY: 20 })).toEqual([107, -107]);
   });
 });
 describe('PolkaVM viewport inset messages', () => {
@@ -191,7 +190,7 @@ describe('PolkaVM advanced input encoding', () => {
     const view = new DataView(wheel.buffer);
     expect(view.getInt16(2, true)).toBe(-192);
     expect(view.getInt16(4, true)).toBe(48);
-    expect(encodedInput(13, 1)).toEqual(new Uint8Array([13, 1, 0, 0, 0, 0, 0, 0]));
+    expect(encodedInput({ type: 13, code: 1 })).toEqual(new Uint8Array([13, 1, 0, 0, 0, 0, 0, 0]));
   });
 });
 
@@ -325,7 +324,7 @@ describe('PolkaVM UI platform output', () => {
 
 describe('MotionSample v1 encoding', () => {
   it('encodes pointer movement as bounded rotation-rate motion', () => {
-    const bytes = encodedPointerMotionSample(10, -5, 20, 3, 100);
+    const bytes = encodedPointerMotionSample({ deltaX: 10, deltaY: -5, elapsedMs: 20, sequence: 3, timestampMs: 100 });
     const view = new DataView(bytes.buffer);
     expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe('PMO1');
     expect(view.getUint16(4, true)).toBe(1);
@@ -366,22 +365,6 @@ describe('MotionSample v1 encoding', () => {
   });
 });
 
-describe('PolkaVM parent motion relay', () => {
-  it('derives the authenticated parent from the sandbox origin contract', () => {
-    expect(expectedPolkaVmParentOrigin('chinpokomon-polkavm.app.westendli.dev', 'https:', '')).toBe(
-      'https://chinpokomon-polkavm.westendli.dev',
-    );
-    expect(expectedPolkaVmParentOrigin('chinpokomon-polkavm.app.localhost', 'http:', '5173')).toBe(
-      'http://chinpokomon-polkavm.localhost:5173',
-    );
-  });
-
-  it('rejects top-level and non-HTTP origins', () => {
-    expect(expectedPolkaVmParentOrigin('westendli.dev', 'https:', '')).toBeNull();
-    expect(expectedPolkaVmParentOrigin('app.westendli.dev', 'file:', '')).toBeNull();
-  });
-});
-
 describe('PolkaVM page-cache restore', () => {
   it('reloads once only for a persisted page-cache restore', () => {
     const listeners: ((event: PageTransitionEvent) => void)[] = [];
@@ -405,30 +388,43 @@ describe('PolkaVM page-cache restore', () => {
   });
 });
 
-describe('PolkaVM compatibility errors', () => {
-  it('explains obsolete TrUAPI transports as an app version mismatch', () => {
-    expect(polkaVmCompatibilityError('translated PolkaVM guest uses unsupported import host_truapi_poll')).toEqual({
+describe('PolkaVM launch failures', () => {
+  function describeFailure(error: Error): { title: string; message: string } {
+    return describeSandboxFailure(
+      { kind: 'load', step: 'polkavm', error, dependency: 'ipfs-gateway' },
+      {
+        baseDomain: 'dot.li',
+        getGatewayHost: () => 'ipfs.example',
+      },
+    );
+  }
+
+  it('As a visitor, I know how to open an app that needs motion input', () => {
+    // Given
+    const error = new Error('translated PolkaVM guest uses unsupported import host_motion_read');
+
+    // When
+    const failure = describeFailure(error);
+
+    // Then
+    expect(failure).toEqual({
       title: "App version isn't supported",
-      detail:
-        'This app version uses the older PolkaVM interface host_truapi_poll, which this version of dot.li no longer supports. Update the app or ask its publisher to rebuild it.',
+      message: 'This app needs motion input. Update dot.li or open the app in a browser that supports it.',
     });
   });
 
-  it('identifies unsupported host capabilities', () => {
-    expect(polkaVmCompatibilityError('translated PolkaVM guest uses unsupported import host_motion_read')).toEqual({
-      title: "App version isn't supported",
-      detail:
-        'This app requires motion input (host_motion_read), which this version of dot.li does not support. Update dot.li or open the app in a compatible host.',
-    });
-    expect(polkaVmCompatibilityError('translated CoreVM guest uses unsupported import pvm_unknown')).toEqual({
-      title: "App version isn't supported",
-      detail:
-        'This app requires the PolkaVM interface pvm_unknown, which this version of dot.li does not support. Update dot.li or open the app in a compatible host.',
-    });
-  });
+  it('As a visitor, an obsolete app is reported as incompatible rather than as a download failure', () => {
+    // Given
+    const error = new Error('translated PolkaVM guest uses unsupported import host_truapi_poll');
 
-  it('leaves transport and content failures unclassified', () => {
-    expect(polkaVmCompatibilityError('IPFS request timed out')).toBeNull();
+    // When
+    const failure = describeFailure(error);
+
+    // Then
+    expect(failure).toEqual({
+      title: "App version isn't supported",
+      message: 'Update the app or ask its publisher for a newer version.',
+    });
   });
 });
 
@@ -475,6 +471,18 @@ describe('PolkaVM package recognition', () => {
     });
     expect(() => describePolkaVmPackage(files)).toThrow(/external App manifest is required/);
     expect(() => describePolkaVmPackage(files, `${manifest}\n`)).toThrow(/does not match/);
+  });
+
+  it('As a visitor, I cannot run a legacy native archive in place of the app named by the host', () => {
+    // Given a legacy native archive and a different external App record
+    const files = {
+      'manifest.json': doomManifest(),
+      'app.polkavm': new Uint8Array([1]),
+      'game/doom.wad': new Uint8Array([2]),
+    };
+
+    // When / Then
+    expect(() => describePolkaVmPackage(files, doomAppV2Manifest())).toThrow(/does not match/);
   });
 
   it('bounds declared controls by UTF-8 bytes and rejects malformed device input', () => {
@@ -800,62 +808,92 @@ describe('PolkaVM package recognition', () => {
 });
 
 describe('PolkaVM host-frame transport', () => {
-  it('adopts an existing Host-injected canonical MessagePort', async () => {
+  it('As a visitor, my app waits for a port offered by its authenticated host', async () => {
+    // Given
+    vi.useFakeTimers();
     const channel = new MessageChannel();
-    const scope = {
-      __HOST_API_PORT__: channel.port1,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    } satisfies TruapiPortScope;
-    const target = { postMessage: vi.fn() } satisfies TruapiPortTarget;
-    await expect(waitForTruapiPort(scope, target, 'https://chinpokomon-polkavm.westendli.dev', 0)).resolves.toBe(
-      channel.port1,
-    );
-    expect(target.postMessage).not.toHaveBeenCalled();
-    channel.port1.close();
-    channel.port2.close();
-  });
-
-  it('negotiates a transferred Host port only with the owning origin', async () => {
-    const channel = new MessageChannel();
-    let listener: ((event: MessageEvent<unknown>) => void) | null = null;
+    const unrelated = new MessageChannel();
+    let listener: Parameters<TruapiPortScope['addEventListener']>[1] | undefined;
     const scope: TruapiPortScope = {
-      addEventListener(_type: 'message', next: (event: MessageEvent<unknown>) => void) {
+      addEventListener: (_type, next) => {
         listener = next;
       },
-      removeEventListener(_type: 'message', current: (event: MessageEvent<unknown>) => void) {
-        if (listener === current) {
-          listener = null;
-        }
+      removeEventListener: () => {
+        listener = undefined;
       },
     };
     const parentOrigin = 'https://chinpokomon-polkavm.westendli.dev';
-    const target = {
-      postMessage(_message: unknown, targetOrigin: string) {
-        expect(targetOrigin).toBe(parentOrigin);
-        if (listener === null) {
-          throw new Error('message listener was not ready');
-        }
-        listener({
-          source: target as unknown as MessageEventSource,
-          origin: 'https://evil.example',
-          data: { type: 'truapi-init' },
-          ports: [channel.port1],
-        } as unknown as MessageEvent<unknown>);
-        expect(scope.__HOST_API_PORT__).toBeUndefined();
-        listener({
-          source: target as unknown as MessageEventSource,
-          origin: parentOrigin,
-          data: { type: 'truapi-init' },
-          ports: [channel.port1],
-        } as unknown as MessageEvent<unknown>);
-      },
-    } satisfies TruapiPortTarget;
+    const target = { postMessage: vi.fn<TruapiPortTarget['postMessage']>() };
+    const reply = (source: unknown, origin: string, port: MessagePort): void => {
+      listener?.({
+        source,
+        origin,
+        data: { type: 'truapi-init' },
+        ports: [port],
+      });
+    };
 
-    await expect(waitForTruapiPort(scope, target, parentOrigin, 100)).resolves.toBe(channel.port1);
-    expect(scope.__HOST_API_PORT__).toBe(channel.port1);
-    channel.port1.close();
-    channel.port2.close();
+    try {
+      // When the host's first offer is delayed and other windows send ports in the meantime
+      const result = waitForTruapiPort({ scope, target, parentOrigin, timeoutMs: 200 });
+      reply(target, 'https://unrelated.example', unrelated.port1);
+      reply({}, parentOrigin, unrelated.port1);
+      await vi.advanceTimersByTimeAsync(50);
+      reply(target, parentOrigin, channel.port1);
+
+      // Then only the authenticated offer wins, and retries do not replace that connection.
+      await expect(result).resolves.toBe(channel.port1);
+      const connectionId: unknown = expect.any(String);
+      expect(target.postMessage.mock.calls).toEqual([
+        [{ type: 'truapi-ready', connectionId }, parentOrigin],
+        target.postMessage.mock.calls[0],
+      ]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(target.postMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      channel.port1.close();
+      channel.port2.close();
+      unrelated.port1.close();
+      unrelated.port2.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('As a visitor, my relaunched app needs a fresh authenticated port', async () => {
+    // Given
+    const [first, second] = [new MessageChannel(), new MessageChannel()];
+    let listener: Parameters<TruapiPortScope['addEventListener']>[1] | undefined;
+    const scope: TruapiPortScope = {
+      addEventListener: (_type, next) => {
+        listener = next;
+      },
+      removeEventListener: () => {
+        listener = undefined;
+      },
+    };
+    const target = { postMessage: vi.fn<TruapiPortTarget['postMessage']>() };
+    const origin = 'https://paseo.fyi';
+    const connect = (port: MessagePort): Promise<MessagePort> => {
+      const waiting = waitForTruapiPort({ scope, target, parentOrigin: origin });
+      listener?.({ source: target, origin, data: { type: 'truapi-init' }, ports: [port] });
+      return waiting;
+    };
+
+    try {
+      // When
+      const initial = await connect(first.port1);
+      const relaunched = await connect(second.port1);
+
+      // Then
+      expect(initial).toBe(first.port1);
+      expect(relaunched).toBe(second.port1);
+      expect(target.postMessage.mock.calls[1]?.[0]).not.toEqual(target.postMessage.mock.calls[0]?.[0]);
+    } finally {
+      first.port1.close();
+      first.port2.close();
+      second.port1.close();
+      second.port2.close();
+    }
   });
 
   it('fails closed when the Host port is absent', async () => {
@@ -865,7 +903,7 @@ describe('PolkaVM host-frame transport', () => {
     } satisfies TruapiPortScope;
     const target = { postMessage: vi.fn() } satisfies TruapiPortTarget;
     const parentOrigin = 'https://chinpokomon-polkavm.westendli.dev';
-    await expect(waitForTruapiPort(scope, target, parentOrigin, 0)).rejects.toThrow(
+    await expect(waitForTruapiPort({ scope, target, parentOrigin, timeoutMs: 0 })).rejects.toThrow(
       /TrUAPI Host port was not available/,
     );
   });

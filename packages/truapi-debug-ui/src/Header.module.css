@@ -1,0 +1,29 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* One line on every dock. The tabs scroll when they run out of room, so the window controls stay in reach. */
+.header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--td-line);
+  background: var(--td-bg-raised);
+  white-space: nowrap;
+  grid-area: header;
+}
+
+/* A narrow panel, a phone's or the right dock's, tightens the header to leave the tabs room. */
+@container td-panel (max-width: 560px) {
+  .header {
+    padding: 0 8px;
+  }
+}
+
+/* On a phone the panel always docks at the bottom, so the dock button goes. */
+@media (max-width: 560px) {
+  /* Two classes, so it wins over the button's own display. */
+  .header .dock {
+    display: none;
+  }
+}

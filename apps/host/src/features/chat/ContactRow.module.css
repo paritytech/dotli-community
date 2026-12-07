@@ -1,0 +1,102 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.room {
+  display: flex;
+  flex-direction: column;
+}
+
+.room-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--sp-3);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--chat-fg-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.room-item:hover {
+  background: var(--fill);
+}
+.room-item:focus-visible {
+  outline: var(--chrome-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Stretched, so the divider above it sits on the row's top edge whatever the avatar's height. */
+.text {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: stretch;
+  justify-content: center;
+  min-width: 0;
+}
+
+/* Between rows, inset past the avatar as far as the text starts. */
+.room + .room .text::before {
+  position: absolute;
+  top: calc(-1 * var(--sp-3));
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--chat-line);
+  content: '';
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.room-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  flex-shrink: 0;
+  color: var(--chat-fg-secondary);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-body);
+  white-space: nowrap;
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--chat-fg-secondary);
+  font-size: var(--fs-body);
+  line-height: var(--lh-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-unread {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  min-width: 20px;
+  padding: var(--sp-hair) var(--sp-1);
+  border-radius: var(--r-full);
+  background: var(--chat-bg-unread);
+  color: var(--chat-fg-inverted);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  text-align: center;
+}

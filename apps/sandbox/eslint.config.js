@@ -4,7 +4,7 @@
 /// <reference types="node" />
 
 import { defineConfig } from 'eslint/config';
-import { config } from '@config/eslint/vite';
+import { config, importBans, onlyAllowedScopes } from '@config/eslint/vite';
 
 export default defineConfig([
   // Byte-pinned upstream runtime assets are attested by the runtime sync check.
@@ -17,4 +17,39 @@ export default defineConfig([
       },
     },
   },
+  ...importBans([
+    onlyAllowedScopes(
+      [
+        '@dotli/config',
+        '@dotli/content',
+        '@dotli/metrics',
+        '@dotli/sandbox-wire',
+        '@dotli/truapi-debug',
+        '@parity/polkavm-browser-runtime',
+        '@dotli/shared',
+        '@dotli/ui',
+        '@config/eslint',
+        '@config/vite',
+      ],
+      'The sandbox renders a product, and never takes the runtime, the chains or the storage.',
+    ),
+    {
+      regex: '^@dotli/truapi-debug$',
+      allowTypeImports: true,
+      message: 'Debug instrumentation stays in the host.',
+    },
+    {
+      regex: '^@dotli/truapi-debug/',
+      message: 'Only public debug DTOs cross into the sandbox.',
+    },
+    {
+      regex: '^@parity/polkavm-browser-runtime$',
+      allowTypeImports: true,
+      message: 'The sandbox loads its renderer from the attested worker files.',
+    },
+    {
+      regex: '^@parity/polkavm-browser-runtime/(?!file-input-router$)',
+      message: 'Only the public file input router is bundled by the sandbox.',
+    },
+  ]),
 ]);

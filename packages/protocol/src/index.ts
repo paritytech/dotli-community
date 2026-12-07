@@ -2,86 +2,62 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export {
+  SHARED_AUTH_KEY_PREFIX,
   SHARED_CORE_SESSION_KEY,
   buildSharedAuthStorageKey,
-  buildSharedModeStorageKey,
-  isSharedAuthOriginAllowed,
-  isSharedAuthRequestMethod,
   isSharedAuthSiteId,
-  isSharedModeRequestMethod,
-  isSharedWalletRequestMethod,
   isValidSharedAuthKey,
+} from './sharedAuthKeys.js';
+export {
+  SHARED_MODE_KEY_PREFIX,
+  buildSharedModeStorageKey,
+  isSharedModeRequestMethod,
   isValidSharedModeKey,
-  type SharedWalletRequestMethod,
-} from './auth-storage.js';
-export { requireBrokerLocalProvider, type ChainBrokerManager, type StringJsonRpcConnection } from './broker.js';
+} from './sharedModeKeys.js';
+export { isSharedAuthOriginAllowed } from './isSharedAuthOriginAllowed.js';
+export { getProtocolOrigin } from './getProtocolOrigin.js';
+export type { ProtocolClient } from './createProtocolClient.js';
+export { getProtocolClient } from './createProtocolClient.js';
+export type { ProtocolFrameConfig, ProtocolStatus } from './frameTypes.js';
+export { isFrameDown } from './frameTypes.js';
+export { getBackendOfFrameMode } from './getBackendOfFrameMode.js';
+export { isRemoteChainConnectable } from './isRemoteChainConnectable.js';
+export { isRemoteChainSupported } from './isRemoteChainSupported.js';
+export type { RemoteChainProvider } from './createRemoteChains.js';
+export type { LocalWalletReadResult, SharedStoreStatus } from './createSharedStore.js';
 export {
-  CHAIN_HALTED_ERROR_DATA,
-  chainHaltedError,
-  ChainHaltError,
-  haltReasonOf,
-  type RemoteChainHalt,
-} from './chain-halted.js';
-export {
-  createChainPool,
-  type ChainActivity,
-  type ChainPool,
-  type ChainPoolWatcher,
-  type LeaseProvider,
-} from './chain-pool.js';
-export {
-  clearSharedAuthStorage,
-  compareExchangeSharedAuthStorage,
-  clearSharedModeStorage,
-  forgetSharedLocalWallet,
-  readSharedLocalWallet,
-  saveSharedLocalWallet,
-  updateSharedLocalWalletIdentity,
-  createRemoteChainProvider,
-  ensureProtocolFrame,
-  getProtocolOrigin,
-  getSharedStoreStatus,
-  getSmoldotDbOutcome,
-  isProtocolBooting,
-  isProtocolReady,
-  isRemoteChainConnectable,
-  isRemoteChainSupported,
-  onProtocolChainDetail,
-  onProtocolChainSync,
-  onProtocolNetBytes,
-  onProtocolReady,
-  readSharedAuthStorage,
-  readSharedModeStorage,
-  requestCoreCustody,
-  resetProtocolFrame,
-  resolveDotNameRemote,
-  resolveExecutableManifestRemote,
-  resolveOwnerRemote,
-  resolveRootManifestRemote,
-  setProtocolSubMode,
-  type SharedStoreStatus,
-  subscribeSharedAuthStorage,
-  subscribeSharedStoreStatus,
-  type RemoteChainProvider,
-  warmupProtocol,
-  writeSharedAuthStorage,
-  writeSharedModeStorage,
-} from './client.js';
-export {
-  CORE_CUSTODY_BUSY_ERROR,
-  isCoreCustodyOperation,
-  localWalletCustodyId,
-  type CoreCustodyOperation,
-} from './core-custody.js';
-export { ProtocolFatalError, ProtocolInitFailedError } from './errors.js';
-export {
-  getRequestSyncTimeoutMs,
-  isProtocolEnvelope,
-  type LocalWalletIdentity,
-  type LocalWalletReadResult,
-  type ProtocolEnvelope,
-  type ProtocolRequestEnvelope,
-  type ProtocolRequestMap,
-  type SmoldotDbChain,
-  type SmoldotDbOutcome,
-} from './messages.js';
+  ProtocolFatalError,
+  ProtocolInitFailedError,
+  ProtocolPortReleasedError,
+  ProtocolVersionMismatchError,
+  fromTransportError,
+  getFailure,
+  toFrameStatusEnd,
+  toRemoteEnd,
+} from './errors.js';
+export type { TelemetryEvent } from './codecValues.js';
+export type {
+  DomainFailure,
+  FrameFailure,
+  LocalWalletIdentity,
+  LocalWalletRead,
+  ProtocolContext,
+  ProtocolHandler,
+  ProtocolHello,
+  ProtocolSchema,
+  ProtocolServing,
+  ProtocolTransport,
+  RemoteFailure,
+  SharedAuthChange,
+  SubscriptionEnd,
+} from './schema.js';
+export { isLocalWalletEntropy, isLocalWalletIdentity, protocolSchema } from './schema.js';
+export type { CallName, MethodPolicy } from './methodPolicy.js';
+export { getBudget, getCallName, getPolicy } from './methodPolicy.js';
+export type { FrameStatus, FrameStatusEnd, FrameStatusSink } from './createFrameStatus.js';
+export { createFrameStatus } from './createFrameStatus.js';
+export { createEndListeners } from './createEndListeners.js';
+export { createWireReport } from './createWireReport.js';
+export { CORE_CUSTODY_BUSY_ERROR, isCoreCustodyOperation, localWalletCustodyId } from './core-custody.js';
+export type { CoreCustodyOperation } from './core-custody.js';
+export { CUSTODY_REQUEST, CUSTODY_TIMEOUT_MS } from './requestFrameCustody.js';

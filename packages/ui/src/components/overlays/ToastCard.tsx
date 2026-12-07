@@ -3,12 +3,14 @@
 
 import { createEffect, createMemo, createSignal, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { dismissToast, removeToast, type ToastEntry } from '../../state/toasts.js';
+import { toasts, type ToastEntry } from '../../page/state/createToasts.js';
+import { toastIcon } from './toastIcon.js';
 import { Button } from '../primitives/Button.js';
-import { CloseIcon, IconButton } from '../primitives/IconButton.js';
+import { CloseIcon } from '../icons/CloseIcon.js';
+import { IconButton } from '../primitives/IconButton.js';
 import s from './ToastCard.module.css';
 
-export interface ToastCardProps {
+export type ToastCardProps = {
   entry: ToastEntry;
   hidden: boolean;
   /** Place in the collapsed pile, 0 for the newest. */
@@ -16,11 +18,13 @@ export interface ToastCardProps {
   expanded: boolean;
   /** The stack holds one live toast, which keeps its close button while piled. */
   single: boolean;
-}
+};
 
 export function ToastCard(props: ToastCardProps): JSX.Element {
   // The stack keys cards by id, so it never changes.
   const id = untrack(() => props.entry.id);
+  // A toast keeps the icon it shows first.
+  const Icon = untrack(() => toastIcon(props.entry));
   const [entering, setEntering] = createSignal(true);
   // A leaving card keeps the layout it had when it started to leave.
   const hidden = createMemo<boolean>(prev => (props.entry.leaving ? (prev ?? false) : props.hidden));
@@ -31,59 +35,49 @@ export function ToastCard(props: ToastCardProps): JSX.Element {
     () => props.entry.leaving && hidden(),
     removeNow => {
       if (removeNow) {
-        removeToast(id);
+        toasts.remove(id);
       }
     },
   );
 
   return (
     <div
-      class={[s['card'], props.expanded ? s['expanded'] : s['stacked'], props.single && s['single']]}
+      class={s['card']}
+      data-layout={props.expanded ? 'expanded' : 'stacked'}
+      data-piled={!props.expanded && !props.single ? '' : undefined}
+      data-depth={String(depth())}
       data-testid="notif-card"
       data-id={String(id)}
       data-entering={entering() ? '' : undefined}
       data-leaving={props.entry.leaving ? '' : undefined}
       data-hidden={hidden() ? '' : undefined}
-      style={{ '--i': String(depth()) }}
       onAnimationEnd={() => {
         if (props.entry.leaving) {
-          removeToast(id);
+          toasts.remove(id);
         } else {
           setEntering(false);
         }
       }}
     >
-      <div
-        class={s['icon']}
-        data-testid="notif-icon"
-        data-tone={props.entry.tone}
-        // eslint-disable-next-line solid/no-innerhtml -- trusted SVG from host code
-        innerHTML={props.entry.icon}
-      />
+      <div class={s['icon']} data-testid="notif-icon" data-tone={props.entry.tone}>
+        <Icon class={s['iconGlyph']} />
+      </div>
       <div class={s['text']} data-testid="notif-text">
         <span class={s['title']} data-testid="notif-title">
           {props.entry.label}
         </span>
         <Show
-          when={props.entry.onActivate}
+          when={props.entry.deeplink}
           fallback={
             <span class={s['body']} data-testid="notif-body">
               {props.entry.text}
             </span>
           }
         >
-          {activate => (
-            <button
-              type="button"
-              class={s['body']}
-              data-testid="notif-body"
-              onClick={event => {
-                event.stopPropagation();
-                activate()();
-              }}
-            >
+          {href => (
+            <a class={s['body']} data-testid="notif-body" href={href()} target="_blank" rel="noopener">
               {props.entry.text}
-            </button>
+            </a>
           )}
         </Show>
       </div>
@@ -109,7 +103,7 @@ export function ToastCard(props: ToastCardProps): JSX.Element {
         aria-label="Dismiss"
         onClick={event => {
           event.stopPropagation();
-          dismissToast(id);
+          toasts.dismiss(id);
         }}
       >
         <CloseIcon />
