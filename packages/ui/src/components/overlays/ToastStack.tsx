@@ -1,42 +1,37 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createEffect, createMemo, For, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, For, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { dismissAllToasts, setToastsExpanded, toastsStore } from '../../state/toasts.js';
-import { useStore } from '../use-store.js';
-import { CloseIcon } from '../primitives/IconButton.js';
+import { EMPTY_TOASTS, toasts } from '../../page/state/createToasts.js';
+import { useStore } from '@dotli/stores-solid';
 import { ToastCard } from './ToastCard.js';
+import { getPileDepths, isScrollingToNewest, getVisibleToasts } from './toastPile.js';
 import s from './ToastStack.module.css';
 
-const MAX_STACK = 3;
-
+/**
+ * The page's toasts as a stack that a click expands and an outside click or the window's blur collapses. Showing it
+ * starts the countdowns.
+ */
 export function ToastStack(): JSX.Element {
-  const items = useStore(toastsStore, state => state.items);
-  const expanded = useStore(toastsStore, state => state.expanded);
+  const items = useStore(toasts.store, state => state.items, { initial: EMPTY_TOASTS });
+  const expanded = useStore(toasts.store, state => state.expanded, { initial: EMPTY_TOASTS });
   let root: HTMLDivElement | undefined;
   let cards: HTMLDivElement | undefined;
 
+  // Countdowns start only once a view shows the toasts.
+  onSettled(toasts.show);
+
   // Worked out once per update, not once per card.
-  const active = createMemo(() => items().filter(t => !t.leaving));
-  const visible = createMemo(() => (expanded() ? active() : active().slice(-MAX_STACK)));
-  // Depth in the collapsed pile, 0 for the newest. A card missing from the map is hidden behind the pile.
-  const depths = createMemo(() => {
-    const shown = visible();
-    const collapsed = !expanded();
-    const map = new Map<number, number>();
-    shown.forEach((t, i) => {
-      map.set(t.id, collapsed ? shown.length - 1 - i : 0);
-    });
-    return map;
-  });
+  const active = createMemo(() => items().filter(toast => !toast.leaving));
+  const visible = createMemo(() => getVisibleToasts(active(), expanded()));
+  const depths = createMemo(() => getPileDepths(visible(), expanded()));
   const many = createMemo(() => active().length > 1);
 
-  // Only a new toast scrolls to the newest card, not a dismissal or an unrelated write.
   createEffect(
     () => items().length,
     (count, previous) => {
-      if (previous !== undefined && count > previous && cards !== undefined && untrack(expanded)) {
+      if (cards !== undefined && isScrollingToNewest({ count, previous, expanded: untrack(expanded) })) {
         cards.scrollTop = cards.scrollHeight;
       }
     },
@@ -49,54 +44,62 @@ export function ToastStack(): JSX.Element {
     if (cards !== undefined) {
       cards.scrollTop = cards.scrollHeight;
     }
-    const onOutsideClick = (event: MouseEvent): void => {
-      if (root !== undefined && !root.contains(event.target as Node)) {
-        setToastsExpanded(false);
+    function collapseOnOutsideClick(event: MouseEvent): void {
+      const target = event.target;
+      if (root !== undefined && !(target instanceof Node && root.contains(target))) {
+        toasts.setExpanded(false);
       }
-    };
-    const onBlur = (): void => {
-      setToastsExpanded(false);
-    };
-    document.addEventListener('click', onOutsideClick, true);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      document.removeEventListener('click', onOutsideClick, true);
-      window.removeEventListener('blur', onBlur);
-    };
+    }
+    function collapseOnBlur(): void {
+      toasts.setExpanded(false);
+    }
+    document.addEventListener('click', collapseOnOutsideClick, true);
+    window.addEventListener('blur', collapseOnBlur);
+    return stopCollapsing;
+
+    function stopCollapsing(): void {
+      document.removeEventListener('click', collapseOnOutsideClick, true);
+      window.removeEventListener('blur', collapseOnBlur);
+    }
   });
 
-  const onStackClick = (event: MouseEvent): void => {
-    const target = event.target as HTMLElement;
-    if (!expanded() && many() && cards !== undefined && cards.contains(target) && target.closest('button') === null) {
-      setToastsExpanded(true);
+  function expandOnStackClick(event: MouseEvent): void {
+    const target = event.target;
+    if (
+      !expanded() &&
+      many() &&
+      cards !== undefined &&
+      target instanceof Element &&
+      cards.contains(target) &&
+      target.closest('a') === null
+    ) {
+      toasts.setExpanded(true);
     }
-  };
+  }
 
   return (
     <Show when={items().length > 0}>
       <div
-        ref={el => {
-          root = el;
+        ref={element => {
+          root = element;
         }}
         class={s['stack']}
         data-chrome=""
         data-testid="notif-stack"
         data-expanded={expanded() ? '' : undefined}
-        onClick={onStackClick}
+        onClick={expandOnStackClick}
       >
         <div
-          ref={el => {
-            cards = el;
+          ref={element => {
+            cards = element;
           }}
           class={s['cards']}
           data-testid="notif-cards"
           role="status"
           aria-live="polite"
-          style={{
-            cursor: !expanded() && many() ? 'pointer' : '',
-          }}
+          data-expandable={!expanded() && many() ? '' : undefined}
         >
-          <For each={items()} keyed={t => t.id}>
+          <For each={items()} keyed={toast => toast.id}>
             {entry => (
               <ToastCard
                 entry={entry()}
@@ -108,19 +111,23 @@ export function ToastStack(): JSX.Element {
             )}
           </For>
         </div>
+        {/* Each card is read as it comes, so the count is for the eye only. */}
+        <span class={s['count']} data-testid="notif-count" aria-hidden="true" hidden={expanded() || !many()}>
+          {active().length}
+        </span>
+        {/* Over the expanded list only. A collapsed pile closes its toasts one at a time, through the front card. */}
         <button
           type="button"
           class={s['closeAll']}
           data-testid="notif-close-all"
-          aria-label="Dismiss all"
-          style={{ display: many() ? '' : 'none' }}
+          hidden={!expanded() || !many()}
           onClick={event => {
             event.stopPropagation();
-            dismissAllToasts();
-            setToastsExpanded(false);
+            toasts.dismissAll();
+            toasts.setExpanded(false);
           }}
         >
-          <CloseIcon />
+          Clear all
         </button>
       </div>
     </Show>

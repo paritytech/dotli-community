@@ -1,0 +1,65 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The prompt's own parts, inside a modal that draws its own frame. */
+
+/* The notice's glyph takes the text's colour. */
+.warning {
+  color: var(--chrome-warn-text);
+}
+
+/* The instruction reads as the body's own text, as it is what the prompt asks. */
+.caption {
+  margin: 0;
+  text-wrap: balance;
+}
+.error {
+  margin: 0;
+  color: var(--chrome-err-text);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-body);
+}
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--h-control-sm);
+  margin: 0;
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-full);
+  outline: none;
+  background: var(--chrome-well);
+  box-shadow: var(--chrome-shadow-inset);
+  color: var(--chrome-text);
+  font: var(--fw-regular) var(--fs-body) / 1 var(--font-sans);
+}
+.input::placeholder {
+  color: var(--chrome-text-muted);
+  opacity: 1;
+}
+/* The board's ring sits flush on the pill. */
+.input:focus-visible {
+  outline: var(--chrome-focus-ring);
+  outline-offset: 0;
+}
+/* Inside the pill, so it still shows within the focus ring. */
+.input[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1px var(--chrome-err);
+}
+/* The ring takes the error's colour, so a focused invalid field does not read as two states. */
+.input[aria-invalid='true']:focus-visible {
+  outline-color: var(--chrome-err);
+}
+
+@media (max-width: 560px) {
+  .input {
+    height: var(--h-control);
+    padding: 0 var(--sp-5);
+  }
+}

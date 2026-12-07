@@ -1,14 +1,16 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-interface TouchCallbacks {
+import { log } from '@dotli/shared';
+
+type TouchCallbacks = {
   activate: (event: PointerEvent) => void;
   key: (code: string, down: boolean) => void;
   button: (button: number, down: boolean) => void;
   look: (x: number, y: number) => void;
-}
+};
 
-interface TouchControl {
+type TouchControl = {
   element: HTMLButtonElement;
   pointers: Set<number>;
   code?: string;
@@ -20,14 +22,19 @@ interface TouchControl {
     centerY: number;
     radius: number;
   };
-}
+};
 
-export interface PolkaVmTouchControls {
+type ControlSpec = { name: string; label: string; text: string } & Pick<TouchControl, 'code' | 'button'>;
+
+const movementDirections = ['KeyW', 'KeyS', 'KeyA', 'KeyD'] as const;
+const menuDirections = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const;
+
+export type PolkaVmTouchControls = {
   setEnabled: (enabled: boolean) => void;
   setPlaying: (playing: boolean) => void;
   reset: () => void;
   cleanup: () => void;
-}
+};
 
 /** The caller owns eligibility, pause state and the guest's capture state. */
 export function installPolkaVmTouchControls(
@@ -175,7 +182,7 @@ export function installPolkaVmTouchControls(
   let frame = 0;
   let lastFrame = 0;
 
-  function addControl(name: string, label: string, text: string, code?: string, button?: number): TouchControl {
+  function addControl({ name, label, text, code, button }: ControlSpec, group = root): TouchControl {
     const element = document.createElement('button');
     element.type = 'button';
     element.dataset['touchControl'] = name;
@@ -193,12 +200,16 @@ export function installPolkaVmTouchControls(
       control.button = button;
     }
     byElement.set(element, control);
-    root.append(element);
+    group.append(element);
     return control;
   }
 
   for (const kind of ['move', 'look'] as const) {
-    const control = addControl(kind, kind === 'move' ? 'Movement joystick' : 'Look joystick', '');
+    const control = addControl({
+      name: kind,
+      label: kind === 'move' ? 'Movement joystick' : 'Look joystick',
+      text: '',
+    });
     const label = document.createElement('span');
     label.className = 'pvm-touch-stick-label';
     label.textContent = kind.toUpperCase();
@@ -220,37 +231,27 @@ export function installPolkaVmTouchControls(
       group.dataset['side'] = side;
       root.append(group);
     }
-    const action = (
-      group: HTMLElement,
-      name: string,
-      label: string,
-      text: string,
-      code?: string,
-      button?: number,
-    ): void => {
-      group.append(addControl(name, label, text, code, button).element);
-    };
-    action(left, 'grenade', 'Throw grenade (G)', 'GRENADE', 'KeyG');
-    action(left, 'crouch', 'Crouch (hold C)', 'CROUCH', 'KeyC');
-    action(left, 'zoom', 'Zoom (Z)', 'ZOOM', 'KeyZ');
-    action(left, 'white', 'White button (Q)', 'WHITE', 'KeyQ');
-    action(left, 'black', 'Black button (X)', 'BLACK', 'KeyX');
-    action(left, 'pause', 'Pause (Escape)', 'PAUSE', 'Escape');
-    action(right, 'fire', 'Fire (hold)', 'FIRE', undefined, 1);
-    action(right, 'jump', 'Jump (Space)', 'JUMP', 'Space');
-    action(right, 'melee', 'Melee (F)', 'MELEE', 'KeyF');
-    action(right, 'reload', 'Reload or use (hold E)', 'USE', 'KeyE');
-    action(right, 'weapon', 'Switch weapon (Tab)', 'WEAPON', 'Tab');
-    action(right, 'view', 'Back button (F1)', 'BACK', 'F1');
-    action(left, 'back', 'Back (Backspace)', 'BACK', 'Backspace');
-    action(right, 'accept', 'Accept (Enter)', 'ACCEPT', 'Enter');
+    addControl({ name: 'grenade', label: 'Throw grenade (G)', text: 'GRENADE', code: 'KeyG' }, left);
+    addControl({ name: 'crouch', label: 'Crouch (hold C)', text: 'CROUCH', code: 'KeyC' }, left);
+    addControl({ name: 'zoom', label: 'Zoom (Z)', text: 'ZOOM', code: 'KeyZ' }, left);
+    addControl({ name: 'white', label: 'White button (Q)', text: 'WHITE', code: 'KeyQ' }, left);
+    addControl({ name: 'black', label: 'Black button (X)', text: 'BLACK', code: 'KeyX' }, left);
+    addControl({ name: 'pause', label: 'Pause (Escape)', text: 'PAUSE', code: 'Escape' }, left);
+    addControl({ name: 'fire', label: 'Fire (hold)', text: 'FIRE', button: 1 }, right);
+    addControl({ name: 'jump', label: 'Jump (Space)', text: 'JUMP', code: 'Space' }, right);
+    addControl({ name: 'melee', label: 'Melee (F)', text: 'MELEE', code: 'KeyF' }, right);
+    addControl({ name: 'reload', label: 'Reload or use (hold E)', text: 'USE', code: 'KeyE' }, right);
+    addControl({ name: 'weapon', label: 'Switch weapon (Tab)', text: 'WEAPON', code: 'Tab' }, right);
+    addControl({ name: 'view', label: 'Back button (F1)', text: 'BACK', code: 'F1' }, right);
+    addControl({ name: 'back', label: 'Back (Backspace)', text: 'BACK', code: 'Backspace' }, left);
+    addControl({ name: 'accept', label: 'Accept (Enter)', text: 'ACCEPT', code: 'Enter' }, right);
   } else {
-    addControl('fire', 'Fire (hold)', 'FIRE', undefined, 1);
-    addControl('grapple', 'Grapple (hold Q)', 'GRAPPLE', 'KeyQ');
-    addControl('jump', 'Jump (Space)', 'JUMP', 'Space');
-    addControl('reload', 'Reload (R)', 'RELOAD', 'KeyR');
-    addControl('start', 'Start or continue (Enter)', 'START', 'Enter');
-    addControl('run', 'Run (hold Shift)', 'RUN', 'ShiftLeft');
+    addControl({ name: 'fire', label: 'Fire (hold)', text: 'FIRE', button: 1 });
+    addControl({ name: 'grapple', label: 'Grapple (hold Q)', text: 'GRAPPLE', code: 'KeyQ' });
+    addControl({ name: 'jump', label: 'Jump (Space)', text: 'JUMP', code: 'Space' });
+    addControl({ name: 'reload', label: 'Reload (R)', text: 'RELOAD', code: 'KeyR' });
+    addControl({ name: 'start', label: 'Start or continue (Enter)', text: 'START', code: 'Enter' });
+    addControl({ name: 'run', label: 'Run (hold Shift)', text: 'RUN', code: 'ShiftLeft' });
   }
   surface.append(root);
 
@@ -310,6 +311,20 @@ export function installPolkaVmTouchControls(
     }
   }
 
+  function updateAim(x: number, y: number, magnitude: number): void {
+    if (magnitude <= 0.14) {
+      stopAim();
+      return;
+    }
+    const strength = (magnitude - 0.14) / (0.86 * magnitude);
+    aimX = x * strength;
+    aimY = y * strength;
+    if (!frame) {
+      lastFrame = window.performance.now();
+      frame = window.requestAnimationFrame(aimTick);
+    }
+  }
+
   function updateStick(control: TouchControl, event: PointerEvent): void {
     const stick = control.stick;
     if (stick === undefined) {
@@ -326,24 +341,13 @@ export function installPolkaVmTouchControls(
     if (stick.kind === 'move') {
       const moving = distance > 0.22;
       const magnitude = Math.hypot(x, y) || 1;
-      const menu = profile === 'halo' && !playing;
-      moveKey(control, menu ? 'ArrowUp' : 'KeyW', moving && y / magnitude < -0.38);
-      moveKey(control, menu ? 'ArrowDown' : 'KeyS', moving && y / magnitude > 0.38);
-      moveKey(control, menu ? 'ArrowLeft' : 'KeyA', moving && x / magnitude < -0.38);
-      moveKey(control, menu ? 'ArrowRight' : 'KeyD', moving && x / magnitude > 0.38);
+      const [up, down, left, right] = profile === 'halo' && !playing ? menuDirections : movementDirections;
+      moveKey(control, up, moving && y / magnitude < -0.38);
+      moveKey(control, down, moving && y / magnitude > 0.38);
+      moveKey(control, left, moving && x / magnitude < -0.38);
+      moveKey(control, right, moving && x / magnitude > 0.38);
     } else {
-      const magnitude = Math.min(distance, 1);
-      if (magnitude <= 0.14) {
-        stopAim();
-      } else {
-        const strength = (magnitude - 0.14) / (0.86 * magnitude);
-        aimX = x * strength;
-        aimY = y * strength;
-        if (!frame) {
-          lastFrame = window.performance.now();
-          frame = window.requestAnimationFrame(aimTick);
-        }
-      }
+      updateAim(x, y, Math.min(distance, 1));
     }
   }
 
@@ -418,14 +422,40 @@ export function installPolkaVmTouchControls(
     }
   }
 
+  function activateControl(control: TouchControl, event: PointerEvent): void {
+    const first = control.pointers.size === 0;
+    control.pointers.add(event.pointerId);
+    active(control, true);
+    try {
+      control.element.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // Window listeners still release contacts if the browser refuses capture.
+      log.warn('Could not capture the PolkaVM touch control pointer', error);
+    }
+    if (control.stick) {
+      const bounds = control.element.getBoundingClientRect();
+      control.stick.centerX = bounds.left + bounds.width / 2;
+      control.stick.centerY = bounds.top + bounds.height / 2;
+      control.stick.radius = Math.max(1, Math.min(bounds.width, bounds.height) * 0.34);
+      updateStick(control, event);
+    } else if (first) {
+      if (control.code !== undefined) {
+        callbacks.key(control.code, true);
+      }
+      if (control.button !== undefined) {
+        callbacks.button(control.button, true);
+      }
+    }
+  }
+
   function pointerDown(event: PointerEvent): void {
     consume(event);
     if (!acceptsInput() || event.button !== 0) {
       return;
     }
-    const target = event.target as Element;
-    const element = target.closest('[data-touch-control]');
-    const control = element ? byElement.get(element) : undefined;
+    const target = event.target;
+    const element = target instanceof window.Element ? target.closest('[data-touch-control]') : null;
+    const control = element === null ? undefined : byElement.get(element);
     if (!control || pointers.has(event.pointerId)) {
       return;
     }
@@ -442,29 +472,7 @@ export function installPolkaVmTouchControls(
     if (event.pointerType === 'touch') {
       touchPointers.set(event.pointerId, event.timeStamp);
     }
-    const first = control.pointers.size === 0;
-    control.pointers.add(event.pointerId);
-    active(control, true);
-    try {
-      control.element.setPointerCapture(event.pointerId);
-    } catch (error) {
-      // Window listeners still release contacts if the browser refuses capture.
-      console.warn('Could not capture the PolkaVM touch control pointer', error);
-    }
-    if (control.stick) {
-      const bounds = control.element.getBoundingClientRect();
-      control.stick.centerX = bounds.left + bounds.width / 2;
-      control.stick.centerY = bounds.top + bounds.height / 2;
-      control.stick.radius = Math.max(1, Math.min(bounds.width, bounds.height) * 0.34);
-      updateStick(control, event);
-    } else if (first) {
-      if (control.code !== undefined) {
-        callbacks.key(control.code, true);
-      }
-      if (control.button !== undefined) {
-        callbacks.button(control.button, true);
-      }
-    }
+    activateControl(control, event);
   }
 
   function pointerMove(event: PointerEvent): void {
@@ -604,13 +612,14 @@ export function installPolkaVmTouchControls(
         const name = control.element.dataset['touchControl'];
         const menuOnly = name === 'accept' || name === 'back';
         control.element.hidden = name !== 'move' && (menuOnly ? playing : !playing);
-        if (control.stick?.kind === 'move') {
-          const label = control.element.querySelector('.pvm-touch-stick-label');
-          if (label) {
-            label.textContent = playing ? 'MOVE' : 'MENU';
-          }
-          control.element.setAttribute('aria-label', playing ? 'Movement joystick' : 'Menu directions');
+        if (name !== 'move') {
+          continue;
         }
+        const label = control.element.querySelector('.pvm-touch-stick-label');
+        if (label) {
+          label.textContent = playing ? 'MOVE' : 'MENU';
+        }
+        control.element.setAttribute('aria-label', playing ? 'Movement joystick' : 'Menu directions');
       }
     },
     reset,

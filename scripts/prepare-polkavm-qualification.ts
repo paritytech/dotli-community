@@ -8,13 +8,13 @@ import { dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-interface ArtifactPins {
+type ArtifactPins = {
   cid: string;
   carSha256: string;
   manifestSha256: string;
   programSha256: string;
-}
-interface QualificationLock {
+};
+type QualificationLock = {
   schemaVersion: number;
   source: { repository: string; revision: string; guestSdkRevision: string };
   build: {
@@ -32,20 +32,20 @@ interface QualificationLock {
   };
   tools?: Record<string, string>;
   artifacts?: Record<FixtureName, ArtifactPins>;
-}
+};
 type FixtureName = 'playground' | 'freedoom1' | 'freedoom2';
-interface Fixture extends ArtifactPins {
+type Fixture = {
   car: string;
   manifest: string;
   productId: string;
   mountPath?: string;
-}
-interface Manifest {
+} & ArtifactPins;
+type Manifest = {
   $v: number;
   kind: string;
   runtime: { kind: string; abiVersion: number; entrypoint: string };
   capabilities: Record<string, unknown>;
-}
+};
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const lockPath = resolve(root, 'apps/host/tests/functional/fixtures/polkavm/qualification.lock.json');
@@ -81,7 +81,11 @@ if (!recordArtifacts && (!lock.artifacts || !lock.tools)) {
   );
 }
 
-function command(executable: string, args: string[], cwd = root, env = process.env, capture = false): string {
+function command(
+  executable: string,
+  args: string[],
+  { cwd = root, env = process.env, capture = false }: { cwd?: string; env?: NodeJS.ProcessEnv; capture?: boolean } = {},
+): string {
   const result = spawnSync(executable, args, { cwd, env, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' });
   if (result.error) {
     throw result.error;
@@ -105,7 +109,7 @@ function equal(actual: unknown, expected: unknown, label: string): void {
   }
 }
 function executable(name: string): string {
-  return command('which', [name], root, process.env, true);
+  return command('which', [name], { capture: true });
 }
 
 await mkdir(cache, { recursive: true });
@@ -117,18 +121,22 @@ await mkdir(mutex).catch(() => {
 });
 try {
   if (source !== undefined) {
-    equal(command('git', ['rev-parse', 'HEAD'], source, process.env, true), lock.source.revision, 'Source revision');
     equal(
-      command('git', ['status', '--porcelain', '--untracked-files=normal'], source, process.env, true),
+      command('git', ['rev-parse', 'HEAD'], { cwd: source, capture: true }),
+      lock.source.revision,
+      'Source revision',
+    );
+    equal(
+      command('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: source, capture: true }),
       '',
       'Source checkout cleanliness',
     );
   } else {
     source = resolve(cache, 'repository.git');
     command('git', ['init', '--bare', source]);
-    command('git', ['fetch', '--depth=1', lock.source.repository, lock.source.revision], source);
+    command('git', ['fetch', '--depth=1', lock.source.repository, lock.source.revision], { cwd: source });
     equal(
-      command('git', ['rev-parse', 'FETCH_HEAD'], source, process.env, true),
+      command('git', ['rev-parse', 'FETCH_HEAD'], { cwd: source, capture: true }),
       lock.source.revision,
       'Fetched revision',
     );
@@ -136,7 +144,7 @@ try {
 
   // Archive the commit, not the working tree or ignored sibling build outputs.
   const archive = resolve(cache, 'source.tar');
-  command('git', ['archive', '--format=tar', `--output=${archive}`, lock.source.revision], source);
+  command('git', ['archive', '--format=tar', `--output=${archive}`, lock.source.revision], { cwd: source });
   await rm(build, { recursive: true, force: true });
   await rm(staging, { recursive: true, force: true });
   await mkdir(build, { recursive: true });
@@ -156,19 +164,15 @@ try {
   const tools = {
     platform: `${process.platform}-${process.arch}`,
     node: process.version,
-    npm: command('npm', ['--version'], root, process.env, true),
-    polkatool: command('polkatool', ['--version'], root, process.env, true),
-    clang: command(clang, ['--version'], root, process.env, true).split('\n', 1).join(''),
-    llvmAr: command(llvmAr, ['--version'], root, process.env, true),
-    llvmRanlib: command(llvmRanlib, ['--version'], root, process.env, true),
-    playgroundRustc: command(
-      'rustup',
-      ['run', lock.build.playgroundToolchain, 'rustc', '--version'],
-      root,
-      process.env,
-      true,
-    ),
-    doomRustc: command('rustup', ['run', lock.build.doomToolchain, 'rustc', '--version'], root, process.env, true),
+    npm: command('npm', ['--version'], { capture: true }),
+    polkatool: command('polkatool', ['--version'], { capture: true }),
+    clang: command(clang, ['--version'], { capture: true }).split('\n', 1).join(''),
+    llvmAr: command(llvmAr, ['--version'], { capture: true }),
+    llvmRanlib: command(llvmRanlib, ['--version'], { capture: true }),
+    playgroundRustc: command('rustup', ['run', lock.build.playgroundToolchain, 'rustc', '--version'], {
+      capture: true,
+    }),
+    doomRustc: command('rustup', ['run', lock.build.doomToolchain, 'rustc', '--version'], { capture: true }),
   };
   if (!tools.polkatool.endsWith(` ${lock.build.polkatoolVersion}`)) {
     throw new Error(`Requires polkatool ${lock.build.polkatoolVersion}`);
@@ -206,12 +210,15 @@ try {
     PVM_LLVM_RANLIB: llvmRanlib,
     FREEDOOM_ARCHIVE: resolve(cache, `freedoom-${lock.freedoom.version}.zip`),
     FREEDOOM_URL: lock.freedoom.url,
-    SOURCE_DATE_EPOCH: command('git', ['show', '-s', '--format=%ct', lock.source.revision], source, process.env, true),
+    SOURCE_DATE_EPOCH: command('git', ['show', '-s', '--format=%ct', lock.source.revision], {
+      cwd: source,
+      capture: true,
+    }),
     TZ: 'UTC',
     LC_ALL: 'C',
   };
-  command('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], build, env);
-  command(process.execPath, [resolve(build, 'node_modules/patch-package/index.js')], build, env);
+  command('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: build, env });
+  command(process.execPath, [resolve(build, 'node_modules/patch-package/index.js')], { cwd: build, env });
   const packagerManifest = JSON.parse(
     await readFile(resolve(build, 'node_modules/bulletin-deploy/package.json'), 'utf8'),
   ) as { version: string; exports: { '.': { import: string } } };
@@ -272,14 +279,14 @@ try {
     await rm(bundle, { recursive: true });
   }
 
-  command('bash', ['apps/pvm-truapi-playground/package.sh'], build, env);
+  command('bash', ['apps/pvm-truapi-playground/package.sh'], { cwd: build, env });
   await packageFixture('playground', 'pvm-truapi-playground.paseo');
   const uploads = {} as Record<'freedoom1' | 'freedoom2', { path: string; sha256: string }>;
   await mkdir(resolve(staging, 'uploads/LICENSES'), { recursive: true });
   for (const campaign of ['freedoom1', 'freedoom2'] as const) {
     // The same pinned engine selects the campaign by filename, not WAD bytes.
     // Each invocation creates a fresh bundle containing only the selected IWAD.
-    command('bash', ['scripts/package-doom-app.sh', 'doom', `${campaign}.wad`], build, env);
+    command('bash', ['scripts/package-doom-app.sh', 'doom', `${campaign}.wad`], { cwd: build, env });
     equal(await digest(env.FREEDOOM_ARCHIVE), lock.freedoom.archiveSha256, 'Freedoom archive');
     const wad = resolve(build, `apps/doom/bundle/game/${campaign}.wad`);
     const wadSha256 = await digest(wad);

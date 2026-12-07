@@ -4,13 +4,15 @@
 .card {
   /* The board's 8 px step on the narrower card. */
   --pile-step: 7px;
+  /* One row on a shared centre line. The text stacks in its own column, so a control taller than the title never
+     spreads the title from the body. */
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--sp-3);
   box-sizing: border-box;
   min-width: 0;
   margin: 0;
-  padding: 10px;
+  padding: var(--sp-2) var(--sp-3);
   border-radius: 20px;
   background: var(--chrome-glass);
   -webkit-backdrop-filter: var(--chrome-blur);
@@ -21,7 +23,7 @@
 }
 
 /* Collapsed cards pile in one cell, older ones behind. */
-.stacked {
+.card[data-layout='stacked'] {
   grid-area: 1 / 1;
   align-self: end;
   transform: translateY(calc(var(--i, 0) * -1 * var(--pile-step))) scale(calc(1 - var(--i, 0) * 0.04));
@@ -31,9 +33,20 @@
     filter var(--dur) ease;
 }
 
-.expanded {
+.card[data-layout='expanded'] {
   opacity: 1;
   transition: opacity var(--dur) ease;
+}
+
+/* How far back a piled card sits. A card past the third is hidden. */
+.card[data-depth='1'] {
+  --i: 1;
+}
+.card[data-depth='2'] {
+  --i: 2;
+}
+.card[data-depth='3'] {
+  --i: 3;
 }
 
 .card[data-hidden] {
@@ -44,81 +57,80 @@
   --tone: var(--chrome-info);
 }
 .icon {
-  display: grid;
+  display: flex;
   flex: none;
-  place-items: center;
-  box-sizing: border-box;
-  width: var(--sp-8);
-  height: var(--sp-8);
   margin: 0;
   padding: 0;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--tone) var(--chrome-tint), transparent);
   color: var(--tone);
 }
-/* Host icons are SVG strings without a size. */
-.icon svg {
-  width: 16px;
-  height: 16px;
+/* Sized here, whatever size it was drawn at. */
+.icon-glyph {
+  width: 20px;
+  height: 20px;
 }
 
+/* The line heights' own leading spaces the title from the body. */
 .text {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sp-hair);
+  align-items: flex-start;
   box-sizing: border-box;
   min-width: 0;
   margin: 0;
   padding: 0;
 }
 
+/* Up to two lines, so a long headline still reads whole. */
 .title {
+  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
   color: var(--chrome-text);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .body {
+  max-width: 100%;
   margin: 0;
   color: var(--chrome-text-muted);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-small);
   line-height: var(--lh-body);
 }
-/* A toast the app can be reopened from: its text is the button. Its hover,
-   underline and focus ring hug the text, not the card's width. */
-button.body {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
+/* Underlined at rest so it reads as a link. Its hover and focus ring hug the text, not the card's width. */
+a.body {
   border-radius: var(--r-hair);
-  background: none;
-  font-family: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-button.body:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-button.body:focus-visible {
+a.body:hover {
+  color: var(--chrome-text);
+}
+/* On its line box, whose leading already clears the text, so the ring stays off the title. */
+a.body:focus-visible {
   outline: var(--chrome-focus-ring);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 
 .action,
 .close {
   flex: none;
 }
+/* The action's ring, so the two read as one set of controls. */
+.close {
+  box-shadow: inset 0 0 0 1px var(--chrome-ring);
+}
 
-/* The stack's close-all badge stands in for the cards' close buttons. */
-.stacked:not(.single) .close {
+/* While cards pile up, only the front card keeps its close button. */
+.card[data-piled][data-depth='1'] .close,
+.card[data-piled][data-depth='2'] .close,
+.card[data-piled][data-depth='3'] .close {
   display: none;
 }
 
@@ -143,29 +155,17 @@ button.body:focus-visible {
   pointer-events: none;
 }
 
-/* PHONE_QUERY in phone-viewport.ts. */
 @media (max-width: 560px) {
   .card {
     --pile-step: var(--sp-2);
-    gap: var(--sp-3);
     padding: var(--sp-3);
     border-radius: var(--r-lg);
-  }
-  .icon {
-    width: var(--h-control-sm);
-    height: var(--h-control-sm);
-    border-radius: var(--r-sm);
-  }
-  .icon svg {
-    width: 20px;
-    height: 20px;
   }
 }
 
 /* Cards are removed on animationend, so the animations shrink instead of going away. */
 @media (prefers-reduced-motion: reduce) {
-  .stacked,
-  .expanded {
+  .card[data-layout] {
     transition: none;
   }
   .card[data-entering],

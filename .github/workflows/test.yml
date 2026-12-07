@@ -6,20 +6,21 @@ on:
   push:
     branches:
       - main
+  workflow_call:
 
 permissions:
   contents: read
   pull-requests: write
 
+# One group per PR, so a newer push cancels its older run. Each push to main gets its own group and always finishes.
 concurrency:
-  group: tests-${{ github.head_ref || github.ref }}
+  group: tests-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   unit:
     name: Unit
     runs-on: ubuntu-latest
-    if: ${{ github.event.sender.type != 'Bot' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,13 +32,12 @@ jobs:
         run: npm run check:polkavm-runtime
 
       - name: Run tests
-        run: npx turbo run test
+        run: npm test
 
-  # Stories run as browser tests. Playwright comes from apps/host's pin, which packages/ui matches.
+  # Stories run as browser tests. Playwright comes from apps/host's pin, which @config/storybook matches.
   stories:
     name: Stories
     runs-on: ubuntu-latest
-    if: ${{ github.event.sender.type != 'Bot' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,18 +46,39 @@ jobs:
         uses: ./.github/actions/setup-playwright
 
       - name: Run stories as tests
-        working-directory: packages/ui
         run: npm run test:stories
 
-      - name: Build Storybook
-        working-directory: packages/ui
-        run: npm run build-storybook
+  # One build for the suites below, as deployed: metrics on, so the functional suite can read the envelopes the
+  # preview server collects.
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: ./.github/actions/setup-node
+
+      # The networks, metrics on, and a dummy Sentry DSN, never dialled, as `tunnel: "/t"` keeps envelopes same-origin.
+      - name: Build
+        run: npm run build:test
+
+      - name: Upload the builds
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: apps/*/dist
+          # The host's .well-known files are dotfiles, which the action skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
   functional:
     name: Functional
     runs-on: ubuntu-latest
-    needs: unit
-    if: ${{ github.event.sender.type != 'Bot' }}
+    needs: [unit, build]
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,140 +86,56 @@ jobs:
       - name: Setup Playwright
         uses: ./.github/actions/setup-playwright
 
-      - name: Build
-        env:
-          # Required, or the host throws on boot and every test times out.
-          VITE_NETWORKS: paseo-next-v2,previewnet
-          # As deployed. network-transport.spec.ts skips itself without it.
-          VITE_METRICS: 'true'
-          # Sentry no-ops without a DSN. Never dialled, as `tunnel: "/t"` keeps envelopes same-origin.
-          VITE_SENTRY_DSN: http://publickey@127.0.0.1:5173/1
-        run: npx turbo run build
+      # The artifact's root is apps/, the common folder of its paths.
+      - name: Download the builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: apps
 
       - name: Run functional tests
         working-directory: apps/host
-        env:
-          VITE_METRICS: 'true'
-        run: npm run test:functional || true
+        run: npm run test:functional
 
-      - name: Apply functional threshold
-        working-directory: apps/host
-        run: |
-          TOTAL=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(any(.tests[]?.results[]?; .status != "skipped"))] | length' tests/functional/results.json)
-          if [ "$TOTAL" -lt 11 ]; then
-            echo "::error::expected at least 11 executed tests, got $TOTAL."
-            exit 1
-          fi
-          RUNTIME_EXECUTED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "polkavm.spec.ts" or .file == "chinpokomon.spec.ts") | select(any(.tests[]?.results[]?; .status != "skipped"))] | length' tests/functional/results.json)
-          RUNTIME_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select((.file == "polkavm.spec.ts" or .file == "chinpokomon.spec.ts") and .ok == false)] | length' tests/functional/results.json)
-          echo "Executed PolkaVM functional specs: $RUNTIME_EXECUTED"
-          echo "PolkaVM functional failures: $RUNTIME_FAILED"
-          if [ "$RUNTIME_EXECUTED" -lt 4 ]; then
-            echo "::error::expected at least 4 executed PolkaVM functional specs, got $RUNTIME_EXECUTED."
-            exit 1
-          fi
-          if [ "$RUNTIME_FAILED" -gt 0 ]; then
-            echo "::error::PolkaVM functional specs must have 0 failures"
-            exit 1
-          fi
-          UPGRADE_EXECUTED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "host-upgrade.spec.ts") | select(any(.tests[]?.results[]?; .status != "skipped"))] | length' tests/functional/results.json)
-          UPGRADE_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "host-upgrade.spec.ts" and .ok == false)] | length' tests/functional/results.json)
-          UPGRADE_SKIPPED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "host-upgrade.spec.ts") | .tests[]?.results[]? | select(.status == "skipped")] | length' tests/functional/results.json)
-          if [ "$UPGRADE_EXECUTED" -lt 2 ] || [ "$UPGRADE_FAILED" -gt 0 ] || [ "$UPGRADE_SKIPPED" -gt 0 ]; then
-            echo "::error::host-upgrade.spec.ts must execute its upgrade scenarios without failures or skips (executed: $UPGRADE_EXECUTED, failed: $UPGRADE_FAILED, skipped: $UPGRADE_SKIPPED)"
-            exit 1
-          fi
-          PWA_EXECUTED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "pwa-update.spec.ts") | select(any(.tests[]?.results[]?; .status != "skipped"))] | length' tests/functional/results.json)
-          PWA_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "pwa-update.spec.ts" and .ok == false)] | length' tests/functional/results.json)
-          echo "Executed service-worker recovery specs: $PWA_EXECUTED (failed: $PWA_FAILED)"
-          if [ "$PWA_EXECUTED" -lt 3 ] || [ "$PWA_FAILED" -gt 0 ]; then
-            echo "::error::all three service-worker update recovery paths must execute with 0 failures"
-            exit 1
-          fi
-          LOADING_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "loading.spec.ts" and .ok == false)] | length' tests/functional/results.json)
-          RESOLUTION_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "resolution.spec.ts" and .ok == false)] | length' tests/functional/results.json)
-          TRANSPORT_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "network-transport.spec.ts" and .ok == false)] | length' tests/functional/results.json)
-          SMOKE_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "ui-smoke.spec.ts" and .ok == false)] | length' tests/functional/results.json)
-          SETTINGS_FAILED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "host-settings.spec.ts" and .ok == false)] | length' tests/functional/results.json)
-          # A skipped spec counts as ok, and network-transport.spec.ts skips itself without VITE_METRICS.
-          TRANSPORT_SKIPPED=$(jq '[.suites[] | recurse(.suites[]?) | .specs[]? | select(.file == "network-transport.spec.ts") | .tests[]?.results[]? | select(.status == "skipped")] | length' tests/functional/results.json)
-          echo "loading.spec.ts failures: $LOADING_FAILED"
-          echo "resolution.spec.ts failures: $RESOLUTION_FAILED"
-          echo "network-transport.spec.ts failures: $TRANSPORT_FAILED (skipped: $TRANSPORT_SKIPPED)"
-          echo "ui-smoke.spec.ts failures: $SMOKE_FAILED"
-          echo "host-settings.spec.ts failures: $SETTINGS_FAILED"
-          if [ "$LOADING_FAILED" -gt 0 ]; then
-            echo "::error::loading.spec.ts must have 0 failures"
-            exit 1
-          fi
-          if [ "$RESOLUTION_FAILED" -gt 2 ]; then
-            echo "::error::resolution.spec.ts: $RESOLUTION_FAILED failures (max 2 tolerated)"
-            exit 1
-          fi
-          if [ "$TRANSPORT_FAILED" -gt 0 ]; then
-            echo "::error::network-transport.spec.ts must have 0 failures"
-            exit 1
-          fi
-          if [ "$SMOKE_FAILED" -gt 0 ]; then
-            echo "::error::ui-smoke.spec.ts must have 0 failures"
-            exit 1
-          fi
-          if [ "$SETTINGS_FAILED" -gt 0 ]; then
-            echo "::error::host-settings.spec.ts must have 0 failures"
-            exit 1
-          fi
-          if [ "$TRANSPORT_SKIPPED" -gt 0 ]; then
-            echo "::error::network-transport.spec.ts skipped $TRANSPORT_SKIPPED test(s); VITE_METRICS is not reaching the run step"
-            exit 1
-          fi
-
-      - name: Upload functional results
+      - name: Retain functional diagnostics
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: functional-results-${{ github.run_attempt }}
-          path: |
-            apps/host/tests/functional/results.json
-            apps/host/tests/functional/test-results/
+          path: apps/host/tests/functional/test-results/
           retention-days: 3
+          if-no-files-found: ignore
 
-  # E2E run of the pinned host-playground source against the local preview
-  # server. The product client and signing CLI use the same SDK as dotli;
-  # the independently deployed host-playground.dot can use an older wire codec.
+  # host-playground product tests, with pairing and signing handled headlessly by the truapi-host CLI.
   e2e-product:
     name: E2E
     runs-on: ubuntu-latest
-    needs: unit
+    needs: [unit, build]
     # Over Playwright's 30 min globalTimeout, so Playwright cuts a stuck run off with diagnostics.
     timeout-minutes: 35
-    if: ${{ github.event.sender.type != 'Bot' }}
     env:
-      # Must match the host's `defaultNetwork()`.
+      # Must match the host's `getDefaultNetwork()`.
       SIGNING_HOST_NETWORK: paseo-next-v2
-      # The product must query the same Asset Hub as the host and signing CLI.
       NEXT_PUBLIC_NETWORK_GENESIS_HASH: '0x4349b00e54897e21196fd331015fc5be0f14e118beb0375ed2bb1793737bb57a'
-      # The CLI self-updates by default; keep CI runs deterministic.
-      TRUAPI_HOST_NO_UPDATE: '1'
       E2E_PRODUCT_REPO: ${{ github.workspace }}/.build/e2e-host-playground
       E2E_PRODUCT_URL: http://localhost:5199
     steps:
+      # Fixture and SDK tools get no checkout credentials.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Playwright
         uses: ./.github/actions/setup-playwright
-
-      # Build from the same immutable source as this branch's vendored SDK.
 
       - name: Resolve signing-host source
         id: signing-host-source
         run: |
-          set -euo pipefail
           revision="$(jq -er '.upstreamRevision | select(type == "string") | select(test("^[0-9a-f]{40}$"))' vendor/truapi-host.lock.json)"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "Signing-host source: https://github.com/paritytech/trinity-user-agents/commit/$revision"
 
-      - name: Checkout signing-host source
+      - name: Checkout matched signing-host source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: paritytech/trinity-user-agents
@@ -215,14 +152,14 @@ jobs:
           fi
           echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
 
-      - name: Setup nightly Rust for codegen
-        uses: dtolnay/rust-toolchain@5b842231ba77f5c045dba54ac5560fed2db780e2 # nightly
+      - name: Setup Rust for signing-host codegen
+        uses: dtolnay/rust-toolchain@5b842231ba77f5c045dba54ac5560fed2db780e2
         with:
           toolchain: ${{ steps.signing-host-codegen.outputs.toolchain }}
           components: rustfmt
 
       - name: Setup stable Rust
-        uses: dtolnay/rust-toolchain@5b842231ba77f5c045dba54ac5560fed2db780e2 # stable
+        uses: dtolnay/rust-toolchain@5b842231ba77f5c045dba54ac5560fed2db780e2
         with:
           toolchain: stable
 
@@ -246,47 +183,32 @@ jobs:
           npm install --global yarn@1.22.22
           yarn install --frozen-lockfile
 
-      - name: Link product fixture to the pinned SDK
-        run: node scripts/link-truapi-local.ts --product-vendor
-      - name: Generate signing-host sources
+      - name: Link fixture to the vendored SDK
+        run: node scripts/linkTruapiLocal.ts --product-vendor
+
+      - name: Build the matched signing-host CLI
         working-directory: .signing-host-src
         run: |
           npm ci --ignore-scripts
           TRUAPI_SKIP_PACKAGE_BUILD=1 ./scripts/codegen.sh
-
-      - name: Build truapi-host CLI
-        working-directory: .signing-host-src
-        run: |
           cargo build --locked -p truapi-host-cli --bin truapi-host
           echo "SIGNING_HOST_BIN=$PWD/target/debug/truapi-host" >> "$GITHUB_ENV"
           ./target/debug/truapi-host --version
 
-      - name: Build
-        env:
-          # Required, or the host throws on boot and every test times out.
-          VITE_NETWORKS: paseo-next-v2,previewnet
-          # The fixture is served through dotli's existing loopback-only proxy.
-          VITE_APP_DEBUG: 'true'
-        run: npx turbo run build
+      # The artifact's root is apps/, the common folder of its paths.
+      - name: Download the builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: apps
 
-      # Exit code 99 means pairing and signing infrastructure is down, not dot.li, so it soft-passes.
       - name: Run E2E
         id: e2e
-        working-directory: apps/host
-        run: |
-          set +e
-          npx playwright test --config=tests/e2e/playwright.config.ts
-          code=$?
-          if [ "$code" -eq 99 ]; then
-            echo "::warning::Signing infrastructure unavailable — E2E Product suite skipped (testnet/identity-backend outage, not a dot.li failure)."
-            echo "signing_unavailable=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          exit $code
+        uses: ./.github/actions/run-e2e
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-product-results
           path: apps/host/tests/e2e/test-results/
@@ -298,7 +220,7 @@ jobs:
         run: |
           R=tests/e2e/test-results/results.json
           if [ ! -f "$R" ]; then
-            echo "list=- (no results.json — suite likely crashed before any tests ran)" >> "$GITHUB_OUTPUT"
+            echo "list=- (no results.json, suite likely crashed before any tests ran)" >> "$GITHUB_OUTPUT"
             echo "summary=suite did not produce results" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -321,13 +243,13 @@ jobs:
         with:
           header: e2e-product
           message: |
-            ❌ **E2E Product suite failed** on `${{ github.event.pull_request.head.sha }}` — ${{ steps.failed.outputs.summary }}.
+            ❌ **E2E Product suite failed** on `${{ github.event.pull_request.head.sha }}`: ${{ steps.failed.outputs.summary }}.
 
             Failed tests:
             ${{ steps.failed.outputs.list }}
 
             Logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            Artifacts: `e2e-product-results` (uploaded above) — open the failed test's `trace.zip` with `npx playwright show-trace`.
+            Artifacts: `e2e-product-results` (uploaded above). Open the failed test's `trace.zip` with `npx playwright show-trace`.
 
       - name: Clear stale failure note on PR (suite is green)
         if: success() && github.event_name == 'pull_request'
@@ -343,7 +265,7 @@ jobs:
         with:
           header: e2e-product-signing-unavailable
           message: |
-            ⚠️ **E2E Product suite skipped** — pairing/signing infrastructure is unavailable.
+            ⚠️ **E2E Product suite skipped**: pairing/signing infrastructure is unavailable.
 
             The truapi-host CLI could not complete pairing (testnet chains or
             identity backend outage). This is **not a dot.li test failure**.

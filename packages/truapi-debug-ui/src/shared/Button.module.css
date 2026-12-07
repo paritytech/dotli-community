@@ -1,0 +1,65 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.button {
+  flex: none;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid var(--td-line-strong);
+  border-radius: 3px;
+  background: var(--td-line);
+  color: var(--td-fg);
+  font: inherit;
+  font-size: 11px;
+  /* Fixed, so a glyph button and a text button stand the same height. */
+  line-height: 13px;
+  cursor: pointer;
+}
+.button:hover:enabled {
+  background: var(--td-line-strong);
+  border-color: var(--td-line-hover);
+}
+.button[data-active] {
+  background: var(--td-accent);
+  border-color: var(--td-accent);
+  color: var(--td-fg-bright);
+}
+/* The red marks the edge only. As text it is too dark to read on the panel. */
+.button[data-tone='danger'] {
+  border-color: var(--td-danger);
+}
+.button[data-tone='danger']:hover:enabled {
+  border-color: var(--td-danger);
+  background: color-mix(in srgb, var(--td-danger) 15%, var(--td-bg));
+}
+/* Flat, with no fill, a faint edge and dimmed text, so a busy or unavailable action reads as one at a glance. The
+   text keeps an icon's contrast, as a busy button may still show a glyph. */
+.button:disabled {
+  border-color: var(--td-line);
+  background: transparent;
+  color: color-mix(in srgb, var(--td-fg-dim) 72%, var(--td-bg));
+  cursor: default;
+}
+.button:focus-visible {
+  outline: 2px solid var(--td-focus);
+  outline-offset: 1px;
+}
+.button[hidden] {
+  display: none;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  color: var(--td-fg-muted);
+}
+.icon:hover:enabled {
+  color: var(--td-fg);
+}
+.icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}

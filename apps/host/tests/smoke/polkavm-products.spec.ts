@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { assertPolkaVmContract, observeSandboxContract } from '../functional/helpers/polkavm-contract.js';
 import {
   observeRuntime,
   wireFrames,
@@ -9,7 +10,7 @@ import {
   type Probe,
 } from '../functional/helpers/polkavm-qualification.js';
 
-interface ProductSmoke {
+type ProductSmoke = {
   label: string;
   profile: 'framebuffer' | 'tri2d' | 'webgpu-raster';
   keys: readonly string[];
@@ -18,7 +19,9 @@ interface ProductSmoke {
   audio: boolean;
   nonzeroAudio: boolean;
   interaction?: 'gameplay-pointer-capture' | 'pointer-motion' | 'host-frame-handshake';
-}
+};
+
+type ProductInteraction = Exclude<ProductSmoke['interaction'], 'host-frame-handshake'> | Probe['workers'][number];
 
 const products: readonly ProductSmoke[] = [
   {
@@ -85,10 +88,16 @@ if (!/^[a-z0-9.-]+$/.test(root)) {
 }
 
 const runtimeFailure =
-  /Failed to load content|App version isn't supported|external App manifest is required|unsupported import|runtime requires ABI version|No connected peers|chainHead follow stopped|execution trapped|exceeded hostcall budget/i;
+  /Failed to load content|Couldn't open the app|App version isn't supported|external App manifest is required|unsupported import|runtime requires ABI version|No connected peers|chainHead follow stopped|execution trapped|exceeded hostcall budget/i;
 
 async function counter(canvas: Locator, name: string): Promise<number> {
   return Number((await canvas.getAttribute(name)) ?? 0);
+}
+async function clickGuest(canvas: Locator, position: { readonly x: number; readonly y: number }): Promise<void> {
+  const insets = (await canvas.getAttribute('data-polkavm-safe-area-insets'))?.split(',').map(value => Number(value));
+  const parsedTop = insets?.length === 4 ? insets[1] : undefined;
+  const safeTop = parsedTop !== undefined && Number.isFinite(parsedTop) ? parsedTop : 0;
+  await canvas.click({ position: { x: position.x, y: position.y + safeTop } });
 }
 
 async function waitForRuntimeReady(page: Page, body: Locator, canvas: Locator, label: string): Promise<void> {
@@ -163,56 +172,13 @@ async function assertHandshake(canvas: Locator, workerId: number, wireStart: num
 }
 
 async function smokeProduct(page: Page, product: ProductSmoke): Promise<Record<string, unknown>> {
-  const productUrl = `https://${product.label}.${root}/`;
-  const iframeSelector = `iframe[src*="${product.label}.app.${root}"]`;
+  const hostUrl = `https://${product.label}.${root}/`;
+  await observeSandboxContract(page, hostUrl);
+  await openProduct(page, hostUrl);
+  const iframe = page.locator(`iframe[src*="${product.label}.app.${root}"]`);
+  const manifest = await assertPolkaVmContract(iframe, { label: product.label, timeout: 180_000 });
 
-  await page.goto(productUrl, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60_000,
-  });
-
-  // Fresh testnet visits must launch without opting in. Production still
-  // exercises the explicit Settings opt-in before running each product.
-  if (root === 'dot.li') {
-    await page.locator('#mode-button[aria-haspopup="dialog"]').click();
-    const settings = page.getByRole('dialog', {
-      name: 'Settings',
-      exact: true,
-    });
-    const polkaVmApps = settings.getByRole('switch', {
-      name: 'PolkaVM apps',
-      exact: true,
-    });
-    await expect(polkaVmApps).toHaveAttribute('aria-checked', 'false');
-    await polkaVmApps.click();
-    await Promise.all([
-      page.waitForEvent('load'),
-      settings.getByRole('button', { name: 'Save & Apply', exact: true }).click(),
-    ]);
-  }
-  const iframe = page.locator(iframeSelector);
-  await expect(iframe).toBeAttached({ timeout: 180_000 });
-  const iframeSource = await iframe.getAttribute('src');
-  if (iframeSource === null) {
-    throw new Error(`${product.label}: product iframe has no src`);
-  }
-
-  const encodedManifest = new URL(iframeSource).searchParams.get('executableManifest');
-  if (encodedManifest === null) {
-    throw new Error(`${product.label}: product iframe carries no executableManifest`);
-  }
-  const manifest = JSON.parse(encodedManifest) as {
-    $v?: number;
-    kind?: string;
-    runtime?: { kind?: string; abiVersion?: number };
-  };
-  expect(manifest.$v, `${product.label}: App manifest version`).toBe(2);
-  expect(manifest.kind, `${product.label}: executable kind`).toBe('app');
-  const runtime = manifest.runtime;
-  expect(runtime?.kind, `${product.label}: runtime kind`).toBe('polkavm');
-  expect(runtime?.abiVersion, `${product.label}: runtime ABI`).toBe(1);
-
-  const frame = page.frameLocator(iframeSelector);
+  const frame = iframe.contentFrame();
   const body = frame.locator('body');
   const canvas = frame.locator('#dotli-polkavm-canvas');
   await waitForRuntimeReady(page, body, canvas, product.label);
@@ -223,82 +189,21 @@ async function smokeProduct(page: Page, product: ProductSmoke): Promise<Record<s
   if (product.profile === 'webgpu-raster') {
     await expect(canvas).toHaveAttribute('data-polkavm-gpu', 'ready');
   }
-
   // Readiness alone precedes the first rendered UI and the host loader dismissal.
   await expect.poll(() => counter(canvas, 'data-polkavm-frames'), { timeout: 30_000 }).toBeGreaterThan(0);
   await expect(page.locator('#app-loading')).toBeHidden({ timeout: 30_000 });
-  let handshakeWorker: Probe['workers'][number] | undefined;
-  if (product.interaction === 'host-frame-handshake') {
-    await expect
-      .poll(
-        () =>
-          canvas.evaluate(
-            element => element.ownerDocument.defaultView?.__polkavmQualification.workers.at(-1)?.starts.length,
-          ),
-        { timeout: 30_000, message: 'Passive observer must capture the executed guest program hash' },
-      )
-      .toBe(1);
-    handshakeWorker = await canvas.evaluate(element =>
-      element.ownerDocument.defaultView?.__polkavmQualification.workers.at(-1),
-    );
-    if (handshakeWorker === undefined) {
-      throw new Error('Handshake runtime worker was not observed');
-    }
-  }
-
+  const position = product.clickPosition ?? { x: 160, y: 100 };
   const framesBefore = await counter(canvas, 'data-polkavm-frames');
   const updatesBefore = await counter(canvas, 'data-polkavm-updates');
   const audioBefore = await counter(canvas, 'data-polkavm-audio-samples');
 
-  await canvas.click({
-    position: product.clickPosition ?? { x: 160, y: 100 },
-  });
+  const interaction =
+    product.interaction === 'host-frame-handshake' ? await requireHandshakeWorker(canvas) : product.interaction;
+  await clickGuest(canvas, position);
   for (const key of product.keys) {
     await page.keyboard.press(key);
   }
-
-  if (product.interaction === 'gameplay-pointer-capture') {
-    // The first click may already have captured the pointer, which clears arming.
-    await expect
-      .poll(
-        () =>
-          canvas.evaluate(
-            element =>
-              element.ownerDocument.pointerLockElement === element ||
-              element.getAttribute('data-polkavm-pointer-capture-armed') === 'true',
-          ),
-        { timeout: 60_000 },
-      )
-      .toBe(true);
-    if (!(await canvas.evaluate(element => element.ownerDocument.pointerLockElement === element))) {
-      await canvas.click({ position: { x: 160, y: 100 } });
-    }
-    await expect(canvas).toHaveAttribute('data-polkavm-pointer-captured', 'true', { timeout: 10_000 });
-    await expect
-      .poll(() => canvas.evaluate(element => element.ownerDocument.pointerLockElement === element), {
-        timeout: 10_000,
-      })
-      .toBe(true);
-  } else if (product.interaction === 'pointer-motion') {
-    const motionSamplesBefore = await counter(canvas, 'data-polkavm-motion-samples');
-    const bounds = await canvas.boundingBox();
-    if (bounds === null) {
-      throw new Error(`${product.label}: runtime canvas has no bounds`);
-    }
-    await page.mouse.move(bounds.x + bounds.width * 0.25, bounds.y + bounds.height * 0.5);
-    await page.mouse.move(bounds.x + bounds.width * 0.75, bounds.y + bounds.height * 0.5, { steps: 8 });
-    await expect
-      .poll(() => counter(canvas, 'data-polkavm-motion-samples'), {
-        timeout: 10_000,
-      })
-      .toBeGreaterThan(motionSamplesBefore);
-    await expect(canvas).toHaveAttribute('data-polkavm-motion-source', 'pointer');
-  } else if (product.interaction === 'host-frame-handshake') {
-    if (handshakeWorker === undefined) {
-      throw new Error('Handshake runtime worker was not observed before input');
-    }
-    await assertHandshake(canvas, handshakeWorker.id, handshakeWorker.wire.length);
-  }
+  await assertProductInteraction(page, canvas, { interaction, label: product.label });
 
   if (product.scheduling === 'demand-driven') {
     await expect.poll(() => counter(canvas, 'data-polkavm-frames'), { timeout: 30_000 }).toBeGreaterThan(framesBefore);
@@ -352,6 +257,96 @@ async function smokeProduct(page: Page, product: ProductSmoke): Promise<Record<s
     hostFrameRequests: await counter(canvas, 'data-polkavm-host-frame-requests'),
     hostFrameResponses: await counter(canvas, 'data-polkavm-host-frame-responses'),
   };
+}
+
+async function openProduct(page: Page, hostUrl: string): Promise<void> {
+  await page.goto(hostUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: 60_000,
+  });
+
+  // Fresh testnet visits must launch without opting in. Production still
+  // exercises the explicit Settings opt-in before running each product.
+  if (root === 'dot.li') {
+    await page.locator('#mode-button').click();
+    const settings = page.getByRole('dialog', {
+      name: 'Settings',
+      exact: true,
+    });
+    const nativeApps = settings.getByRole('switch', {
+      name: 'Native apps',
+      exact: true,
+    });
+    await expect(nativeApps).toHaveAttribute('aria-checked', 'false');
+    await nativeApps.click();
+    await expect(nativeApps).toHaveAttribute('aria-checked', 'true');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+  }
+}
+
+async function requireHandshakeWorker(canvas: Locator): Promise<Probe['workers'][number]> {
+  await expect
+    .poll(
+      () =>
+        canvas.evaluate(
+          element => element.ownerDocument.defaultView?.__polkavmQualification.workers.at(-1)?.starts.length,
+        ),
+      { timeout: 30_000, message: 'Passive observer must capture the executed guest program hash' },
+    )
+    .toBe(1);
+  const worker = await canvas.evaluate(element =>
+    element.ownerDocument.defaultView?.__polkavmQualification.workers.at(-1),
+  );
+  if (worker === undefined) {
+    throw new Error('Handshake runtime worker was not observed');
+  }
+  return worker;
+}
+
+async function assertProductInteraction(
+  page: Page,
+  canvas: Locator,
+  { interaction, label }: { interaction: ProductInteraction; label: string },
+): Promise<void> {
+  if (interaction === 'gameplay-pointer-capture') {
+    // The first click may already have captured the pointer, which clears arming.
+    await expect
+      .poll(
+        () =>
+          canvas.evaluate(
+            element =>
+              element.ownerDocument.pointerLockElement === element ||
+              element.getAttribute('data-polkavm-pointer-capture-armed') === 'true',
+          ),
+        { timeout: 60_000 },
+      )
+      .toBe(true);
+    if (!(await canvas.evaluate(element => element.ownerDocument.pointerLockElement === element))) {
+      await canvas.click({ position: { x: 160, y: 100 } });
+    }
+    await expect(canvas).toHaveAttribute('data-polkavm-pointer-captured', 'true', { timeout: 10_000 });
+    await expect
+      .poll(() => canvas.evaluate(element => element.ownerDocument.pointerLockElement === element), {
+        timeout: 10_000,
+      })
+      .toBe(true);
+  } else if (interaction === 'pointer-motion') {
+    const motionSamplesBefore = await counter(canvas, 'data-polkavm-motion-samples');
+    const bounds = await canvas.boundingBox();
+    if (bounds === null) {
+      throw new Error(`${label}: runtime canvas has no bounds`);
+    }
+    await page.mouse.move(bounds.x + bounds.width * 0.25, bounds.y + bounds.height * 0.5);
+    await page.mouse.move(bounds.x + bounds.width * 0.75, bounds.y + bounds.height * 0.5);
+    await expect
+      .poll(() => counter(canvas, 'data-polkavm-motion-samples'), {
+        timeout: 10_000,
+      })
+      .toBeGreaterThan(motionSamplesBefore);
+    await expect(canvas).toHaveAttribute('data-polkavm-motion-source', 'pointer');
+  } else if (typeof interaction === 'object') {
+    await assertHandshake(canvas, interaction.id, interaction.wire.length);
+  }
 }
 
 for (const product of products) {
