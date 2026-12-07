@@ -4,8 +4,8 @@
 // callback surface the WASM core invokes. Codec-backed wire and
 // platform-local types cross as SCALE bytes (`.enc`/`.dec`); strings,
 // primitives and byte blobs pass through unchanged.
-import { HostChatCreateRoomRequest, HostChatCreateRoomResponse, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostDevicePermissionRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostWorkerBeginOperationResponse, RemotePermissionRequest, } from "@parity/truapi";
-import { AuthState, CoreStorageKey, DevicePermissionStatus, HostChainSet, HostContactLookup, HostContactMatches, HostContactPick, HostScan, PermissionDecision, ProductContext, UserConfirmationReview, } from "./host-callbacks.js";
+import { ChatRoomRegistrationStatus, HostChatCreateRoomRequest, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostDevicePermissionRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostWorkerBeginOperationResponse, RemotePermissionRequest, } from "@parity/truapi";
+import { AuthState, CoreStorageKey, DevicePermissionStatus, ExtensionVersionMap, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostScan, PermissionDecision, ProductContext, UserConfirmationReview, } from "./host-callbacks.js";
 import { chainConnectAdapter, driveResultStream, } from "../adapter-support.js";
 /** Adapt typed host callbacks into the raw SCALE callback surface the
  *  WASM core invokes. */
@@ -21,7 +21,7 @@ export function createWasmRawCallbacks(callbacks) {
         chainConnect: chainConnectAdapter(callbacks.chain),
         ...(chat
             ? {
-                createChatRoom: async (product, request) => HostChatCreateRoomResponse.enc(await chat.createChatRoom(ProductContext.dec(product), HostChatCreateRoomRequest.dec(request))),
+                createChatRoom: async (product, roomId, request) => ChatRoomRegistrationStatus.enc(await chat.createChatRoom(ProductContext.dec(product), roomId, HostChatCreateRoomRequest.dec(request))),
                 registerChatBot: async (product, request) => HostChatRegisterBotResponse.enc(await chat.registerChatBot(ProductContext.dec(product), HostChatRegisterBotRequest.dec(request))),
                 postChatMessage: async (product, request) => HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), HostChatPostMessageRequest.dec(request))),
                 setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), HostChatSetRoomFooterRequest.dec(request)),
@@ -32,13 +32,14 @@ export function createWasmRawCallbacks(callbacks) {
             ? {
                 contacts: async (lookup) => HostContactMatches.enc(await contacts.contacts(HostContactLookup.dec(lookup))),
                 pickContact: async (product) => HostContactPick.enc(await contacts.pickContact(ProductContext.dec(product))),
+                contactUsernames: async (product) => HostContactUsernames.enc(await contacts.contactUsernames(ProductContext.dec(product))),
             }
             : {}),
         readCoreStorage: async (key) => await callbacks.coreStorage.readCoreStorage(CoreStorageKey.dec(key)),
         writeCoreStorage: async (key, value) => await callbacks.coreStorage.writeCoreStorage(CoreStorageKey.dec(key), value),
         clearCoreStorage: async (key) => await callbacks.coreStorage.clearCoreStorage(CoreStorageKey.dec(key)),
+        transactionExtensionVersions: async () => ExtensionVersionMap.enc(await callbacks.extrinsicVersion.transactionExtensionVersions()),
         featureSupported: async (request) => HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(HostFeatureSupportedRequest.dec(request))),
-        supportedChains: async () => HostChainSet.enc(await callbacks.features.supportedChains()),
         ...(game
             ? {
                 scheduleGameReminder: async (product, startsAt) => await game.scheduleGameReminder(ProductContext.dec(product), startsAt),
@@ -69,6 +70,7 @@ export function createWasmRawCallbacks(callbacks) {
         read: async (key) => await callbacks.productStorage.read(key),
         write: async (key, value) => await callbacks.productStorage.write(key, value),
         clear: async (key) => await callbacks.productStorage.clear(key),
+        clearProduct: async (productId) => await callbacks.productStorage.clearProduct(productId),
         subscribeStorage: (key, sendItem, sendError) => driveResultStream(callbacks.productStorage.subscribeStorage(key), (item) => sendItem(HostLocalStorageChangeItem.enc(item)), sendError),
         ...(scanner
             ? {

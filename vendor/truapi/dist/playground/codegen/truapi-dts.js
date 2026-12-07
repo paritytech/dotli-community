@@ -428,7 +428,7 @@ export type { ResultPayload } from "scale-ts";
  * \`ResultPayload\`) in generated \`types.ts\`.
  */
 export type Result<Ok, Err> = ResultPayload<Ok, Err>;
-export { Bytes, Enum, Option, Result, Struct, Tuple, Vector, _void, compact, i8, i16, i32, i64, i128, str, u8, u16, u32, u64, u128, } from "scale-ts";
+export { Bytes, Enum, Option, Result, Struct, Tuple, Vector, _void, compact, enhanceCodec, i8, i16, i32, i64, i128, str, u8, u16, u32, u64, u128, } from "scale-ts";
 /** SCALE boolean, rejecting byte values Rust cannot decode. */
 export declare const bool: Codec<boolean>;
 /**
@@ -460,6 +460,15 @@ export declare function Hex(length?: number): Codec<HexString>;
  * variants of mixed enums round-trip as \`{ tag: "X" }\` (no \`value\` key).
  */
 export declare function TaggedUnion<O extends TaggedUnionCodecs>(inner: O): Codec<TaggedUnionValue<O>>;
+/**
+ * Lets a tagged union also encode plain strings naming its unit variants.
+ *
+ * A plain string encodes as the tagged value of the same name. Decoding always
+ * yields the tagged value. A string outside \`plainVariants\` throws.
+ */
+export declare function withPlainVariants<T extends {
+    tag: string;
+}, const P extends string>(codec: Codec<T>, plainVariants: readonly P[]): Codec<T | P>;
 /** Public TS value for Rust's derived \`CallError<D>\` enum. */
 export type CallErrorValue<D> = {
     tag: "Domain";
@@ -521,6 +530,10 @@ type IndexedVariantValue<Variants extends Record<string, IndexedVariantCodec<any
     tag: K;
     value: T;
 } : never;
+/** Thrown when a tagged union's encoded index names none of its variants. */
+export declare class UnknownDiscriminantError extends Error {
+    constructor(index: number);
+}
 /**
  * Builds a tagged union codec with explicit SCALE discriminants.
  *
@@ -592,7 +605,7 @@ export const AllocationOutcome: Codec<AllocationOutcome>;
 /** Main-axis distribution of children. */
 export type Arrangement = "Start" | "End" | "Center" | "SpaceBetween" | "SpaceAround" | "SpaceEvenly";
 export const Arrangement: Codec<Arrangement>;
-/** Background styling. */
+/** Background styling. A shaped background also clips the node's content to its shape. */
 export interface Background {
     /** Background color. */
     color: ColorToken;
@@ -606,7 +619,7 @@ export const Background: Codec<Background>;
  */
 export type BlendingMode = "Normal" | "Multiply" | "Screen" | "Overlay" | "Darken" | "Lighten" | "ColorDodge" | "ColorBurn" | "HardLight" | "SoftLight" | "Difference" | "Exclusion" | "Hue" | "Saturation" | "Color" | "Luminosity";
 export const BlendingMode: Codec<BlendingMode>;
-/** Border styling. */
+/** Border styling. Drawn inside the node, so it never covers a neighbour. */
 export interface BorderStyle {
     /** Border width. */
     width: Size;
@@ -618,7 +631,7 @@ export interface BorderStyle {
 export const BorderStyle: Codec<BorderStyle>;
 /** Properties of a \`Box\`. */
 export interface BoxProps {
-    /** Placement of content within the box. */
+    /** Placement of content within the box. Top start when absent. */
     contentAlignment?: ContentAlignment;
 }
 export const BoxProps: Codec<BoxProps>;
@@ -644,12 +657,24 @@ export type ButtonVariant = "Primary" | "Secondary" | "Text";
 export const ButtonVariant: Codec<ButtonVariant>;
 /**
  * A 32-byte value, passed as plain bytes on FFI surfaces. Version-neutral:
- * the FFI conversion below applies to \`[u8; 32]\` fields in every protocol
- * version.
+ * the FFI conversion in \`uniffi_types\` applies to \`[u8; 32]\` fields in every
+ * protocol version.
  */
 export type Bytes32 = HexString;
 export const Bytes32: Codec<Bytes32>;
-/** Role of a chain within the host's configured environment. */
+/**
+ * A 64-byte value, such as an sr25519 secret key, passed as plain bytes on
+ * FFI surfaces. Named only because \`uniffi::custom_type!\` takes an ident, not
+ * an array type.
+ */
+export type Bytes64 = HexString;
+export const Bytes64: Codec<Bytes64>;
+/**
+ * Role of a chain within the host's configured environment.
+ *
+ * Each variant's name is the role a Trinity stack descriptor lists that chain
+ * under.
+ */
 export type ChainIdentifier = "Relay" | "AssetHub" | "People" | "Bulletin";
 export const ChainIdentifier: Codec<ChainIdentifier>;
 /** A clickable action button in a chat message. */
@@ -694,6 +719,31 @@ export const ChatActions: Codec<ChatActions>;
 /** Whether the bot was newly registered or already existed. */
 export type ChatBotRegistrationStatus = "New" | "Exists";
 export const ChatBotRegistrationStatus: Codec<ChatBotRegistrationStatus>;
+/** How a call ended. */
+export interface ChatCallClose {
+    /** Milliseconds since the Unix epoch. */
+    at: bigint;
+    /** \`true\`: the user ended or declined the call. \`false\`: the contact did. */
+    byUser: boolean;
+}
+export const ChatCallClose: Codec<ChatCallClose>;
+/**
+ * A call of the room. The time of the message is the time of the offer, and
+ * its origin is the caller. The host draws the call bubble in the state that
+ * these give.
+ */
+export interface ChatCallRecord {
+    /** The call has video. */
+    video: boolean;
+    /**
+     * Milliseconds since the Unix epoch when a participant answered the call.
+     * \`None\`: nobody answered.
+     */
+    answeredAt?: bigint;
+    /** How the call ended. \`None\`: the call has not ended. */
+    closed?: ChatCallClose;
+}
+export const ChatCallRecord: Codec<ChatCallRecord>;
 /** A slash command from a chat user. */
 export interface ChatCommand {
     /** Command name. */
@@ -702,6 +752,24 @@ export interface ChatCommand {
     payload: string;
 }
 export const ChatCommand: Codec<ChatCommand>;
+/**
+ * A line about the conversation that the host draws with its own strings.
+ * The origin of the message says whose event it is.
+ */
+export type ChatContactEvent = "RequestAccepted" | "ContactAdded" | "LeftChat" | "Unavailable" | "Unsupported";
+export const ChatContactEvent: Codec<ChatContactEvent>;
+/**
+ * A custom message body with an application-defined type and binary payload.
+ * The host draws it through \`Renderer::render\`, with a \`ChatMessage\` context
+ * carrying \`message_type\` and \`payload\` as the render payload.
+ */
+export interface ChatCustomBody {
+    /** Application-defined type key. */
+    messageType: string;
+    /** Binary payload. */
+    payload: HexString;
+}
+export const ChatCustomBody: Codec<ChatCustomBody>;
 /**
  * A custom message with application-defined type and binary payload. The
  * host draws it through \`Renderer::render\`, with a \`ChatMessage\` context
@@ -714,6 +782,65 @@ export interface ChatCustomMessage {
     payload: HexString;
 }
 export const ChatCustomMessage: Codec<ChatCustomMessage>;
+/** One change to the messages of a room. */
+export type ChatFeedUpdate = 
+/** A new message. */
+{
+    tag: "New";
+    value: ChatMessage;
+}
+/** A new body for a message. */
+ | {
+    tag: "Edited";
+    value: {
+        messageId: string;
+        body: ChatMessageBody;
+        editedAt: bigint;
+    };
+}
+/** A participant reacted to a message. */
+ | {
+    tag: "ReactionPlaced";
+    value: {
+        messageId: string;
+        participantId: string;
+        emoji: string;
+    };
+}
+/** A participant removed a reaction. */
+ | {
+    tag: "ReactionRemoved";
+    value: {
+        messageId: string;
+        participantId: string;
+        emoji: string;
+    };
+}
+/** A message has a new status. */
+ | {
+    tag: "StatusChanged";
+    value: {
+        messageId: string;
+        status: ChatMessageStatus;
+    };
+}
+/**
+ * A message changed, but not by an edit. For example, a participant answered
+ * or ended its call. The host draws it again with this content in the same
+ * place, and does not mark it edited.
+ */
+ | {
+    tag: "Replaced";
+    value: ChatMessage;
+}
+/** A message is gone. The host removes it from the room. */
+ | {
+    tag: "Deleted";
+    value: {
+        messageId: string;
+    };
+};
+export const ChatFeedUpdate: Codec<ChatFeedUpdate>;
 /** A file attachment in a chat message. */
 export interface ChatFile {
     /** File download URL. */
@@ -734,6 +861,121 @@ export interface ChatMedia {
     url: string;
 }
 export const ChatMedia: Codec<ChatMedia>;
+/** One media item of a message. */
+export type ChatMediaItem = 
+/** A still image. */
+{
+    tag: "Image";
+    value: {
+        resource: ChatResource;
+        meta: ChatMediaMeta;
+    };
+}
+/** A video the host plays in its own player. */
+ | {
+    tag: "Video";
+    value: {
+        resource: ChatResource;
+        meta: ChatMediaMeta;
+    };
+}
+/** A file the user can open or share. */
+ | {
+    tag: "File";
+    value: {
+        resource: ChatResource;
+        meta: ChatMediaMeta;
+        fileName: string;
+    };
+};
+export const ChatMediaItem: Codec<ChatMediaItem>;
+/** What a timeline needs to draw a media item before its bytes arrive. */
+export interface ChatMediaMeta {
+    /** Media type of the item, for example \`image/jpeg\`. */
+    mimeType: string;
+    /** Size the product states. */
+    sizeBytes?: bigint;
+    /** Width in pixels. */
+    width?: number;
+    /** Height in pixels. */
+    height?: number;
+    /** BlurHash string the host draws until the bytes arrive. */
+    placeholder?: string;
+    /** Accessibility text. */
+    alt?: string;
+    /** Length of a video, in milliseconds. */
+    durationMs?: bigint;
+}
+export const ChatMediaMeta: Codec<ChatMediaMeta>;
+/** One message of a room. */
+export interface ChatMessage {
+    /** Identifier the product chose, unique in the room. */
+    messageId: string;
+    /** Who wrote the message. */
+    origin: ChatMessageOrigin;
+    /** Milliseconds since the Unix epoch. */
+    timestamp: bigint;
+    /** What the message says. */
+    body: ChatMessageBody;
+    /** Where the message is on its way. */
+    status: ChatMessageStatus;
+    /** The message this one replies to. */
+    reply?: ChatReply;
+    /** Milliseconds since the Unix epoch of the last edit. */
+    editedAt?: bigint;
+    /** Reactions, one entry for each emoji. */
+    reactions: Array<ChatReactionSummary>;
+    /** \`true\`: the message is the welcome message of a chat request. */
+    request: boolean;
+}
+export const ChatMessage: Codec<ChatMessage>;
+/** What a message says. A reaction is not content; see \`ChatFeedUpdate\`. */
+export type ChatMessageBody = 
+/** Plain text. The host detects links but applies no Markdown. */
+{
+    tag: "Text";
+    value: {
+        text: string;
+    };
+}
+/** Plain text with media below it. */
+ | {
+    tag: "RichText";
+    value: {
+        text?: string;
+        media: Array<ChatMediaItem>;
+    };
+}
+/**
+ * A line about the conversation. The host shows it as a row with no bubble
+ * and no menu.
+ */
+ | {
+    tag: "Event";
+    value: ChatContactEvent;
+}
+/** A call. */
+ | {
+    tag: "Call";
+    value: ChatCallRecord;
+}
+/** A payment. */
+ | {
+    tag: "Payment";
+    value: ChatPaymentRecord;
+}
+/**
+ * A message the product draws through \`Renderer::render\`, with a
+ * \`ChatMessage\` render context.
+ */
+ | {
+    tag: "Custom";
+    value: {
+        message: ChatCustomBody;
+        alt?: string;
+    };
+};
+export const ChatMessageBody: Codec<ChatMessageBody>;
 /** Content of a chat message -- one of several types. */
 export type ChatMessageContent = 
 /** Plain text message. */
@@ -774,6 +1016,86 @@ export type ChatMessageContent =
     value: ChatCustomMessage;
 };
 export const ChatMessageContent: Codec<ChatMessageContent>;
+/** Who wrote a message. */
+export interface ChatMessageOrigin {
+    /**
+     * A participant id of the room. The id \`"user"\` is the user of the host,
+     * the id \`"product"\` is the product, and the id \`"contact"\` is the
+     * contact of the room.
+     */
+    participantId: string;
+}
+export const ChatMessageOrigin: Codec<ChatMessageOrigin>;
+/** Where a message is on its way to the other participants. */
+export type ChatMessageStatus = "Preparing" | "Sent" | "Delivered" | "Read" | "Failed";
+export const ChatMessageStatus: Codec<ChatMessageStatus>;
+/** Where a page of messages starts. */
+export type ChatPageAnchor = 
+/** Messages newer than the cursor. \`None\` starts at the oldest message. */
+{
+    tag: "After";
+    value: {
+        cursor?: string;
+    };
+}
+/** Messages older than the cursor. \`None\` starts at the newest message. */
+ | {
+    tag: "Before";
+    value: {
+        cursor?: string;
+    };
+};
+export const ChatPageAnchor: Codec<ChatPageAnchor>;
+/**
+ * A payment between the user and the contact. The origin of the message is
+ * the payer.
+ */
+export interface ChatPaymentRecord {
+    /** The amount, in the smallest unit. */
+    amount: bigint;
+    /**
+     * \`true\`: a transfer of the earlier chat, which the host draws as its
+     * legacy transfer bubble.
+     */
+    legacy: boolean;
+}
+export const ChatPaymentRecord: Codec<ChatPaymentRecord>;
+/**
+ * A message as the chat list shows it in the preview line of a room. It has
+ * no reactions: the preview shows them through \`last_reaction\` and
+ * \`unseen_reactions\`.
+ */
+export interface ChatPreviewMessage {
+    /** Identifier the product chose, unique in the room. */
+    messageId: string;
+    /** Who wrote the message. */
+    origin: ChatMessageOrigin;
+    /** Milliseconds since the Unix epoch. */
+    timestamp: bigint;
+    /** What the message says. */
+    body: ChatMessageBody;
+    /** Where the message is on its way. */
+    status: ChatMessageStatus;
+    /** The id of the message this one replies to. */
+    replyTo?: string;
+    /** Milliseconds since the Unix epoch of the last edit. */
+    editedAt?: bigint;
+    /** \`true\`: the message is the welcome message of a chat request. */
+    request: boolean;
+}
+export const ChatPreviewMessage: Codec<ChatPreviewMessage>;
+/** The newest event of a room when it is a reaction. */
+export interface ChatPreviewReaction {
+    /** The emoji. */
+    emoji: string;
+    /** \`true\`: the user reacted. \`false\`: the contact of the room did. */
+    byUser: boolean;
+    /** The message the reaction is on, when the product still has it. */
+    message?: ChatPreviewMessage;
+    /** \`true\`: the newest event is the removal of this reaction. */
+    removed: boolean;
+}
+export const ChatPreviewReaction: Codec<ChatPreviewReaction>;
 /** A reaction to a chat message. */
 export interface ChatReaction {
     /** Message being reacted to. */
@@ -782,6 +1104,71 @@ export interface ChatReaction {
     emoji: string;
 }
 export const ChatReaction: Codec<ChatReaction>;
+/** One reaction of one participant. */
+export interface ChatReactionDetail {
+    /** The participant. */
+    participantId: string;
+    /** The emoji. */
+    emoji: string;
+    /** Milliseconds since the Unix epoch when the participant reacted. */
+    timestamp: bigint;
+}
+export const ChatReactionDetail: Codec<ChatReactionDetail>;
+/** How many participants reacted to a message with one emoji. */
+export interface ChatReactionSummary {
+    /** The emoji. */
+    emoji: string;
+    /** Number of participants that reacted with this emoji. */
+    count: number;
+    /** \`true\` when the user is one of them. */
+    reactedByUser: boolean;
+    /**
+     * \`true\`: the contact reacted with this emoji and the user has not seen
+     * that reaction yet.
+     */
+    unseen: boolean;
+}
+export const ChatReactionSummary: Codec<ChatReactionSummary>;
+/** The message that a message replies to. */
+export interface ChatReply {
+    /** The id of the quoted message. */
+    messageId: string;
+    /**
+     * The quoted message, as the host shows it. \`None\` when the product no
+     * longer has that message.
+     */
+    preview?: ChatReplyPreview;
+}
+export const ChatReply: Codec<ChatReply>;
+/**
+ * The message that a reply quotes. With it, the host draws the quote and does
+ * not load that message.
+ */
+export interface ChatReplyPreview {
+    /** Who wrote the quoted message. */
+    origin: ChatMessageOrigin;
+    /** What the quoted message says. */
+    body: ChatMessageBody;
+}
+export const ChatReplyPreview: Codec<ChatReplyPreview>;
+/** Bytes the host shows: a media item of a message. */
+export type ChatResource = 
+/**
+ * A file in the HOP pool of the person-to-person chat, as its
+ * \`P2PMixnet\` attachments name it. Only a holder of the ticket reads the
+ * bytes, so a product sends the resource only through an encrypted
+ * channel.
+ */
+{
+    tag: "Hop";
+    value: {
+        identifier: HexString;
+        ticket: HexString;
+        node: string;
+        size: bigint;
+    };
+};
+export const ChatResource: Codec<ChatResource>;
 /** Rich text message with optional media. */
 export interface ChatRichText {
     /** Optional text content. */
@@ -798,15 +1185,197 @@ export interface ChatRoom {
     participatingAs: ChatRoomParticipation;
 }
 export const ChatRoom: Codec<ChatRoom>;
-/** What a room shows below its messages. */
-export type ChatRoomFooter = "TextInput" | "Empty";
-export const ChatRoomFooter: Codec<ChatRoomFooter>;
+/** A line that the chat list shows for a room in place of its newest message. */
+export interface ChatRoomActivity {
+    /** The text of the line. */
+    text: string;
+    /** The activity continues, so the host animates the line. */
+    ongoing: boolean;
+}
+export const ChatRoomActivity: Codec<ChatRoomActivity>;
+/** The badge the chat list shows on a room. */
+export type ChatRoomBadge = 
+/** A number. The value \`0\` shows no badge. */
+{
+    tag: "UnreadCount";
+    value: {
+        count: number;
+    };
+}
+/** An image, with the rules of the icon of \`create_room\`. */
+ | {
+    tag: "Image";
+    value: {
+        icon: string;
+    };
+};
+export const ChatRoomBadge: Codec<ChatRoomBadge>;
+/**
+ * The parts of a room the product serves itself. A field at its default
+ * value keeps the host behaviour for that part.
+ */
+export interface ChatRoomConfig {
+    /**
+     * \`true\`: the product keeps the messages and answers \`messages_query\` and
+     * \`user_action\`, and the host keeps only a page cache.
+     * \`false\`: the host stores the messages.
+     */
+    productSource: boolean;
+    /** \`true\`: the host shows who reacted, and asks \`reactions_query\`. */
+    reactionDetails: boolean;
+    /**
+     * \`true\`: the host sends a \`Seen\` user action when the user sees the
+     * newest message.
+     */
+    reportSeen: boolean;
+}
+export const ChatRoomConfig: Codec<ChatRoomConfig>;
+/** The name, description, icon and empty-room text of a room. */
+export interface ChatRoomMetadata {
+    /** Room display name. */
+    name: string;
+    /** One or more lines the host shows in the room header. */
+    description?: string;
+    /**
+     * An icon that replaces the icon of \`create_room\`, with the same rules.
+     * An empty string removes the icon. \`None\` keeps the current icon.
+     */
+    icon?: string;
+    /**
+     * The text that the room shows while it has no messages. \`None\` shows
+     * nothing.
+     */
+    placeholder?: string;
+}
+export const ChatRoomMetadata: Codec<ChatRoomMetadata>;
 /** How the product participates in a chat room. */
 export type ChatRoomParticipation = "RoomHost" | "Bot";
 export const ChatRoomParticipation: Codec<ChatRoomParticipation>;
-/** Whether the room was newly created or already existed. */
-export type ChatRoomRegistrationStatus = "New" | "Exists";
-export const ChatRoomRegistrationStatus: Codec<ChatRoomRegistrationStatus>;
+/**
+ * How a room shows in the chat list. A field at \`None\` keeps the host
+ * default.
+ */
+export interface ChatRoomPreview {
+    /**
+     * Milliseconds since the Unix epoch. The chat list orders the rooms by
+     * it, newest first. \`None\` uses the time of the newest message.
+     */
+    timestamp?: bigint;
+    /** The badge on the room. \`None\` keeps the unread count of the host. */
+    badge?: ChatRoomBadge;
+    /**
+     * The newest message the user sees in the room. The host makes the
+     * preview line from it. \`None\` lets the host use the newest message it
+     * holds.
+     */
+    lastMessage?: ChatPreviewMessage;
+    /**
+     * The newest event of the room, when it is a reaction newer than
+     * \`last_message\`.
+     */
+    lastReaction?: ChatPreviewReaction;
+    /**
+     * The number of reactions of the contact of the room that the user did
+     * not see yet.
+     */
+    unseenReactions: number;
+    /**
+     * The chat list shows the room above the rooms that are not pinned.
+     * Pinned rooms keep the order of \`timestamp\` among themselves.
+     */
+    pinned: boolean;
+    /**
+     * A line that replaces the preview line, for example "Ben is typing".
+     * \`None\` shows the preview line of the newest message.
+     */
+    activity?: ChatRoomActivity;
+}
+export const ChatRoomPreview: Codec<ChatRoomPreview>;
+/** Something the user did in a room the product keeps. */
+export type ChatUserAction = 
+/** The user sent a message. */
+{
+    tag: "NewMessage";
+    value: {
+        body: ChatMessageBody;
+        replyTo?: string;
+        messageId?: string;
+        timestamp?: bigint;
+    };
+}
+/** The user edited a message. */
+ | {
+    tag: "EditMessage";
+    value: {
+        messageId: string;
+        body: ChatMessageBody;
+    };
+}
+/** The user reacted to a message. */
+ | {
+    tag: "ReactionPlaced";
+    value: {
+        messageId: string;
+        emoji: string;
+    };
+}
+/** The user removed a reaction. */
+ | {
+    tag: "ReactionRemoved";
+    value: {
+        messageId: string;
+        emoji: string;
+    };
+}
+/** The user saw this message, the newest one on the screen. */
+ | {
+    tag: "Seen";
+    value: {
+        messageId: string;
+    };
+}
+/** The user accepted the chat request of the contact. */
+ | {
+    tag: "AcceptRequest";
+    value?: undefined;
+}
+/** The user declined the chat request of the contact. */
+ | {
+    tag: "DeclineRequest";
+    value?: undefined;
+}
+/** The user blocked the contact. */
+ | {
+    tag: "Block";
+    value?: undefined;
+}
+/** The user unblocked the contact. */
+ | {
+    tag: "Unblock";
+    value?: undefined;
+}
+/** The user left the chat. */
+ | {
+    tag: "Leave";
+    value?: undefined;
+}
+/**
+ * The user paid the contact. This version carries no payment: the core
+ * answers this action with \`Unsupported\` and does not send it to the
+ * product. A later change gives it the payment as a \`CoinPaymentCheque\`.
+ */
+ | {
+    tag: "SendPayment";
+    value?: undefined;
+}
+/** The user deleted a message. */
+ | {
+    tag: "DeleteMessage";
+    value: {
+        messageId: string;
+    };
+};
+export const ChatUserAction: Codec<ChatUserAction>;
 /** Code formats the host scanner reads: the set both platform decoders share. */
 export type CodeFormat = "Qr" | "Aztec" | "DataMatrix" | "Pdf417" | "Ean13" | "Ean8" | "UpcE" | "Code128" | "Code39" | "Code93" | "Itf" | "Codabar";
 export const CodeFormat: Codec<CodeFormat>;
@@ -888,7 +1457,10 @@ export const ColorToken: Codec<ColorToken>;
 export interface ColumnProps {
     /** Cross-axis alignment of children. */
     horizontalAlignment?: HorizontalAlignment;
-    /** Main-axis distribution of children. */
+    /**
+     * Main-axis distribution of the height the column was given. Children
+     * have no gap between them, and a column with no height of its own hugs them.
+     */
     verticalArrangement?: Arrangement;
 }
 export const ColumnProps: Codec<ColumnProps>;
@@ -915,9 +1487,9 @@ export type ContactPickOutcome =
 /**
  * The user chose someone.
  *
- * \`handle\` is the same value for this person in every product, and on every
- * host of this user. It is not an address and cannot be turned into one:
- * the core resolves it when it builds a transaction, so a product can name
+ * \`handle\` is the same value for this person on every host of this user,
+ * and a different one in every other product. It is not an address and cannot be turned into
+ * one: the core resolves it when it builds a transaction, so a product can name
  * a recipient it never learns the account of.
  */
 {
@@ -981,15 +1553,666 @@ export interface Dimensions {
     start?: Size;
 }
 export const Dimensions: Codec<Dimensions>;
-/** A visual effect. Each variant names one effect and carries its parameters. */
-export type Effect = "Rainbow";
-export const Effect: Codec<Effect>;
-/** Properties of an \`Effect\`. */
-export interface EffectProps {
-    /** The effect applied to the children. */
-    effect: Effect;
+/**
+ * Trusted kind of product executable attached to a TrUAPI connection.
+ *
+ * Mirrors the executable kinds a product manifest declares. The variants are
+ * capability classes: a connection reaches an execution-gated service only
+ * when its kind matches exactly, so \`App\` and \`Widget\` carry the same
+ * capability and differ only in how the host presents them, and \`Worker\` is
+ * the only kind that may serve the Chat modality. Its \`&'static str\` form is
+ * the dotNS prefix of the kind's executable records.
+ */
+export type ExecutableKind = "App" | "Widget" | "Worker";
+export const ExecutableKind: Codec<ExecutableKind>;
+/** A funding session as the provider serving it receives it. */
+export interface FundingAssignment {
+    /** Session id, used in every report about it. */
+    intent: string;
+    /** Which way value moves. */
+    direction: FundingDirection;
+    /**
+     * Amount sought, in the user's payment balance units. \`None\` when the
+     * user left it to the provider's screens.
+     */
+    amount?: bigint;
+    /**
+     * When the session ends as \`Expired\` if nothing changes, in Unix
+     * milliseconds: 7 days after the provider's last update while no funds
+     * move. \`None\` once a top-up or payment request is moving funds, as only
+     * its outcome ends the session then.
+     */
+    expiresAt?: bigint;
+    /**
+     * The last update the provider reported, so a restarted worker resumes
+     * where it stopped.
+     */
+    lastUpdate?: FundingUpdate;
+    /** The quote the user chose this provider on, when it was quoted. */
+    quote?: FundingQuote;
 }
-export const EffectProps: Codec<EffectProps>;
+export const FundingAssignment: Codec<FundingAssignment>;
+/** How a provider answers a cancel. */
+export type FundingCancelAnswer = 
+/**
+ * No money had moved and the provider stopped. The core ends the
+ * session as cancelled.
+ */
+{
+    tag: "Stopped";
+    value?: undefined;
+}
+/**
+ * Money has moved, and the provider can return \`refund\` and keep \`fee\`.
+ * The user accepts or declines in the host.
+ */
+ | {
+    tag: "Offer";
+    value: {
+        fee: bigint;
+        refund: bigint;
+        expiresAt?: bigint;
+    };
+}
+/** The provider will not stop. The session carries on. */
+ | {
+    tag: "Refused";
+    value: {
+        reason: string;
+    };
+};
+export const FundingCancelAnswer: Codec<FundingCancelAnswer>;
+/** What the user decided about a cancel offer. */
+export type FundingCancelDecision = 
+/**
+ * Accepted on these terms, as the host showed them. The provider returns
+ * \`refund\`: it refunds an outbound session with \`Refunding\`, or ends an
+ * inbound one with \`Failed { Refunded }\`.
+ */
+{
+    tag: "Accepted";
+    value: {
+        fee: bigint;
+        refund: bigint;
+    };
+}
+/** Declined, or the offer lapsed. The session carries on. */
+ | {
+    tag: "Declined";
+    value?: undefined;
+};
+export const FundingCancelDecision: Codec<FundingCancelDecision>;
+/** Where and what the user pays a provider. */
+export type FundingDeposit = 
+/** A transfer to an address on a chain. */
+{
+    tag: "Crypto";
+    value: {
+        address: string;
+        network: string;
+        asset: string;
+        amount: bigint;
+        decimals: number;
+        exact: boolean;
+        uri?: string;
+        expiresAt?: bigint;
+    };
+}
+/** A bank transfer. */
+ | {
+    tag: "Bank";
+    value: {
+        amount: bigint;
+        currency: string;
+        decimals: number;
+        beneficiary?: string;
+        account?: string;
+        bankCode?: string;
+        reference: string;
+        expiresAt?: bigint;
+    };
+};
+export const FundingDeposit: Codec<FundingDeposit>;
+/**
+ * The line under a session's status: a fact about the current step, and
+ * when it happened or is due. The host words it.
+ */
+export interface FundingDetail {
+    /** What the provider reports. */
+    fact: FundingFact;
+    /**
+     * When it happened, in Unix milliseconds, shown as an age ("3s ago"),
+     * or when it is due, shown as a countdown ("about 12s left").
+     */
+    atMs?: bigint;
+}
+export const FundingDetail: Codec<FundingDetail>;
+/**
+ * Which way value crosses the boundary between the user's Polkadot balance
+ * and everything outside it.
+ *
+ * Parses from the name a Worker manifest's route \`directions\` use.
+ */
+export type FundingDirection = "In" | "Out";
+export const FundingDirection: Codec<FundingDirection>;
+/**
+ * A fact a provider reports within a step, which the host words in the
+ * user's language.
+ */
+export type FundingFact = 
+/**
+ * The provider checked and nothing changed: "Checked with the
+ * provider".
+ */
+{
+    tag: "Checked";
+    value?: undefined;
+}
+/**
+ * A crypto transfer's confirmations: "Confirmation 7 of 13", with the
+ * time of the last block. Crypto sessions only.
+ */
+ | {
+    tag: "Confirmations";
+    value: {
+        done: number;
+        required: number;
+    };
+}
+/** The provider is waiting for a stable price: "Price checked". */
+ | {
+    tag: "PriceChecked";
+    value?: undefined;
+}
+/**
+ * The conversion runs in parts: "Part 2 of 4", with the time of the
+ * last part.
+ */
+ | {
+    tag: "Parts";
+    value: {
+        done: number;
+        total: number;
+    };
+}
+/** The next step is scheduled: "About 12s left" until \`at_ms\`. */
+ | {
+    tag: "Scheduled";
+    value?: undefined;
+}
+/**
+ * The user's bank sent the transfer: "Sent by your bank", at \`at_ms\`.
+ * Inbound bank sessions only.
+ */
+ | {
+    tag: "SentByBank";
+    value?: undefined;
+}
+/** The money is expected to arrive by \`at_ms\`: "Expected by Thu 3 Nov". */
+ | {
+    tag: "ExpectedBy";
+    value?: undefined;
+}
+/**
+ * The provider is reviewing the payment: "The provider is reviewing
+ * the payment".
+ */
+ | {
+    tag: "InReview";
+    value?: undefined;
+}
+/**
+ * The provider is retrying: "Attempt 2 of 3", with the next try at
+ * \`at_ms\`.
+ */
+ | {
+    tag: "Attempt";
+    value: {
+        n: number;
+        of?: number;
+    };
+}
+/**
+ * Last resort, for a step none of the others describes. Shown as given,
+ * so not translated: at most [\`FUNDING_DETAIL_MAX_CHARS\`] characters
+ * and [\`FUNDING_DETAIL_MAX_BYTES\`] bytes of plain text on one line.
+ */
+ | {
+    tag: "Other";
+    value: {
+        text: string;
+    };
+};
+export const FundingFact: Codec<FundingFact>;
+/**
+ * Why a session ended without success.
+ *
+ * Carries an outcome, never a rule, so a client renders these without holding
+ * any part of the operator's compliance logic.
+ */
+export type FundingFailure = 
+/** Not offered in the user's market. */
+{
+    tag: "RegionUnavailable";
+    value?: undefined;
+}
+/** The user must complete verification first. */
+ | {
+    tag: "VerificationRequired";
+    value?: undefined;
+}
+/** Verification was attempted and refused. */
+ | {
+    tag: "VerificationRefused";
+    value?: undefined;
+}
+/** Below the route's minimum. */
+ | {
+    tag: "BelowMinimum";
+    value?: undefined;
+}
+/** Above the route's maximum. */
+ | {
+    tag: "AboveMaximum";
+    value?: undefined;
+}
+/** The user's balance does not cover an outbound session. */
+ | {
+    tag: "InsufficientBalance";
+    value?: undefined;
+}
+/** The session's window closed before it completed. */
+ | {
+    tag: "Expired";
+    value?: undefined;
+}
+/** Funds arrived in the wrong asset or on the wrong chain. */
+ | {
+    tag: "WrongAssetOrChain";
+    value?: undefined;
+}
+/** The provider stopped responding. */
+ | {
+    tag: "ProviderTimeout";
+    value?: undefined;
+}
+/**
+ * The user abandoned the flow, or declined to authorize an outbound
+ * release.
+ */
+ | {
+    tag: "Cancelled";
+    value?: undefined;
+}
+/** The provider returned the user's payment instead of crediting it. */
+ | {
+    tag: "Refunded";
+    value?: undefined;
+}
+/** The user's bank or card issuer refused the payment. */
+ | {
+    tag: "Declined";
+    value?: undefined;
+}
+/**
+ * Outcome not covered by the other variants. A client shows \`message\`,
+ * except for the codes the core sets itself, which it may show in its
+ * own words.
+ */
+ | {
+    tag: "Other";
+    value: {
+        code: string;
+        message: string;
+    };
+};
+export const FundingFailure: Codec<FundingFailure>;
+/** How a provider screen closed. */
+export type FundingFrameOutcome = 
+/** The provider's screen finished and closed itself. */
+{
+    tag: "Closed";
+    value?: undefined;
+}
+/** The user closed it. */
+ | {
+    tag: "Dismissed";
+    value?: undefined;
+}
+/** The page navigated to the request's \`return_url\`. */
+ | {
+    tag: "Returned";
+    value: {
+        url: string;
+    };
+};
+export const FundingFrameOutcome: Codec<FundingFrameOutcome>;
+/** What a provider frame shows. */
+export type FundingFrameTarget = 
+/** A route of the provider's own App, such as its KYC or card entry. */
+{
+    tag: "App";
+    value: {
+        route: string;
+    };
+}
+/**
+ * An external https page, such as an onramp's widget, shown with its
+ * origin visible.
+ */
+ | {
+    tag: "Page";
+    value: {
+        url: string;
+        returnUrl?: string;
+    };
+};
+export const FundingFrameTarget: Codec<FundingFrameTarget>;
+/**
+ * A step of an inbound session: the user pays the provider, which credits
+ * the user's balance.
+ */
+export type FundingInboundUpdate = 
+/** Waiting for the user to pay the provider. */
+{
+    tag: "AwaitingPayment";
+    value?: undefined;
+}
+/** The provider has seen the user's payment. */
+ | {
+    tag: "PaymentReceived";
+    value: {
+        finalized: boolean;
+        mismatch?: FundingReceived;
+    };
+}
+/** The provider is converting the payment to the user's balance asset. */
+ | {
+    tag: "Converting";
+    value?: undefined;
+}
+/**
+ * The provider started a top-up with \`payment.topUp\` to credit the user.
+ * A partial claim may be followed by further top-ups.
+ */
+ | {
+    tag: "Crediting";
+    value: {
+        topUpId: HexString;
+        amount: bigint;
+    };
+}
+/**
+ * The provider started every top-up it will. The session is delivered
+ * with what they claimed.
+ */
+ | {
+    tag: "Delivered";
+    value?: undefined;
+}
+/**
+ * Where and what the user pays, for the host to draw. Allowed until
+ * funds move, outside the order of the others, so a provider can ask
+ * for the rest of a short payment; the latest is shown.
+ */
+ | {
+    tag: "Deposit";
+    value: {
+        deposit: FundingDeposit;
+    };
+};
+export const FundingInboundUpdate: Codec<FundingInboundUpdate>;
+/**
+ * A step of an outbound session: the provider collects the user's balance
+ * and pays the user out.
+ */
+export type FundingOutboundUpdate = 
+/**
+ * The provider asked the user to pay it with \`payment.request\`. The
+ * session is released once that payment completes.
+ */
+{
+    tag: "Collecting";
+    value: {
+        paymentId: HexString;
+        amount: bigint;
+    };
+}
+/**
+ * After release, the provider is converting what it collected before
+ * paying the user out. Reported at most once, before \`Payout\`.
+ */
+ | {
+    tag: "Converting";
+    value?: undefined;
+}
+/**
+ * How the provider's payout went after the session was released.
+ * Allowed once, after \`Released\`.
+ */
+ | {
+    tag: "Payout";
+    value: {
+        outcome: FundingPayout;
+    };
+}
+/**
+ * After a failed payout, or a cancel the user accepted, the provider
+ * started a top-up with \`payment.topUp\` to give the user back what it
+ * holds. Allowed once. The session records what the top-up claimed as
+ * refunded.
+ */
+ | {
+    tag: "Refunding";
+    value: {
+        topUpId: HexString;
+        amount: bigint;
+    };
+}
+/**
+ * A payout attempt failed and the provider is trying again. Allowed
+ * after \`Released\` and before \`Payout\`, as often as it retries.
+ */
+ | {
+    tag: "PayoutRetrying";
+    value?: undefined;
+};
+export const FundingOutboundUpdate: Codec<FundingOutboundUpdate>;
+/**
+ * How a provider's payout to the user went after an outbound session was
+ * released.
+ */
+export type FundingPayout = 
+/** The funds reached the user's bank, card or wallet. */
+{
+    tag: "PaidOut";
+    value?: undefined;
+}
+/**
+ * The payout failed; the provider holds the funds until it refunds
+ * them, reported with \`Refunding\`.
+ */
+ | {
+    tag: "Failed";
+    value: {
+        reason: string;
+    };
+};
+export const FundingPayout: Codec<FundingPayout>;
+/** A provider's price for an ask. */
+export interface FundingQuote {
+    /** The provider's id for this quote, handed back when the user picks it. */
+    quoteId: string;
+    /**
+     * What the user pays, in the smallest unit of the ask's asset for In and
+     * in balance units for Out.
+     */
+    sendAmount: bigint;
+    /**
+     * What the user receives, in balance units for In and in the smallest
+     * unit of the ask's asset for Out.
+     */
+    receiveAmount: bigint;
+    /** The provider's fee, in the unit of \`send_amount\`. */
+    providerFee: bigint;
+    /** Network fees, in the unit of \`send_amount\`. */
+    networkFee: bigint;
+    /** Expected seconds until the funds arrive, when the provider says. */
+    etaSecs?: bigint;
+    /** When the provider stops honouring the quote, in Unix milliseconds. */
+    expiresAt?: bigint;
+    /**
+     * Decimals of the ask's asset, so the host shows its amounts without
+     * knowing the asset.
+     */
+    assetDecimals: number;
+}
+export const FundingQuote: Codec<FundingQuote>;
+/** A provider's answer to an ask. */
+export type FundingQuoteAnswer = 
+/** The provider's price. */
+{
+    tag: "Quoted";
+    value: {
+        quote: FundingQuote;
+    };
+}
+/** The provider will not price it. */
+ | {
+    tag: "Refused";
+    value: {
+        reason: FundingQuoteRefusal;
+    };
+};
+export const FundingQuoteAnswer: Codec<FundingQuoteAnswer>;
+/** What the host asks a provider to price. */
+export interface FundingQuoteAsk {
+    /** Which way value moves. */
+    direction: FundingDirection;
+    /** How the user pays or is paid. */
+    rail: FundingRail;
+    /**
+     * Symbol the user pays with (In) or receives (Out), as the provider's
+     * manifest names it.
+     */
+    asset: string;
+    /**
+     * Crypto only: the network the asset moves on, one the provider's route
+     * declares, such as \`polkadot\`.
+     */
+    network?: string;
+    /**
+     * Amount in the user's payment balance units: credited for In, debited
+     * for Out.
+     */
+    amount: bigint;
+    /** ISO 3166-1 alpha-2 code of the user's country, when the host knows it. */
+    country?: string;
+}
+export const FundingQuoteAsk: Codec<FundingQuoteAsk>;
+/** Why a provider will not price an ask. */
+export type FundingQuoteRefusal = 
+/** Not offered in the user's country. */
+{
+    tag: "CountryUnsupported";
+    value?: undefined;
+}
+/** Below the provider's minimum, in the ask's balance units. */
+ | {
+    tag: "BelowMinimum";
+    value: {
+        min: bigint;
+    };
+}
+/** Above the provider's maximum, in the ask's balance units. */
+ | {
+    tag: "AboveMaximum";
+    value: {
+        max: bigint;
+    };
+}
+/** The provider cannot serve the ask right now. */
+ | {
+    tag: "Unavailable";
+    value?: undefined;
+}
+/** Outcome not covered above. */
+ | {
+    tag: "Other";
+    value: {
+        message: string;
+    };
+};
+export const FundingQuoteRefusal: Codec<FundingQuoteRefusal>;
+/**
+ * How the user pays or is paid.
+ *
+ * Parses from the name a Worker manifest's route \`mode\` uses.
+ */
+export type FundingRail = "Card" | "Bank" | "Crypto";
+export const FundingRail: Codec<FundingRail>;
+/** What arrived for a payment that differs from what was asked. */
+export interface FundingReceived {
+    /** Symbol of the asset that arrived. */
+    asset: string;
+    /** Amount in that asset's smallest unit. */
+    amount: bigint;
+}
+export const FundingReceived: Codec<FundingReceived>;
+/**
+ * Progress a provider reports for a session it serves.
+ *
+ * Steps only move forward, each in the direction of its session; \`Details\`
+ * and \`Deposit\` sit outside that order, and a session keeps a bounded
+ * number of each. Once funds are moving the host decides the outcome: an
+ * inbound session is delivered from the claims of the top-ups it names, an
+ * outbound one is released once the user's payment completes.
+ */
+export type FundingUpdate = 
+/** A step of an inbound session. */
+{
+    tag: "In";
+    value: FundingInboundUpdate;
+}
+/** A step of an outbound session. */
+ | {
+    tag: "Out";
+    value: FundingOutboundUpdate;
+}
+/** The session ended without success, before any funds moved. */
+ | {
+    tag: "Failed";
+    value: {
+        reason: FundingFailure;
+    };
+}
+/**
+ * The provider's own references for the session, which the user can
+ * quote to it. Allowed at any point while the session is open, outside
+ * the order of the others; the latest value of each is shown.
+ */
+ | {
+    tag: "Details";
+    value: {
+        transactionId?: string;
+        reference?: string;
+    };
+}
+/**
+ * What the provider is doing within the current step, for the line
+ * under the host's status, such as the deposit's confirmations. Allowed
+ * while the provider works on the session, as often as it checks; the
+ * latest is shown until the session moves to another step. Each one
+ * counts as hearing from the provider but is not kept in the session's
+ * history.
+ */
+ | {
+    tag: "Progress";
+    value: {
+        detail: FundingDetail;
+    };
+};
+export const FundingUpdate: Codec<FundingUpdate>;
 /**
  * Generic error payload carrying a human-readable reason string. Used by many
  * methods as a catch-all error type.
@@ -1244,28 +2467,52 @@ export type VersionedHostChatActionSubscribeRequest =
 export const VersionedHostChatActionSubscribeRequest: Codec<VersionedHostChatActionSubscribeRequest>;
 /** Versioned envelope for [\`HostChatCreateRoomError\`]. */
 export type VersionedHostChatCreateRoomError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostChatCreateRoomError;
 };
 export const VersionedHostChatCreateRoomError: Codec<VersionedHostChatCreateRoomError>;
 /** Versioned envelope for [\`HostChatCreateRoomRequest\`]. */
 export type VersionedHostChatCreateRoomRequest = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostChatCreateRoomRequest;
 };
 export const VersionedHostChatCreateRoomRequest: Codec<VersionedHostChatCreateRoomRequest>;
 /** Versioned envelope for [\`HostChatCreateRoomResponse\`]. */
 export type VersionedHostChatCreateRoomResponse = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostChatCreateRoomResponse;
 };
 export const VersionedHostChatCreateRoomResponse: Codec<VersionedHostChatCreateRoomResponse>;
+/** Versioned envelope for [\`HostChatDeleteRoomError\`]. */
+export type VersionedHostChatDeleteRoomError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatDeleteRoomError;
+};
+export const VersionedHostChatDeleteRoomError: Codec<VersionedHostChatDeleteRoomError>;
+/** Versioned envelope for [\`HostChatDeleteRoomRequest\`]. */
+export type VersionedHostChatDeleteRoomRequest = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatDeleteRoomRequest;
+};
+export const VersionedHostChatDeleteRoomRequest: Codec<VersionedHostChatDeleteRoomRequest>;
+/** Versioned envelope for [\`HostChatDeleteRoomResponse\`]. */
+export type VersionedHostChatDeleteRoomResponse = 
+/** Version 2 (no payload). */
+{
+    tag: "V2";
+    value?: undefined;
+};
+export const VersionedHostChatDeleteRoomResponse: Codec<VersionedHostChatDeleteRoomResponse>;
 /** Versioned envelope for [\`HostChatListSubscribeError\`]. */
 export type VersionedHostChatListSubscribeError = 
 /** Version 1 payload. */
@@ -1340,28 +2587,100 @@ export type VersionedHostChatRegisterBotResponse =
 export const VersionedHostChatRegisterBotResponse: Codec<VersionedHostChatRegisterBotResponse>;
 /** Versioned envelope for [\`HostChatSetRoomFooterError\`]. */
 export type VersionedHostChatSetRoomFooterError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostChatSetRoomFooterError;
 };
 export const VersionedHostChatSetRoomFooterError: Codec<VersionedHostChatSetRoomFooterError>;
 /** Versioned envelope for [\`HostChatSetRoomFooterRequest\`]. */
 export type VersionedHostChatSetRoomFooterRequest = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostChatSetRoomFooterRequest;
 };
 export const VersionedHostChatSetRoomFooterRequest: Codec<VersionedHostChatSetRoomFooterRequest>;
 /** Versioned envelope for [\`HostChatSetRoomFooterResponse\`]. */
 export type VersionedHostChatSetRoomFooterResponse = 
-/** Version 1 (no payload). */
+/** Version 2 (no payload). */
 {
-    tag: "V1";
+    tag: "V2";
     value?: undefined;
 };
 export const VersionedHostChatSetRoomFooterResponse: Codec<VersionedHostChatSetRoomFooterResponse>;
+/** Versioned envelope for [\`HostChatSetRoomMetadataError\`]. */
+export type VersionedHostChatSetRoomMetadataError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatSetRoomMetadataError;
+};
+export const VersionedHostChatSetRoomMetadataError: Codec<VersionedHostChatSetRoomMetadataError>;
+/** Versioned envelope for [\`HostChatSetRoomMetadataRequest\`]. */
+export type VersionedHostChatSetRoomMetadataRequest = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatSetRoomMetadataRequest;
+};
+export const VersionedHostChatSetRoomMetadataRequest: Codec<VersionedHostChatSetRoomMetadataRequest>;
+/** Versioned envelope for [\`HostChatSetRoomMetadataResponse\`]. */
+export type VersionedHostChatSetRoomMetadataResponse = 
+/** Version 2 (no payload). */
+{
+    tag: "V2";
+    value?: undefined;
+};
+export const VersionedHostChatSetRoomMetadataResponse: Codec<VersionedHostChatSetRoomMetadataResponse>;
+/** Versioned envelope for [\`HostChatSetRoomPreviewError\`]. */
+export type VersionedHostChatSetRoomPreviewError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatSetRoomPreviewError;
+};
+export const VersionedHostChatSetRoomPreviewError: Codec<VersionedHostChatSetRoomPreviewError>;
+/** Versioned envelope for [\`HostChatSetRoomPreviewRequest\`]. */
+export type VersionedHostChatSetRoomPreviewRequest = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatSetRoomPreviewRequest;
+};
+export const VersionedHostChatSetRoomPreviewRequest: Codec<VersionedHostChatSetRoomPreviewRequest>;
+/** Versioned envelope for [\`HostChatSetRoomPreviewResponse\`]. */
+export type VersionedHostChatSetRoomPreviewResponse = 
+/** Version 2 (no payload). */
+{
+    tag: "V2";
+    value?: undefined;
+};
+export const VersionedHostChatSetRoomPreviewResponse: Codec<VersionedHostChatSetRoomPreviewResponse>;
+/** Versioned envelope for [\`HostChatUpdateFeedError\`]. */
+export type VersionedHostChatUpdateFeedError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatUpdateFeedError;
+};
+export const VersionedHostChatUpdateFeedError: Codec<VersionedHostChatUpdateFeedError>;
+/** Versioned envelope for [\`HostChatUpdateFeedRequest\`]. */
+export type VersionedHostChatUpdateFeedRequest = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostChatUpdateFeedRequest;
+};
+export const VersionedHostChatUpdateFeedRequest: Codec<VersionedHostChatUpdateFeedRequest>;
+/** Versioned envelope for [\`HostChatUpdateFeedResponse\`]. */
+export type VersionedHostChatUpdateFeedResponse = 
+/** Version 2 (no payload). */
+{
+    tag: "V2";
+    value?: undefined;
+};
+export const VersionedHostChatUpdateFeedResponse: Codec<VersionedHostChatUpdateFeedResponse>;
 /** Versioned envelope for [\`HostCoinPaymentCreateChequeError\`]. */
 export type VersionedHostCoinPaymentCreateChequeError = 
 /** Version 1 payload. */
@@ -1602,27 +2921,43 @@ export type VersionedHostContactsPickResponse =
     value: HostContactsPickResponse;
 };
 export const VersionedHostContactsPickResponse: Codec<VersionedHostContactsPickResponse>;
-/** Versioned envelope for [\`HostCreateTransactionError\`]. */
-export type VersionedHostCreateTransactionError = 
+/** Versioned envelope for [\`HostContactsUsernamesError\`]. */
+export type VersionedHostContactsUsernamesError = 
 /** Version 1 payload. */
 {
     tag: "V1";
+    value: GenericError;
+};
+export const VersionedHostContactsUsernamesError: Codec<VersionedHostContactsUsernamesError>;
+/** Versioned envelope for [\`HostContactsUsernamesRequest\`]. */
+export type VersionedHostContactsUsernamesRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostContactsUsernamesRequest;
+};
+export const VersionedHostContactsUsernamesRequest: Codec<VersionedHostContactsUsernamesRequest>;
+/** Versioned envelope for [\`HostContactsUsernamesResponse\`]. */
+export type VersionedHostContactsUsernamesResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostContactsUsernamesResponse;
+};
+export const VersionedHostContactsUsernamesResponse: Codec<VersionedHostContactsUsernamesResponse>;
+/** Versioned envelope for [\`HostCreateTransactionError\`]. */
+export type VersionedHostCreateTransactionError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
     value: HostCreateTransactionError;
 };
 export const VersionedHostCreateTransactionError: Codec<VersionedHostCreateTransactionError>;
-/** Versioned envelope for [\`HostCreateTransactionRequest\`]. */
-export type VersionedHostCreateTransactionRequest = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: ProductAccountTxPayload;
-};
-export const VersionedHostCreateTransactionRequest: Codec<VersionedHostCreateTransactionRequest>;
 /** Versioned envelope for [\`HostCreateTransactionResponse\`]. */
 export type VersionedHostCreateTransactionResponse = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostCreateTransactionResponse;
 };
 export const VersionedHostCreateTransactionResponse: Codec<VersionedHostCreateTransactionResponse>;
@@ -1631,17 +2966,9 @@ export type VersionedHostCreateTransactionWithLegacyAccountError =
 /** Version 1 payload. */
 {
     tag: "V1";
-    value: HostCreateTransactionError;
+    value: V01HostCreateTransactionError;
 };
 export const VersionedHostCreateTransactionWithLegacyAccountError: Codec<VersionedHostCreateTransactionWithLegacyAccountError>;
-/** Versioned envelope for [\`HostCreateTransactionWithLegacyAccountRequest\`]. */
-export type VersionedHostCreateTransactionWithLegacyAccountRequest = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: LegacyAccountTxPayload;
-};
-export const VersionedHostCreateTransactionWithLegacyAccountRequest: Codec<VersionedHostCreateTransactionWithLegacyAccountRequest>;
 /** Versioned envelope for [\`HostCreateTransactionWithLegacyAccountResponse\`]. */
 export type VersionedHostCreateTransactionWithLegacyAccountResponse = 
 /** Version 1 payload. */
@@ -1698,6 +3025,30 @@ export type VersionedHostDevicePermissionResponse =
     value: HostDevicePermissionResponse;
 };
 export const VersionedHostDevicePermissionResponse: Codec<VersionedHostDevicePermissionResponse>;
+/** Versioned envelope for [\`HostExpandedCardSetBackShownError\`]. */
+export type VersionedHostExpandedCardSetBackShownError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostExpandedCardSetBackShownError;
+};
+export const VersionedHostExpandedCardSetBackShownError: Codec<VersionedHostExpandedCardSetBackShownError>;
+/** Versioned envelope for [\`HostExpandedCardSetBackShownRequest\`]. */
+export type VersionedHostExpandedCardSetBackShownRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostExpandedCardSetBackShownRequest;
+};
+export const VersionedHostExpandedCardSetBackShownRequest: Codec<VersionedHostExpandedCardSetBackShownRequest>;
+/** Versioned envelope for [\`HostExpandedCardSetBackShownResponse\`]. */
+export type VersionedHostExpandedCardSetBackShownResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostExpandedCardSetBackShownResponse: Codec<VersionedHostExpandedCardSetBackShownResponse>;
 /** Versioned envelope for [\`HostExpandedCardSetFaceShownError\`]. */
 export type VersionedHostExpandedCardSetFaceShownError = 
 /** Version 1 payload. */
@@ -1746,6 +3097,126 @@ export type VersionedHostFeatureSupportedResponse =
     value: HostFeatureSupportedResponse;
 };
 export const VersionedHostFeatureSupportedResponse: Codec<VersionedHostFeatureSupportedResponse>;
+/** Versioned envelope for [\`HostFundingCloseFrameError\`]. */
+export type VersionedHostFundingCloseFrameError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingCloseFrameError;
+};
+export const VersionedHostFundingCloseFrameError: Codec<VersionedHostFundingCloseFrameError>;
+/** Versioned envelope for [\`HostFundingCloseFrameRequest\`]. */
+export type VersionedHostFundingCloseFrameRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingCloseFrameRequest;
+};
+export const VersionedHostFundingCloseFrameRequest: Codec<VersionedHostFundingCloseFrameRequest>;
+/** Versioned envelope for [\`HostFundingCloseFrameResponse\`]. */
+export type VersionedHostFundingCloseFrameResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostFundingCloseFrameResponse: Codec<VersionedHostFundingCloseFrameResponse>;
+/** Versioned envelope for [\`HostFundingError\`]. */
+export type VersionedHostFundingError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingError;
+};
+export const VersionedHostFundingError: Codec<VersionedHostFundingError>;
+/** Versioned envelope for [\`HostFundingPresentFrameError\`]. */
+export type VersionedHostFundingPresentFrameError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingPresentFrameError;
+};
+export const VersionedHostFundingPresentFrameError: Codec<VersionedHostFundingPresentFrameError>;
+/** Versioned envelope for [\`HostFundingPresentFrameRequest\`]. */
+export type VersionedHostFundingPresentFrameRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingPresentFrameRequest;
+};
+export const VersionedHostFundingPresentFrameRequest: Codec<VersionedHostFundingPresentFrameRequest>;
+/** Versioned envelope for [\`HostFundingPresentFrameResponse\`]. */
+export type VersionedHostFundingPresentFrameResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingPresentFrameResponse;
+};
+export const VersionedHostFundingPresentFrameResponse: Codec<VersionedHostFundingPresentFrameResponse>;
+/** Versioned envelope for [\`HostFundingReportError\`]. */
+export type VersionedHostFundingReportError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingReportError;
+};
+export const VersionedHostFundingReportError: Codec<VersionedHostFundingReportError>;
+/** Versioned envelope for [\`HostFundingReportRequest\`]. */
+export type VersionedHostFundingReportRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingReportRequest;
+};
+export const VersionedHostFundingReportRequest: Codec<VersionedHostFundingReportRequest>;
+/** Versioned envelope for [\`HostFundingReportResponse\`]. */
+export type VersionedHostFundingReportResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostFundingReportResponse: Codec<VersionedHostFundingReportResponse>;
+/** Versioned envelope for [\`HostFundingRequest\`]. */
+export type VersionedHostFundingRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingRequest;
+};
+export const VersionedHostFundingRequest: Codec<VersionedHostFundingRequest>;
+/** Versioned envelope for [\`HostFundingResponse\`]. */
+export type VersionedHostFundingResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingResponse;
+};
+export const VersionedHostFundingResponse: Codec<VersionedHostFundingResponse>;
+/** Versioned envelope for [\`HostFundingStatusSubscribeError\`]. */
+export type VersionedHostFundingStatusSubscribeError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingStatusSubscribeError;
+};
+export const VersionedHostFundingStatusSubscribeError: Codec<VersionedHostFundingStatusSubscribeError>;
+/** Versioned envelope for [\`HostFundingStatusSubscribeItem\`]. */
+export type VersionedHostFundingStatusSubscribeItem = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingStatusSubscribeItem;
+};
+export const VersionedHostFundingStatusSubscribeItem: Codec<VersionedHostFundingStatusSubscribeItem>;
+/** Versioned envelope for [\`HostFundingStatusSubscribeRequest\`]. */
+export type VersionedHostFundingStatusSubscribeRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostFundingStatusSubscribeRequest;
+};
+export const VersionedHostFundingStatusSubscribeRequest: Codec<VersionedHostFundingStatusSubscribeRequest>;
 /** Versioned envelope for [\`HostGetLegacyAccountsError\`]. */
 export type VersionedHostGetLegacyAccountsError = 
 /** Version 1 payload. */
@@ -1864,6 +3335,14 @@ export interface HostInfo {
      * should report a non-empty value; the format is the host's own.
      */
     version: string;
+    /**
+     * Version of the TrUAPI release whose runtime the host embeds, e.g.
+     * \`"0.25.0"\`.
+     *
+     * A product built before this field ignores it, since it decodes the
+     * first three fields and leaves the trailing bytes unread.
+     */
+    truapiVersion: string;
 }
 export const HostInfo: Codec<HostInfo>;
 /** Versioned envelope for [\`HostInfoError\`]. */
@@ -2070,6 +3549,390 @@ export type VersionedHostNavigateToResponse =
     value?: undefined;
 };
 export const VersionedHostNavigateToResponse: Codec<VersionedHostNavigateToResponse>;
+/** Versioned envelope for [\`HostNftPurseCreateChequeError\`]. */
+export type VersionedHostNftPurseCreateChequeError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseCreateChequeError;
+};
+export const VersionedHostNftPurseCreateChequeError: Codec<VersionedHostNftPurseCreateChequeError>;
+/** Versioned envelope for [\`HostNftPurseCreateChequeRequest\`]. */
+export type VersionedHostNftPurseCreateChequeRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreateChequeRequest;
+};
+export const VersionedHostNftPurseCreateChequeRequest: Codec<VersionedHostNftPurseCreateChequeRequest>;
+/** Versioned envelope for [\`HostNftPurseCreateChequeResponse\`]. */
+export type VersionedHostNftPurseCreateChequeResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreateChequeResponse;
+};
+export const VersionedHostNftPurseCreateChequeResponse: Codec<VersionedHostNftPurseCreateChequeResponse>;
+/** Versioned envelope for [\`HostNftPurseCreateItemsError\`]. */
+export type VersionedHostNftPurseCreateItemsError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseCreateItemsError;
+};
+export const VersionedHostNftPurseCreateItemsError: Codec<VersionedHostNftPurseCreateItemsError>;
+/** Versioned envelope for [\`HostNftPurseCreateItemsRequest\`]. */
+export type VersionedHostNftPurseCreateItemsRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreateItemsRequest;
+};
+export const VersionedHostNftPurseCreateItemsRequest: Codec<VersionedHostNftPurseCreateItemsRequest>;
+/** Versioned envelope for [\`HostNftPurseCreateItemsResponse\`]. */
+export type VersionedHostNftPurseCreateItemsResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreateItemsResponse;
+};
+export const VersionedHostNftPurseCreateItemsResponse: Codec<VersionedHostNftPurseCreateItemsResponse>;
+/** Versioned envelope for [\`HostNftPurseCreatePurseError\`]. */
+export type VersionedHostNftPurseCreatePurseError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: GenericError;
+};
+export const VersionedHostNftPurseCreatePurseError: Codec<VersionedHostNftPurseCreatePurseError>;
+/** Versioned envelope for [\`HostNftPurseCreatePurseRequest\`]. */
+export type VersionedHostNftPurseCreatePurseRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreatePurseRequest;
+};
+export const VersionedHostNftPurseCreatePurseRequest: Codec<VersionedHostNftPurseCreatePurseRequest>;
+/** Versioned envelope for [\`HostNftPurseCreatePurseResponse\`]. */
+export type VersionedHostNftPurseCreatePurseResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreatePurseResponse;
+};
+export const VersionedHostNftPurseCreatePurseResponse: Codec<VersionedHostNftPurseCreatePurseResponse>;
+/** Versioned envelope for [\`HostNftPurseCreateReceiveKeyError\`]. */
+export type VersionedHostNftPurseCreateReceiveKeyError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseCreateReceiveKeyError;
+};
+export const VersionedHostNftPurseCreateReceiveKeyError: Codec<VersionedHostNftPurseCreateReceiveKeyError>;
+/** Versioned envelope for [\`HostNftPurseCreateReceiveKeyRequest\`]. */
+export type VersionedHostNftPurseCreateReceiveKeyRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreateReceiveKeyRequest;
+};
+export const VersionedHostNftPurseCreateReceiveKeyRequest: Codec<VersionedHostNftPurseCreateReceiveKeyRequest>;
+/** Versioned envelope for [\`HostNftPurseCreateReceiveKeyResponse\`]. */
+export type VersionedHostNftPurseCreateReceiveKeyResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseCreateReceiveKeyResponse;
+};
+export const VersionedHostNftPurseCreateReceiveKeyResponse: Codec<VersionedHostNftPurseCreateReceiveKeyResponse>;
+/** Versioned envelope for [\`HostNftPurseDepositError\`]. */
+export type VersionedHostNftPurseDepositError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseDepositError;
+};
+export const VersionedHostNftPurseDepositError: Codec<VersionedHostNftPurseDepositError>;
+/** Versioned envelope for [\`HostNftPurseDepositRequest\`]. */
+export type VersionedHostNftPurseDepositRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseDepositRequest;
+};
+export const VersionedHostNftPurseDepositRequest: Codec<VersionedHostNftPurseDepositRequest>;
+/** Versioned envelope for [\`HostNftPurseDepositResponse\`]. */
+export type VersionedHostNftPurseDepositResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostNftPurseDepositResponse: Codec<VersionedHostNftPurseDepositResponse>;
+/** Versioned envelope for [\`HostNftPurseListChequesError\`]. */
+export type VersionedHostNftPurseListChequesError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseListChequesError;
+};
+export const VersionedHostNftPurseListChequesError: Codec<VersionedHostNftPurseListChequesError>;
+/** Versioned envelope for [\`HostNftPurseListChequesRequest\`]. */
+export type VersionedHostNftPurseListChequesRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListChequesRequest;
+};
+export const VersionedHostNftPurseListChequesRequest: Codec<VersionedHostNftPurseListChequesRequest>;
+/** Versioned envelope for [\`HostNftPurseListChequesResponse\`]. */
+export type VersionedHostNftPurseListChequesResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListChequesResponse;
+};
+export const VersionedHostNftPurseListChequesResponse: Codec<VersionedHostNftPurseListChequesResponse>;
+/** Versioned envelope for [\`HostNftPurseListPursesError\`]. */
+export type VersionedHostNftPurseListPursesError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseListPursesError;
+};
+export const VersionedHostNftPurseListPursesError: Codec<VersionedHostNftPurseListPursesError>;
+/** Versioned envelope for [\`HostNftPurseListPursesRequest\`]. */
+export type VersionedHostNftPurseListPursesRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListPursesRequest;
+};
+export const VersionedHostNftPurseListPursesRequest: Codec<VersionedHostNftPurseListPursesRequest>;
+/** Versioned envelope for [\`HostNftPurseListPursesResponse\`]. */
+export type VersionedHostNftPurseListPursesResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListPursesResponse;
+};
+export const VersionedHostNftPurseListPursesResponse: Codec<VersionedHostNftPurseListPursesResponse>;
+/** Versioned envelope for [\`HostNftPurseListenOneTimePaymentError\`]. */
+export type VersionedHostNftPurseListenOneTimePaymentError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseListenOneTimePaymentError;
+};
+export const VersionedHostNftPurseListenOneTimePaymentError: Codec<VersionedHostNftPurseListenOneTimePaymentError>;
+/** Versioned envelope for [\`HostNftPurseListenOneTimePaymentItem\`]. */
+export type VersionedHostNftPurseListenOneTimePaymentItem = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListenOneTimePaymentItem;
+};
+export const VersionedHostNftPurseListenOneTimePaymentItem: Codec<VersionedHostNftPurseListenOneTimePaymentItem>;
+/** Versioned envelope for [\`HostNftPurseListenOneTimePaymentRequest\`]. */
+export type VersionedHostNftPurseListenOneTimePaymentRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListenOneTimePaymentRequest;
+};
+export const VersionedHostNftPurseListenOneTimePaymentRequest: Codec<VersionedHostNftPurseListenOneTimePaymentRequest>;
+/** Versioned envelope for [\`HostNftPurseListenPaymentInboxError\`]. */
+export type VersionedHostNftPurseListenPaymentInboxError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseListenPaymentInboxError;
+};
+export const VersionedHostNftPurseListenPaymentInboxError: Codec<VersionedHostNftPurseListenPaymentInboxError>;
+/** Versioned envelope for [\`HostNftPurseListenPaymentInboxItem\`]. */
+export type VersionedHostNftPurseListenPaymentInboxItem = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListenPaymentInboxItem;
+};
+export const VersionedHostNftPurseListenPaymentInboxItem: Codec<VersionedHostNftPurseListenPaymentInboxItem>;
+/** Versioned envelope for [\`HostNftPurseListenPaymentInboxRequest\`]. */
+export type VersionedHostNftPurseListenPaymentInboxRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseListenPaymentInboxRequest;
+};
+export const VersionedHostNftPurseListenPaymentInboxRequest: Codec<VersionedHostNftPurseListenPaymentInboxRequest>;
+/** Versioned envelope for [\`HostNftPurseObserveOperationStatusError\`]. */
+export type VersionedHostNftPurseObserveOperationStatusError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseObserveOperationStatusError;
+};
+export const VersionedHostNftPurseObserveOperationStatusError: Codec<VersionedHostNftPurseObserveOperationStatusError>;
+/** Versioned envelope for [\`HostNftPurseObserveOperationStatusItem\`]. */
+export type VersionedHostNftPurseObserveOperationStatusItem = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseStatus;
+};
+export const VersionedHostNftPurseObserveOperationStatusItem: Codec<VersionedHostNftPurseObserveOperationStatusItem>;
+/** Versioned envelope for [\`HostNftPurseObserveOperationStatusRequest\`]. */
+export type VersionedHostNftPurseObserveOperationStatusRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseObserveOperationStatusRequest;
+};
+export const VersionedHostNftPurseObserveOperationStatusRequest: Codec<VersionedHostNftPurseObserveOperationStatusRequest>;
+/** Versioned envelope for [\`HostNftPurseQueryPurseError\`]. */
+export type VersionedHostNftPurseQueryPurseError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseQueryPurseError;
+};
+export const VersionedHostNftPurseQueryPurseError: Codec<VersionedHostNftPurseQueryPurseError>;
+/** Versioned envelope for [\`HostNftPurseQueryPurseRequest\`]. */
+export type VersionedHostNftPurseQueryPurseRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseQueryPurseRequest;
+};
+export const VersionedHostNftPurseQueryPurseRequest: Codec<VersionedHostNftPurseQueryPurseRequest>;
+/** Versioned envelope for [\`HostNftPurseQueryPurseResponse\`]. */
+export type VersionedHostNftPurseQueryPurseResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseQueryPurseResponse;
+};
+export const VersionedHostNftPurseQueryPurseResponse: Codec<VersionedHostNftPurseQueryPurseResponse>;
+/** Versioned envelope for [\`HostNftPurseRebalancePurseError\`]. */
+export type VersionedHostNftPurseRebalancePurseError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseRebalancePurseError;
+};
+export const VersionedHostNftPurseRebalancePurseError: Codec<VersionedHostNftPurseRebalancePurseError>;
+/** Versioned envelope for [\`HostNftPurseRebalancePurseRequest\`]. */
+export type VersionedHostNftPurseRebalancePurseRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseRebalancePurseRequest;
+};
+export const VersionedHostNftPurseRebalancePurseRequest: Codec<VersionedHostNftPurseRebalancePurseRequest>;
+/** Versioned envelope for [\`HostNftPurseRebalancePurseResponse\`]. */
+export type VersionedHostNftPurseRebalancePurseResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostNftPurseRebalancePurseResponse: Codec<VersionedHostNftPurseRebalancePurseResponse>;
+/** Versioned envelope for [\`HostNftPurseRefundError\`]. */
+export type VersionedHostNftPurseRefundError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseRefundError;
+};
+export const VersionedHostNftPurseRefundError: Codec<VersionedHostNftPurseRefundError>;
+/** Versioned envelope for [\`HostNftPurseRefundRequest\`]. */
+export type VersionedHostNftPurseRefundRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseRefundRequest;
+};
+export const VersionedHostNftPurseRefundRequest: Codec<VersionedHostNftPurseRefundRequest>;
+/** Versioned envelope for [\`HostNftPurseRefundResponse\`]. */
+export type VersionedHostNftPurseRefundResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseRefundResponse;
+};
+export const VersionedHostNftPurseRefundResponse: Codec<VersionedHostNftPurseRefundResponse>;
+/** Versioned envelope for [\`HostNftPurseRevokeChequeError\`]. */
+export type VersionedHostNftPurseRevokeChequeError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseRevokeChequeError;
+};
+export const VersionedHostNftPurseRevokeChequeError: Codec<VersionedHostNftPurseRevokeChequeError>;
+/** Versioned envelope for [\`HostNftPurseRevokeChequeRequest\`]. */
+export type VersionedHostNftPurseRevokeChequeRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseRevokeChequeRequest;
+};
+export const VersionedHostNftPurseRevokeChequeRequest: Codec<VersionedHostNftPurseRevokeChequeRequest>;
+/** Versioned envelope for [\`HostNftPurseRevokeChequeResponse\`]. */
+export type VersionedHostNftPurseRevokeChequeResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostNftPurseRevokeChequeResponse: Codec<VersionedHostNftPurseRevokeChequeResponse>;
+/** Versioned envelope for [\`HostNftPurseStaticReceiveKeyError\`]. */
+export type VersionedHostNftPurseStaticReceiveKeyError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseStaticReceiveKeyError;
+};
+export const VersionedHostNftPurseStaticReceiveKeyError: Codec<VersionedHostNftPurseStaticReceiveKeyError>;
+/** Versioned envelope for [\`HostNftPurseStaticReceiveKeyRequest\`]. */
+export type VersionedHostNftPurseStaticReceiveKeyRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseStaticReceiveKeyRequest;
+};
+export const VersionedHostNftPurseStaticReceiveKeyRequest: Codec<VersionedHostNftPurseStaticReceiveKeyRequest>;
+/** Versioned envelope for [\`HostNftPurseStaticReceiveKeyResponse\`]. */
+export type VersionedHostNftPurseStaticReceiveKeyResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseStaticReceiveKeyResponse;
+};
+export const VersionedHostNftPurseStaticReceiveKeyResponse: Codec<VersionedHostNftPurseStaticReceiveKeyResponse>;
+/** Versioned envelope for [\`HostNftPurseTransferItemError\`]. */
+export type VersionedHostNftPurseTransferItemError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: NftPurseTransferItemError;
+};
+export const VersionedHostNftPurseTransferItemError: Codec<VersionedHostNftPurseTransferItemError>;
+/** Versioned envelope for [\`HostNftPurseTransferItemRequest\`]. */
+export type VersionedHostNftPurseTransferItemRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostNftPurseTransferItemRequest;
+};
+export const VersionedHostNftPurseTransferItemRequest: Codec<VersionedHostNftPurseTransferItemRequest>;
+/** Versioned envelope for [\`HostNftPurseTransferItemResponse\`]. */
+export type VersionedHostNftPurseTransferItemResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostNftPurseTransferItemResponse: Codec<VersionedHostNftPurseTransferItemResponse>;
 /** Versioned envelope for [\`HostPaymentBalanceSubscribeError\`]. */
 export type VersionedHostPaymentBalanceSubscribeError = 
 /** Version 1 payload. */
@@ -2096,26 +3959,26 @@ export type VersionedHostPaymentBalanceSubscribeRequest =
 export const VersionedHostPaymentBalanceSubscribeRequest: Codec<VersionedHostPaymentBalanceSubscribeRequest>;
 /** Versioned envelope for [\`HostPaymentError\`]. */
 export type VersionedHostPaymentError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostPaymentError;
 };
 export const VersionedHostPaymentError: Codec<VersionedHostPaymentError>;
 /** Versioned envelope for [\`HostPaymentRequest\`]. */
 export type VersionedHostPaymentRequest = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostPaymentRequest;
 };
 export const VersionedHostPaymentRequest: Codec<VersionedHostPaymentRequest>;
 /** Versioned envelope for [\`HostPaymentResponse\`]. */
 export type VersionedHostPaymentResponse = 
-/** Version 1 payload. */
+/** Version 2 (no payload). */
 {
-    tag: "V1";
-    value: HostPaymentResponse;
+    tag: "V2";
+    value?: undefined;
 };
 export const VersionedHostPaymentResponse: Codec<VersionedHostPaymentResponse>;
 /** Versioned envelope for [\`HostPaymentStatusSubscribeError\`]. */
@@ -2144,28 +4007,52 @@ export type VersionedHostPaymentStatusSubscribeRequest =
 export const VersionedHostPaymentStatusSubscribeRequest: Codec<VersionedHostPaymentStatusSubscribeRequest>;
 /** Versioned envelope for [\`HostPaymentTopUpError\`]. */
 export type VersionedHostPaymentTopUpError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostPaymentTopUpError;
 };
 export const VersionedHostPaymentTopUpError: Codec<VersionedHostPaymentTopUpError>;
 /** Versioned envelope for [\`HostPaymentTopUpRequest\`]. */
 export type VersionedHostPaymentTopUpRequest = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostPaymentTopUpRequest;
 };
 export const VersionedHostPaymentTopUpRequest: Codec<VersionedHostPaymentTopUpRequest>;
 /** Versioned envelope for [\`HostPaymentTopUpResponse\`]. */
 export type VersionedHostPaymentTopUpResponse = 
-/** Version 1 (no payload). */
+/** Version 2 (no payload). */
 {
-    tag: "V1";
+    tag: "V2";
     value?: undefined;
 };
 export const VersionedHostPaymentTopUpResponse: Codec<VersionedHostPaymentTopUpResponse>;
+/** Versioned envelope for [\`HostPaymentTopUpStatusSubscribeError\`]. */
+export type VersionedHostPaymentTopUpStatusSubscribeError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostPaymentTopUpStatusSubscribeError;
+};
+export const VersionedHostPaymentTopUpStatusSubscribeError: Codec<VersionedHostPaymentTopUpStatusSubscribeError>;
+/** Versioned envelope for [\`HostPaymentTopUpStatusSubscribeItem\`]. */
+export type VersionedHostPaymentTopUpStatusSubscribeItem = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostPaymentTopUpStatusSubscribeItem;
+};
+export const VersionedHostPaymentTopUpStatusSubscribeItem: Codec<VersionedHostPaymentTopUpStatusSubscribeItem>;
+/** Versioned envelope for [\`HostPaymentTopUpStatusSubscribeRequest\`]. */
+export type VersionedHostPaymentTopUpStatusSubscribeRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostPaymentTopUpStatusSubscribeRequest;
+};
+export const VersionedHostPaymentTopUpStatusSubscribeRequest: Codec<VersionedHostPaymentTopUpStatusSubscribeRequest>;
 /** Platform category a host runs on. */
 export type HostPlatform = "Web" | "Android" | "Ios" | "Desktop" | "Cli" | "Unknown";
 export const HostPlatform: Codec<HostPlatform>;
@@ -2247,6 +4134,11 @@ export type VersionedHostPushNotificationError =
 {
     tag: "V1";
     value: HostPushNotificationError;
+}
+/** Version 2 payload. */
+ | {
+    tag: "V2";
+    value: HostPushNotificationError;
 };
 export const VersionedHostPushNotificationError: Codec<VersionedHostPushNotificationError>;
 /** Versioned envelope for [\`HostPushNotificationRequest\`]. */
@@ -2254,6 +4146,11 @@ export type VersionedHostPushNotificationRequest =
 /** Version 1 payload. */
 {
     tag: "V1";
+    value: V01HostPushNotificationRequest;
+}
+/** Version 2 payload. */
+ | {
+    tag: "V2";
     value: HostPushNotificationRequest;
 };
 export const VersionedHostPushNotificationRequest: Codec<VersionedHostPushNotificationRequest>;
@@ -2262,6 +4159,11 @@ export type VersionedHostPushNotificationResponse =
 /** Version 1 payload. */
 {
     tag: "V1";
+    value: HostPushNotificationResponse;
+}
+/** Version 2 payload. */
+ | {
+    tag: "V2";
     value: HostPushNotificationResponse;
 };
 export const VersionedHostPushNotificationResponse: Codec<VersionedHostPushNotificationResponse>;
@@ -2291,28 +4193,52 @@ export type VersionedHostRemindNextGameResponse =
 export const VersionedHostRemindNextGameResponse: Codec<VersionedHostRemindNextGameResponse>;
 /** Versioned envelope for [\`HostRendererActionSubscribeError\`]. */
 export type VersionedHostRendererActionSubscribeError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: GenericError;
 };
 export const VersionedHostRendererActionSubscribeError: Codec<VersionedHostRendererActionSubscribeError>;
 /** Versioned envelope for [\`HostRendererActionSubscribeItem\`]. */
 export type VersionedHostRendererActionSubscribeItem = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostRendererActionSubscribeItem;
 };
 export const VersionedHostRendererActionSubscribeItem: Codec<VersionedHostRendererActionSubscribeItem>;
 /** Versioned envelope for [\`HostRendererActionSubscribeRequest\`]. */
 export type VersionedHostRendererActionSubscribeRequest = 
-/** Version 1 (no payload). */
+/** Version 2 (no payload). */
 {
-    tag: "V1";
+    tag: "V2";
     value?: undefined;
 };
 export const VersionedHostRendererActionSubscribeRequest: Codec<VersionedHostRendererActionSubscribeRequest>;
+/** Versioned envelope for [\`HostRendererFailureSubscribeError\`]. */
+export type VersionedHostRendererFailureSubscribeError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: GenericError;
+};
+export const VersionedHostRendererFailureSubscribeError: Codec<VersionedHostRendererFailureSubscribeError>;
+/** Versioned envelope for [\`HostRendererFailureSubscribeItem\`]. */
+export type VersionedHostRendererFailureSubscribeItem = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: HostRendererFailureSubscribeItem;
+};
+export const VersionedHostRendererFailureSubscribeItem: Codec<VersionedHostRendererFailureSubscribeItem>;
+/** Versioned envelope for [\`HostRendererFailureSubscribeRequest\`]. */
+export type VersionedHostRendererFailureSubscribeRequest = 
+/** Version 2 (no payload). */
+{
+    tag: "V2";
+    value?: undefined;
+};
+export const VersionedHostRendererFailureSubscribeRequest: Codec<VersionedHostRendererFailureSubscribeRequest>;
 /** Versioned envelope for [\`HostRequestLoginError\`]. */
 export type VersionedHostRequestLoginError = 
 /** Version 1 payload. */
@@ -2619,7 +4545,24 @@ export interface ImageProps {
     fit?: ImageFit;
 }
 export const ImageProps: Codec<ImageProps>;
-/** Where image bytes come from. The host fetches them; the tree carries no URL. */
+/** Where an image argument comes from. */
+export type ImageRef = 
+/** A PNG, JPEG or WebP image, loaded like an \`Image\` node's source. */
+{
+    tag: "Source";
+    value: ImageSource;
+}
+/** The host's noise image for this body, the same as \`r_noise\`. */
+ | {
+    tag: "Noise";
+    value?: undefined;
+};
+export const ImageRef: Codec<ImageRef>;
+/**
+ * Where image bytes come from: a place the host fetches them from, or the
+ * tree itself. The tree carries no URL. Fetched bytes are PNG, JPEG, WebP or
+ * SVG; inline bytes leave out SVG.
+ */
 export type ImageSource = 
 /** A Bulletin chain blob, addressed by its CID. */
 {
@@ -2633,6 +4576,11 @@ export type ImageSource =
  | {
     tag: "Archive";
     value: string;
+}
+/** An image carried in the tree itself: PNG, JPEG or WebP, at most 64 KiB. */
+ | {
+    tag: "Inline";
+    value: HexString;
 };
 export const ImageSource: Codec<ImageSource>;
 /**
@@ -2649,28 +4597,31 @@ export interface LegacyAccount {
     name?: string;
 }
 export const LegacyAccount: Codec<LegacyAccount>;
-/**
- * Transaction payload for a legacy (non-product) account.
- *
- * Identical to [\`ProductAccountTxPayload\`] except the signer is a raw
- * 32-byte account identifier.
- */
-export interface LegacyAccountTxPayload {
-    /** Raw 32-byte public key of the legacy account. */
-    signer: HexString;
-    /** Chain where the transaction will execute. */
-    genesisHash: HexString;
-    /** SCALE-encoded Call data. */
-    callData: HexString;
-    /** Transaction extensions supplied by the caller. */
-    extensions: Array<TxPayloadExtension>;
-    /**
-     * Version of the transaction extensions in \`extensions\`, as the runtime
-     * numbers them.
-     */
-    txExtVersion: number;
+/** Versioned envelope for [\`LegacyAccountTxPayload\`]. */
+export type VersionedLegacyAccountTxPayload = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: LegacyAccountTxPayload;
+};
+export const VersionedLegacyAccountTxPayload: Codec<VersionedLegacyAccountTxPayload>;
+/** Why a \`Materials\` node fell back. */
+export type MaterialFailure = "NotFound" | "Integrity" | "InvalidMaterial" | "InvalidStack" | "LimitExceeded" | "Unsupported";
+export const MaterialFailure: Codec<MaterialFailure>;
+/** One material applied with its arguments. */
+export interface MaterialInstance {
+    /** Material ID: the BLAKE2b-256 hash of its canonical text. */
+    material: HexString;
+    /** One argument per declared parameter, in declaration order. */
+    args: Array<Parameter>;
 }
-export const LegacyAccountTxPayload: Codec<LegacyAccountTxPayload>;
+export const MaterialInstance: Codec<MaterialInstance>;
+/** Properties of a \`Materials\` node. */
+export interface MaterialsProps {
+    /** Layers in drawing order. */
+    layers: Array<MaterialInstance>;
+}
+export const MaterialsProps: Codec<MaterialsProps>;
 /** Layout and styling applied to one node. */
 export type Modifier = 
 /** Outer spacing. */
@@ -2678,7 +4629,7 @@ export type Modifier =
     tag: "Margin";
     value: Dimensions;
 }
-/** Inner spacing. */
+/** Inner spacing, around the content: a fixed or minimum size is the content's. */
  | {
     tag: "Padding";
     value: Dimensions;
@@ -2718,7 +4669,10 @@ export type Modifier =
     tag: "FillWidth";
     value: boolean;
 }
-/** Fill the available height. */
+/**
+ * Fill the available height. In a \`Row\` with no height of its own, that is its tallest
+ * child's.
+ */
  | {
     tag: "FillHeight";
     value: boolean;
@@ -2734,6 +4688,509 @@ export type Modifier =
     value: BlendingMode;
 };
 export const Modifier: Codec<Modifier>;
+/** Items handed off to a recipient. */
+export interface NftPurseCheque {
+    /** Cheque format version, \`0\`. */
+    version: number;
+    /** Cheque id. */
+    id: NftPurseChequeId;
+    /** Who can decrypt it. */
+    recipient: NftPurseChequeRecipient;
+    /** Keys of the handed-off items. */
+    items: Array<NftPurseItemKey>;
+    /** Item secrets, encrypted to the recipient. */
+    encryptedSecrets: HexString;
+}
+export const NftPurseCheque: Codec<NftPurseCheque>;
+/** Where a cheque's items go. */
+export type NftPurseChequeDestination = 
+/**
+ * A one-time receive key from \`create_receive_key\`. It identifies the
+ * transfer, and the host derives the cheque id from it.
+ */
+{
+    tag: "Ephemeral";
+    value: NftPurseReceiveKey;
+}
+/** A long-lived receiver that expects cheques encrypted to \`encryption_key\`. */
+ | {
+    tag: "Static";
+    value: {
+        encryptionKey: X25519PublicKey;
+        chequeId: NftPurseChequeId;
+    };
+};
+export const NftPurseChequeDestination: Codec<NftPurseChequeDestination>;
+/** Id of a cheque, and the idempotency key of its deposit. */
+export type NftPurseChequeId = HexString;
+export const NftPurseChequeId: Codec<NftPurseChequeId>;
+/** The part of a destination the recipient needs to find its decryption key. */
+export type NftPurseChequeRecipient = 
+/** The receive key the cheque was made for. */
+{
+    tag: "Ephemeral";
+    value: NftPurseReceiveKey;
+}
+/** The recipient's long-lived key. */
+ | {
+    tag: "Static";
+    value?: undefined;
+};
+export const NftPurseChequeRecipient: Codec<NftPurseChequeRecipient>;
+/**
+ * A cheque the calling product created, as \`create_cheque\` returned it, with
+ * what it was created from.
+ */
+export interface NftPurseChequeRecord {
+    /** The cheque, byte for byte as \`create_cheque\` returned it. */
+    cheque: NftPurseCheque;
+    /** The purse its items left. */
+    from: NftPurseId;
+    /** The destination \`create_cheque\` was called with. */
+    destination: NftPurseChequeDestination;
+    /**
+     * The host's wall clock when the cheque was created, in Unix
+     * milliseconds. Informational only.
+     */
+    createdAt: bigint;
+}
+export const NftPurseChequeRecord: Codec<NftPurseChequeRecord>;
+/** One item an operation moved. */
+export interface NftPurseClearedItem {
+    /** Source key, from the origin purse or from the cheque. */
+    consumed: NftPurseItemKey;
+    /** Destination key, in the destination purse. */
+    minted: NftPurseItemKey;
+    /** Whether the moving transaction is finalized. */
+    finalized: boolean;
+}
+export const NftPurseClearedItem: Codec<NftPurseClearedItem>;
+/** Product-visible clearing reference. */
+export interface NftPurseClearingReference {
+    /**
+     * Binary Merkle root of the SCALE-encoded \`leaves\`, as
+     * \`binary_merkle_tree::merkle_root\` computes it with Blake2-256. A
+     * verifier must check the leaf count.
+     */
+    root: HexString;
+    /**
+     * Source item key and the hash of the transaction that moved it,
+     * sorted by item key.
+     */
+    leaves: Array<[NftPurseItemKey, HexString]>;
+}
+export const NftPurseClearingReference: Codec<NftPurseClearingReference>;
+/** Why a cheque was not created. */
+export type NftPurseCreateChequeError = 
+/** The user did not confirm draining the source purse. */
+{
+    tag: "Denied";
+    value?: undefined;
+}
+/** \`from\` does not exist. */
+ | {
+    tag: "PurseNotFound";
+    value?: undefined;
+}
+/** Some item is not in \`from\`. */
+ | {
+    tag: "ItemNotFound";
+    value?: undefined;
+}
+/** Some item is in use. */
+ | {
+    tag: "ItemUnavailable";
+    value?: undefined;
+}
+/** \`items\` is empty. */
+ | {
+    tag: "NoItems";
+    value?: undefined;
+}
+/** This product already created a cheque with the same id. */
+ | {
+    tag: "OperationExists";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseCreateChequeError: Codec<NftPurseCreateChequeError>;
+/** Why item keys were not created. */
+export type NftPurseCreateItemsError = 
+/** The user did not grant access to the purse's owner. */
+{
+    tag: "Denied";
+    value?: undefined;
+}
+/** \`count\` is outside \`1..=1000\`. */
+ | {
+    tag: "CountOutOfRange";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseCreateItemsError: Codec<NftPurseCreateItemsError>;
+/** Why a receive key was not created. */
+export type NftPurseCreateReceiveKeyError = 
+/** \`into\` does not exist. */
+{
+    tag: "PurseNotFound";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseCreateReceiveKeyError: Codec<NftPurseCreateReceiveKeyError>;
+/** Why a cheque could not be deposited. */
+export type NftPurseDepositError = 
+/** \`to\` does not exist. */
+{
+    tag: "PurseNotFound";
+    value?: undefined;
+}
+/** \`to\` is not the purse the cheque's receive key was created into. */
+ | {
+    tag: "PurseMismatch";
+    value?: undefined;
+}
+/** The cheque is already deposited. */
+ | {
+    tag: "OperationExists";
+    value?: undefined;
+}
+/** The cheque holds no items. */
+ | {
+    tag: "EmptyCheque";
+    value?: undefined;
+}
+/** The secrets do not decode, or do not match the items. */
+ | {
+    tag: "CorruptedCheque";
+    value?: undefined;
+}
+/**
+ * Some of the cheque's items are already being moved, such as by a
+ * deposit of the same cheque by another product or under another id.
+ */
+ | {
+    tag: "ItemsInUse";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseDepositError: Codec<NftPurseDepositError>;
+/**
+ * Id of an NFT purse. Ids are allocated in order from 0. The main purse,
+ * which every user has and Root owns, is \`u32::MAX\`.
+ */
+export type NftPurseId = number;
+export const NftPurseId: Codec<NftPurseId>;
+/**
+ * Key a product chooses for one chain operation. It is scoped to that
+ * product, which follows the operation with \`observe_operation_status\`.
+ */
+export type NftPurseIdempotencyKey = HexString;
+export const NftPurseIdempotencyKey: Codec<NftPurseIdempotencyKey>;
+/** One page of the spendable items of a purse. */
+export interface NftPurseInfoPage {
+    /** Whether a later page holds more items. */
+    hasNext: boolean;
+    /** Keys of items present on chain and not in use. */
+    items: Array<NftPurseItemKey>;
+}
+export const NftPurseInfoPage: Codec<NftPurseInfoPage>;
+/** Public key of one item in a purse. The host holds its secret. */
+export type NftPurseItemKey = HexString;
+export const NftPurseItemKey: Codec<NftPurseItemKey>;
+/** Why cheques could not be listed. */
+export type NftPurseListChequesError = 
+/** Any other failure. */
+{
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseListChequesError: Codec<NftPurseListChequesError>;
+/** Why purses could not be listed. */
+export type NftPurseListPursesError = 
+/** The user did not grant access to the owner's purses. */
+{
+    tag: "Denied";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseListPursesError: Codec<NftPurseListPursesError>;
+/** Why the host could not listen for a payment. */
+export type NftPurseListenOneTimePaymentError = 
+/** The receive key is unknown, or another product made it. */
+{
+    tag: "ReceiveKeyNotFound";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseListenOneTimePaymentError: Codec<NftPurseListenOneTimePaymentError>;
+/** Why the host could not listen to a payment inbox. */
+export type NftPurseListenPaymentInboxError = 
+/** Any failure. */
+{
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseListenPaymentInboxError: Codec<NftPurseListenPaymentInboxError>;
+/** Why an operation's status cannot be observed. */
+export type NftPurseObserveOperationStatusError = 
+/** The calling product registered no operation under the key. */
+{
+    tag: "OperationNotFound";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseObserveOperationStatusError: Codec<NftPurseObserveOperationStatusError>;
+/** Who owns an NFT purse. */
+export type NftPurseOwner = 
+/** The product with this id created the purse. */
+{
+    tag: "Product";
+    value: ProductId;
+}
+/**
+ * No product owns the purse: the main purse, and purses recovered
+ * without metadata.
+ */
+ | {
+    tag: "Root";
+    value?: undefined;
+};
+export const NftPurseOwner: Codec<NftPurseOwner>;
+/** Channel a receiver listens on for a cheque. */
+export type NftPursePaymentTransmissionChannel = 
+/** The statement-store topic the cheque is published under. */
+{
+    tag: "Standard";
+    value: {
+        sssTopic: StatementTopic;
+    };
+};
+export const NftPursePaymentTransmissionChannel: Codec<NftPursePaymentTransmissionChannel>;
+/** A purse as \`list_purses\` reports it. */
+export interface NftPursePurse {
+    /** Purse id. */
+    id: NftPurseId;
+    /**
+     * Name given at creation, or chosen by the host after a recovery that
+     * lost it.
+     */
+    name: string;
+}
+export const NftPursePurse: Codec<NftPursePurse>;
+/** Why a purse could not be read. */
+export type NftPurseQueryPurseError = 
+/** The user did not grant access to the purse's owner. */
+{
+    tag: "Denied";
+    value?: undefined;
+}
+/** \`page_size\` is outside \`1..=100\`. */
+ | {
+    tag: "PageSizeOutOfBounds";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseQueryPurseError: Codec<NftPurseQueryPurseError>;
+/** Why items could not be moved between purses. */
+export type NftPurseRebalancePurseError = 
+/** The user did not confirm draining the source purse. */
+{
+    tag: "Denied";
+    value?: undefined;
+}
+/** \`from\` or \`to\` does not exist. */
+ | {
+    tag: "PurseNotFound";
+    value?: undefined;
+}
+/** \`keys\` is empty. */
+ | {
+    tag: "NoItems";
+    value?: undefined;
+}
+/** Some key is not in \`from\`. */
+ | {
+    tag: "ItemNotFound";
+    value?: undefined;
+}
+/** Some key is in use. */
+ | {
+    tag: "ItemUnavailable";
+    value?: undefined;
+}
+/** An operation is already registered under the idempotency key. */
+ | {
+    tag: "OperationExists";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseRebalancePurseError: Codec<NftPurseRebalancePurseError>;
+/** One-time key a receiver hands to the sender to start a payment. */
+export type NftPurseReceiveKey = HexString;
+export const NftPurseReceiveKey: Codec<NftPurseReceiveKey>;
+/** Why a cheque could not be refunded. */
+export type NftPurseRefundError = 
+/** The user did not confirm draining the purse. */
+{
+    tag: "Denied";
+    value?: undefined;
+}
+/** This product deposited no cheque with this id. */
+ | {
+    tag: "ChequeNotFound";
+    value?: undefined;
+}
+/** Some move of the deposit has not finalized or failed yet. */
+ | {
+    tag: "DepositInProgress";
+    value?: undefined;
+}
+/** The cheque is already refunded. */
+ | {
+    tag: "OperationExists";
+    value?: undefined;
+}
+/** Every item the deposit brought in was spent since. */
+ | {
+    tag: "ItemUnavailable";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseRefundError: Codec<NftPurseRefundError>;
+/** Why a cheque was not revoked. */
+export type NftPurseRevokeChequeError = 
+/** This product created no cheque with this id. */
+{
+    tag: "ChequeNotFound";
+    value?: undefined;
+}
+/**
+ * Some of the cheque's items are already being moved, such as by a
+ * deposit of the cheque on this device.
+ */
+ | {
+    tag: "ItemsInUse";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseRevokeChequeError: Codec<NftPurseRevokeChequeError>;
+/** Why the static receive key could not be read. */
+export type NftPurseStaticReceiveKeyError = 
+/** The user did not consent to disclosing their identity to the product. */
+{
+    tag: "PermissionDenied";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseStaticReceiveKeyError: Codec<NftPurseStaticReceiveKeyError>;
+/** Progress of an operation that moves items. */
+export type NftPurseStatus = 
+/** Neither an optimistic success nor a terminal failure is observed yet. */
+{
+    tag: "InProgress";
+    value?: undefined;
+}
+/** At least one item is not yet cleared in a finalized block. */
+ | {
+    tag: "Clearing";
+    value: {
+        cleared: Array<NftPurseClearedItem>;
+    };
+}
+/** Terminal: every item is cleared in a finalized block. */
+ | {
+    tag: "Cleared";
+    value: {
+        cleared: Array<NftPurseClearedItem>;
+        reference: NftPurseClearingReference;
+    };
+}
+/** Terminal: every transaction settled and some of them failed. */
+ | {
+    tag: "Incomplete";
+    value: {
+        cleared: Array<NftPurseClearedItem>;
+        failed: Array<NftPurseItemKey>;
+        reference: NftPurseClearingReference;
+    };
+};
+export const NftPurseStatus: Codec<NftPurseStatus>;
+/** Why an item could not be transferred. */
+export type NftPurseTransferItemError = 
+/** The user did not confirm draining the item's purse. */
+{
+    tag: "Denied";
+    value?: undefined;
+}
+/** The item is in no known purse. */
+ | {
+    tag: "ItemNotFound";
+    value?: undefined;
+}
+/** The item is in use. */
+ | {
+    tag: "ItemUnavailable";
+    value?: undefined;
+}
+/** An operation is already registered under the idempotency key. */
+ | {
+    tag: "OperationExists";
+    value?: undefined;
+}
+/** Any other failure. */
+ | {
+    tag: "Other";
+    value: GenericError;
+};
+export const NftPurseTransferItemError: Codec<NftPurseTransferItemError>;
 /** Outcome of starting a chain-head operation. */
 export type OperationStartedResult = 
 /** The operation was accepted; results arrive as follow events. */
@@ -2749,6 +5206,49 @@ export type OperationStartedResult =
     value?: undefined;
 };
 export const OperationStartedResult: Codec<OperationStartedResult>;
+/** One argument. Numbers are IEEE 754 single-precision bit patterns. */
+export type Parameter = 
+/** A \`float\` parameter. */
+{
+    tag: "Float";
+    value: number;
+}
+/** A \`vec2\` parameter. */
+ | {
+    tag: "Vec2";
+    value: Array<number>;
+}
+/** A \`vec3\` parameter. */
+ | {
+    tag: "Vec3";
+    value: Array<number>;
+}
+/** A \`vec4\` parameter. */
+ | {
+    tag: "Vec4";
+    value: Array<number>;
+}
+/** A \`samplerFloat\` parameter, reading the image's first channel. */
+ | {
+    tag: "SamplerFloat";
+    value: ImageRef;
+}
+/** A \`samplerVec2\` parameter, reading the image's first two channels. */
+ | {
+    tag: "SamplerVec2";
+    value: ImageRef;
+}
+/** A \`samplerVec3\` parameter, reading the image's first three channels. */
+ | {
+    tag: "SamplerVec3";
+    value: ImageRef;
+}
+/** A \`samplerVec4\` parameter, reading all four channels. */
+ | {
+    tag: "SamplerVec4";
+    value: ImageRef;
+};
+export const Parameter: Codec<Parameter>;
 /**
  * Source for a payment top-up operation.
  *
@@ -2793,16 +5293,14 @@ export interface PocketCard {
     privileged: boolean;
 }
 export const PocketCard: Codec<PocketCard>;
-/** Preimage submission error. */
-export type PreimageSubmitError = 
-/** Catch-all. */
+/** Versioned envelope for [\`PreimageSubmitError\`]. */
+export type VersionedPreimageSubmitError = 
+/** Version 1 payload. */
 {
-    tag: "Unknown";
-    value: {
-        reason: string;
-    };
+    tag: "V1";
+    value: PreimageSubmitError;
 };
-export const PreimageSubmitError: Codec<PreimageSubmitError>;
+export const VersionedPreimageSubmitError: Codec<VersionedPreimageSubmitError>;
 /** A product account: public key only, no display name. */
 export interface ProductAccount {
     /** The account public key (variable-length bytes). */
@@ -2815,45 +5313,187 @@ export const ProductAccount: Codec<ProductAccount>;
  */
 export interface ProductAccountId {
     /** A dotNS domain name identifier (e.g., \`"my-product.dot"\`). */
-    dotNsIdentifier: string;
+    dotNsIdentifier: ProductId;
     /** Account selector within the product subtree. */
     derivationIndex: DerivationIndex;
 }
 export const ProductAccountId: Codec<ProductAccountId>;
-/**
- * Transaction payload for a product account.
- *
- * Contains everything the host needs to construct a signed extrinsic.
- * The signer is a [\`ProductAccountId\`]; the host resolves the
- * corresponding key pair through its account management layer.
- */
-export interface ProductAccountTxPayload {
-    /** Product account that will sign the transaction. */
-    signer: ProductAccountId;
-    /** Chain where the transaction will execute. */
-    genesisHash: HexString;
-    /** SCALE-encoded Call data. */
-    callData: HexString;
-    /** Transaction extensions supplied by the caller. */
-    extensions: Array<TxPayloadExtension>;
-    /**
-     * Version of the transaction extensions in \`extensions\`, as the runtime
-     * numbers them.
-     */
-    txExtVersion: number;
-    /**
-     * Contact handles \`call_data\` names, which the host replaces with the
-     * accounts they resolve to before anything is signed or shown.
-     *
-     * A product declares them rather than passing offsets: an offset is a
-     * number it computes about its own encoding and gets wrong silently,
-     * while a declared handle is either in the call or it is not, and a host
-     * that cannot find one refuses rather than signing a call that names
-     * somebody else. A call naming nobody leaves this empty.
-     */
-    contacts: Array<ContactHandle>;
-}
-export const ProductAccountTxPayload: Codec<ProductAccountTxPayload>;
+/** Versioned envelope for [\`ProductAccountTxPayload\`]. */
+export type VersionedProductAccountTxPayload = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductAccountTxPayload;
+};
+export const VersionedProductAccountTxPayload: Codec<VersionedProductAccountTxPayload>;
+/** Versioned envelope for [\`ProductChatMessagesQueryRequest\`]. */
+export type VersionedProductChatMessagesQueryRequest = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatMessagesQueryRequest;
+};
+export const VersionedProductChatMessagesQueryRequest: Codec<VersionedProductChatMessagesQueryRequest>;
+/** Versioned envelope for [\`ProductChatMessagesQueryResponse\`]. */
+export type VersionedProductChatMessagesQueryResponse = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatMessagesQueryResponse;
+};
+export const VersionedProductChatMessagesQueryResponse: Codec<VersionedProductChatMessagesQueryResponse>;
+/** Versioned envelope for [\`ProductChatQueryError\`]. */
+export type VersionedProductChatQueryError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatQueryError;
+};
+export const VersionedProductChatQueryError: Codec<VersionedProductChatQueryError>;
+/** Versioned envelope for [\`ProductChatReactionsQueryRequest\`]. */
+export type VersionedProductChatReactionsQueryRequest = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatReactionsQueryRequest;
+};
+export const VersionedProductChatReactionsQueryRequest: Codec<VersionedProductChatReactionsQueryRequest>;
+/** Versioned envelope for [\`ProductChatReactionsQueryResponse\`]. */
+export type VersionedProductChatReactionsQueryResponse = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatReactionsQueryResponse;
+};
+export const VersionedProductChatReactionsQueryResponse: Codec<VersionedProductChatReactionsQueryResponse>;
+/** Versioned envelope for [\`ProductChatUserActionError\`]. */
+export type VersionedProductChatUserActionError = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatUserActionError;
+};
+export const VersionedProductChatUserActionError: Codec<VersionedProductChatUserActionError>;
+/** Versioned envelope for [\`ProductChatUserActionRequest\`]. */
+export type VersionedProductChatUserActionRequest = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatUserActionRequest;
+};
+export const VersionedProductChatUserActionRequest: Codec<VersionedProductChatUserActionRequest>;
+/** Versioned envelope for [\`ProductChatUserActionResponse\`]. */
+export type VersionedProductChatUserActionResponse = 
+/** Version 2 payload. */
+{
+    tag: "V2";
+    value: ProductChatUserActionResponse;
+};
+export const VersionedProductChatUserActionResponse: Codec<VersionedProductChatUserActionResponse>;
+/** Versioned envelope for [\`ProductFundingAssignError\`]. */
+export type VersionedProductFundingAssignError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: GenericError;
+};
+export const VersionedProductFundingAssignError: Codec<VersionedProductFundingAssignError>;
+/** Versioned envelope for [\`ProductFundingAssignRequest\`]. */
+export type VersionedProductFundingAssignRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: ProductFundingAssignRequest;
+};
+export const VersionedProductFundingAssignRequest: Codec<VersionedProductFundingAssignRequest>;
+/** Versioned envelope for [\`ProductFundingAssignResponse\`]. */
+export type VersionedProductFundingAssignResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedProductFundingAssignResponse: Codec<VersionedProductFundingAssignResponse>;
+/** Versioned envelope for [\`ProductFundingCancelError\`]. */
+export type VersionedProductFundingCancelError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: GenericError;
+};
+export const VersionedProductFundingCancelError: Codec<VersionedProductFundingCancelError>;
+/** Versioned envelope for [\`ProductFundingCancelRequest\`]. */
+export type VersionedProductFundingCancelRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: ProductFundingCancelRequest;
+};
+export const VersionedProductFundingCancelRequest: Codec<VersionedProductFundingCancelRequest>;
+/** Versioned envelope for [\`ProductFundingCancelResponse\`]. */
+export type VersionedProductFundingCancelResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: FundingCancelAnswer;
+};
+export const VersionedProductFundingCancelResponse: Codec<VersionedProductFundingCancelResponse>;
+/** Versioned envelope for [\`ProductFundingQuoteError\`]. */
+export type VersionedProductFundingQuoteError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: GenericError;
+};
+export const VersionedProductFundingQuoteError: Codec<VersionedProductFundingQuoteError>;
+/** Versioned envelope for [\`ProductFundingQuoteRequest\`]. */
+export type VersionedProductFundingQuoteRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: ProductFundingQuoteRequest;
+};
+export const VersionedProductFundingQuoteRequest: Codec<VersionedProductFundingQuoteRequest>;
+/** Versioned envelope for [\`ProductFundingQuoteResponse\`]. */
+export type VersionedProductFundingQuoteResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: FundingQuoteAnswer;
+};
+export const VersionedProductFundingQuoteResponse: Codec<VersionedProductFundingQuoteResponse>;
+/** Versioned envelope for [\`ProductFundingSettleCancelError\`]. */
+export type VersionedProductFundingSettleCancelError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: GenericError;
+};
+export const VersionedProductFundingSettleCancelError: Codec<VersionedProductFundingSettleCancelError>;
+/** Versioned envelope for [\`ProductFundingSettleCancelRequest\`]. */
+export type VersionedProductFundingSettleCancelRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: ProductFundingSettleCancelRequest;
+};
+export const VersionedProductFundingSettleCancelRequest: Codec<VersionedProductFundingSettleCancelRequest>;
+/** Versioned envelope for [\`ProductFundingSettleCancelResponse\`]. */
+export type VersionedProductFundingSettleCancelResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedProductFundingSettleCancelResponse: Codec<VersionedProductFundingSettleCancelResponse>;
+const productIdBrand: unique symbol;
+/** A product identifier. Rust validates identifiers received by the host. */
+export type ProductId = string & {
+    readonly [productIdBrand]: true;
+};
+/** Designate a product identifier without changing or validating its value. */
+export function asProductId(value: string): ProductId;
+export const ProductId: Codec<ProductId>;
 /**
  * A product-scoped proof context: a product and a context within it.
  *
@@ -2863,7 +5503,7 @@ export const ProductAccountTxPayload: Codec<ProductAccountTxPayload>;
  */
 export interface ProductProofContext {
     /** dotNS product identifier (e.g. \`"my-product.dot"\`) scoping the context. */
-    productId: string;
+    productId: ProductId;
     /**
      * Selector distinguishing contexts within the product; expands to the
      * same 32-byte derivation index as [\`ProductAccountId::derivation_index\`].
@@ -2877,6 +5517,11 @@ export type VersionedProductRendererRenderError =
 {
     tag: "V1";
     value: GenericError;
+}
+/** Version 2 payload. */
+ | {
+    tag: "V2";
+    value: GenericError;
 };
 export const VersionedProductRendererRenderError: Codec<VersionedProductRendererRenderError>;
 /** Versioned envelope for [\`ProductRendererRenderItem\`]. */
@@ -2885,6 +5530,11 @@ export type VersionedProductRendererRenderItem =
 {
     tag: "V1";
     value: RendererNode;
+}
+/** Version 2 payload. */
+ | {
+    tag: "V2";
+    value: RendererNode;
 };
 export const VersionedProductRendererRenderItem: Codec<VersionedProductRendererRenderItem>;
 /** Versioned envelope for [\`ProductRendererRenderRequest\`]. */
@@ -2892,6 +5542,11 @@ export type VersionedProductRendererRenderRequest =
 /** Version 1 payload. */
 {
     tag: "V1";
+    value: V01ProductRendererRenderRequest;
+}
+/** Version 2 payload. */
+ | {
+    tag: "V2";
     value: ProductRendererRenderRequest;
 };
 export const VersionedProductRendererRenderRequest: Codec<VersionedProductRendererRenderRequest>;
@@ -3261,8 +5916,9 @@ export const VersionedRemoteChainTransactionStopResponse: Codec<VersionedRemoteC
 /**
  * One remote-operation permission requested by the product (RFC 0002).
  *
- * \`ChainSubmit\`, \`PreimageSubmit\`, and \`StatementSubmit\` are also triggered
- * implicitly by the corresponding business calls when not yet granted.
+ * \`ChainSubmit\`, \`PreimageSubmit\`, \`StatementSubmit\` and \`BalanceAccess\`
+ * are also triggered implicitly by the corresponding business calls when not
+ * yet granted.
  */
 export type RemotePermission = 
 /**
@@ -3304,6 +5960,26 @@ export type RemotePermission =
  | {
     tag: "StatementSubmit";
     value?: undefined;
+}
+/**
+ * Seeing the user's payment balance through \`payment.balanceSubscribe\`,
+ * and learning that a payment request was refused for the balance rather
+ * than by the user.
+ */
+ | {
+    tag: "BalanceAccess";
+    value?: undefined;
+}
+/**
+ * Reading the NFT purses of an owner other than the caller: listing them,
+ * querying their items and creating item keys in them. A grant covers
+ * that owner only.
+ */
+ | {
+    tag: "NftPurseRead";
+    value: {
+        owner: NftPurseOwner;
+    };
 };
 export const RemotePermission: Codec<RemotePermission>;
 /** Versioned envelope for [\`RemotePermissionError\`]. */
@@ -3354,14 +6030,6 @@ export type VersionedRemotePreimageLookupSubscribeRequest =
     value: RemotePreimageLookupSubscribeRequest;
 };
 export const VersionedRemotePreimageLookupSubscribeRequest: Codec<VersionedRemotePreimageLookupSubscribeRequest>;
-/** Versioned envelope for [\`RemotePreimageSubmitError\`]. */
-export type VersionedRemotePreimageSubmitError = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: PreimageSubmitError;
-};
-export const VersionedRemotePreimageSubmitError: Codec<VersionedRemotePreimageSubmitError>;
 /** Versioned envelope for [\`RemotePreimageSubmitRequest\`]. */
 export type VersionedRemotePreimageSubmitRequest = 
 /** Version 1 payload. */
@@ -3474,32 +6142,6 @@ export type VersionedRemoteStatementStoreSubscribeRequest =
     value: RemoteStatementStoreSubscribeRequest;
 };
 export const VersionedRemoteStatementStoreSubscribeRequest: Codec<VersionedRemoteStatementStoreSubscribeRequest>;
-/** Where a product-rendered body lives, and the id that names it there. */
-export type RenderContext = 
-/** A message in a chat room. */
-{
-    tag: "ChatMessage";
-    value: {
-        roomId: string;
-        messageId: string;
-        messageType: string;
-    };
-}
-/** A candidate answered to an input query. */
- | {
-    tag: "InputWidget";
-    value: {
-        candidateId: string;
-    };
-}
-/** A card face in the host's Pocket collection. */
- | {
-    tag: "PocketCard";
-    value: {
-        cardId: string;
-    };
-};
-export const RenderContext: Codec<RenderContext>;
 /**
  * A node in a product-rendered tree. Container variants recurse through
  * \`children\`.
@@ -3544,7 +6186,10 @@ export type RendererNode =
         children: Array<RendererNode>;
     };
 }
-/** Flexible space. */
+/**
+ * Flexible space: shares out what its stack has left, unless sized along
+ * the stack's axis.
+ */
  | {
     tag: "Spacer";
     value: {
@@ -3560,7 +6205,7 @@ export type RendererNode =
         children: Array<RendererNode>;
     };
 }
-/** Interactive button. */
+/** Interactive button, as wide as the space it is given unless sized. */
  | {
     tag: "Button";
     value: {
@@ -3577,7 +6222,10 @@ export type RendererNode =
         props: TextFieldProps;
     };
 }
-/** Image, sized by modifiers. */
+/**
+ * Image, sized by modifiers. Without any it takes its natural size, one
+ * image pixel to a point.
+ */
  | {
     tag: "Image";
     value: {
@@ -3585,11 +6233,15 @@ export type RendererNode =
         props: ImageProps;
     };
 }
-/** Applies its effect to its children. */
+/**
+ * Draws its children, then runs its layers over them, as the materials
+ * RFC defines. As large as its children, which it places at the top start
+ * like a \`Box\`.
+ */
  | {
-    tag: "Effect";
+    tag: "Materials";
     value: {
-        props: EffectProps;
+        props: MaterialsProps;
         children: Array<RendererNode>;
     };
 };
@@ -3635,7 +6287,10 @@ export const RingVrfKeyDisclosure: Codec<RingVrfKeyDisclosure>;
 export interface RowProps {
     /** Cross-axis alignment of children. */
     verticalAlignment?: VerticalAlignment;
-    /** Main-axis distribution of children. */
+    /**
+     * Main-axis distribution of the width the row was given. Children have no
+     * gap between them, and a row with no width of its own hugs them.
+     */
     horizontalArrangement?: Arrangement;
 }
 export const RowProps: Codec<RowProps>;
@@ -3788,6 +6443,9 @@ export type StatementProof =
     };
 };
 export const StatementProof: Codec<StatementProof>;
+/** Topic a statement-store statement is published under. */
+export type StatementTopic = HexString;
+export const StatementTopic: Codec<StatementTopic>;
 /** A single key query within a chain-head storage request. */
 export interface StorageQueryItem {
     /** Storage key to query. */
@@ -4040,7 +6698,7 @@ export const HostAccountListRingVrfKeysError: Codec<HostAccountListRingVrfKeysEr
 /** Request to list registered ring-VRF keys for an owner product. */
 export interface HostAccountListRingVrfKeysRequest {
     /** Product whose registry entries should be listed. */
-    owner: string;
+    owner: ProductId;
     /** Disclosure level requested by the caller. */
     disclosure: RingVrfKeyDisclosure;
 }
@@ -4163,37 +6821,6 @@ export interface HostChatActionSubscribeItem {
     payload: ChatActionPayload;
 }
 export const HostChatActionSubscribeItem: Codec<HostChatActionSubscribeItem>;
-/** Chat room registration error. */
-export type HostChatCreateRoomError = 
-/** Not allowed. */
-{
-    tag: "PermissionDenied";
-    value?: undefined;
-}
-/** Catch-all. */
- | {
-    tag: "Unknown";
-    value: {
-        reason: string;
-    };
-};
-export const HostChatCreateRoomError: Codec<HostChatCreateRoomError>;
-/** Request to create a chat room. */
-export interface HostChatCreateRoomRequest {
-    /** Unique room identifier. */
-    roomId: string;
-    /** Room display name. */
-    name: string;
-    /** URL or base64 image. */
-    icon: string;
-}
-export const HostChatCreateRoomRequest: Codec<HostChatCreateRoomRequest>;
-/** Result of a room registration. */
-export interface HostChatCreateRoomResponse {
-    /** \`New\` or \`Exists\`. */
-    status: ChatRoomRegistrationStatus;
-}
-export const HostChatCreateRoomResponse: Codec<HostChatCreateRoomResponse>;
 /** Item containing the current chat rooms. */
 export interface HostChatListSubscribeItem {
     /** Chat rooms the product participates in. */
@@ -4215,14 +6842,6 @@ export type HostChatPostMessageError =
     };
 };
 export const HostChatPostMessageError: Codec<HostChatPostMessageError>;
-/** Request to post a message to a chat room. */
-export interface V01HostChatPostMessageRequest {
-    /** Room to post to. */
-    roomId: string;
-    /** Message content. */
-    payload: ChatMessageContent;
-}
-export const V01HostChatPostMessageRequest: Codec<V01HostChatPostMessageRequest>;
 /** Result of posting a message. */
 export interface HostChatPostMessageResponse {
     /**
@@ -4278,14 +6897,6 @@ export type HostChatSetRoomFooterError =
     };
 };
 export const HostChatSetRoomFooterError: Codec<HostChatSetRoomFooterError>;
-/** Request to set what a room shows below its messages. */
-export interface HostChatSetRoomFooterRequest {
-    /** A room the calling product created. */
-    roomId: string;
-    /** What the room shows below its messages. */
-    footer: ChatRoomFooter;
-}
-export const HostChatSetRoomFooterRequest: Codec<HostChatSetRoomFooterRequest>;
 /** Request to create a cheque from a local purse to a receivable. */
 export interface HostCoinPaymentCreateChequeRequest {
     /** Source purse. */
@@ -4423,8 +7034,31 @@ export interface HostContactsPickResponse {
     outcome: ContactPickOutcome;
 }
 export const HostContactsPickResponse: Codec<HostContactsPickResponse>;
+/**
+ * Request for the usernames of the chat contacts of the user.
+ *
+ * Carries no arguments: the host answers from the contacts it already holds,
+ * with no prompt.
+ */
+export interface HostContactsUsernamesRequest {
+}
+export const HostContactsUsernamesRequest: Codec<HostContactsUsernamesRequest>;
+/** The dotNS usernames of the unblocked chat contacts of the user. */
+export interface HostContactsUsernamesResponse {
+    /**
+     * One username per contact, in host order, and empty when the user has no
+     * contacts. A contact without a username is left out, and so is any name
+     * the host holds that is not a bare dotNS label.
+     *
+     * Each entry is a bare dotNS label with no top-level domain, as the host
+     * last stored it: a personhood name (\`alice\`) or a device name with its
+     * two-digit index (\`alice.07\`).
+     */
+    usernames: Array<string>;
+}
+export const HostContactsUsernamesResponse: Codec<HostContactsUsernamesResponse>;
 /** Transaction creation error. */
-export type HostCreateTransactionError = 
+export type V01HostCreateTransactionError = 
 /** Payload could not be deserialized. */
 {
     tag: "FailedToDecode";
@@ -4455,16 +7089,15 @@ export type HostCreateTransactionError =
     };
 }
 /**
- * A declared contact handle names nobody this host has a contact for, or
- * does not appear in the call it was declared for, or a handle appears in
- * the call without being declared. One refusal for all three, because
- * telling them apart would say whether a handle is current.
+ * A contact handle is unknown, missing from the call, or used without
+ * being declared. One error for all three, so it does not reveal whether
+ * a handle is current.
  */
  | {
     tag: "UnknownContact";
     value?: undefined;
 };
-export const HostCreateTransactionError: Codec<HostCreateTransactionError>;
+export const V01HostCreateTransactionError: Codec<V01HostCreateTransactionError>;
 /** Response containing a created transaction. */
 export interface HostCreateTransactionResponse {
     /**
@@ -4524,7 +7157,7 @@ export const HostDeriveEntropyResponse: Codec<HostDeriveEntropyResponse>;
  * grant that is merely undetermined does not change the answer, because the OS
  * resolves its own gate when the capability is used.
  */
-export type HostDevicePermissionRequest = "Notifications" | "Camera" | "Microphone" | "Bluetooth" | "NFC" | "Location" | "Clipboard" | "OpenUrl" | "Biometrics";
+export type HostDevicePermissionRequest = "Notifications" | "Camera" | "Microphone" | "Bluetooth" | "NFC" | "Location" | "Clipboard" | "OpenUrl" | "Biometrics" | "Motion";
 export const HostDevicePermissionRequest: Codec<HostDevicePermissionRequest>;
 /** Outcome of a device-permission request. */
 export interface HostDevicePermissionResponse {
@@ -4532,14 +7165,48 @@ export interface HostDevicePermissionResponse {
     granted: boolean;
 }
 export const HostDevicePermissionResponse: Codec<HostDevicePermissionResponse>;
-/** Face visibility change failure. */
+/** Card turn failure. */
+export type HostExpandedCardSetBackShownError = 
+/**
+ * The Widget is not shown under its card right now, such as one the host
+ * keeps loaded after the card closed.
+ */
+{
+    tag: "NotPresented";
+    value?: undefined;
+}
+/** The user is moving or turning the card; the request had no effect. */
+ | {
+    tag: "UserMoving";
+    value?: undefined;
+}
+/** The card has no back to show right now. */
+ | {
+    tag: "NoBack";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostExpandedCardSetBackShownError: Codec<HostExpandedCardSetBackShownError>;
+/** Request to turn the card under the calling Widget to one side. */
+export interface HostExpandedCardSetBackShownRequest {
+    /** \`true\` turns the back up, \`false\` turns the front up. */
+    shown: boolean;
+}
+export const HostExpandedCardSetBackShownRequest: Codec<HostExpandedCardSetBackShownRequest>;
+/** Face cover change failure. */
 export type HostExpandedCardSetFaceShownError = 
 /** The Widget is not shown under its card right now. */
 {
     tag: "NotPresented";
     value?: undefined;
 }
-/** The user is moving the face; the request had no effect. */
+/** The user is moving or turning the card; the request had no effect. */
  | {
     tag: "UserMoving";
     value?: undefined;
@@ -4552,9 +7219,12 @@ export type HostExpandedCardSetFaceShownError =
     };
 };
 export const HostExpandedCardSetFaceShownError: Codec<HostExpandedCardSetFaceShownError>;
-/** Request to show or hide the face above the calling Widget. */
+/** Request to cover or uncover the face under the calling Widget. */
 export interface HostExpandedCardSetFaceShownRequest {
-    /** \`true\` brings the face back, \`false\` moves it out of the way. */
+    /**
+     * \`false\` covers the face so its touches go to the Widget, \`true\` gives
+     * them back to the face.
+     */
     shown: boolean;
 }
 export const HostExpandedCardSetFaceShownRequest: Codec<HostExpandedCardSetFaceShownRequest>;
@@ -4566,6 +7236,17 @@ export type HostFeatureSupportedRequest =
     value: {
         genesisHash: HexString;
     };
+}
+/**
+ * Ask whether the host draws materials of one format version, requiring
+ * these features.
+ */
+ | {
+    tag: "Materials";
+    value: {
+        formatVersion: number;
+        features: Array<string>;
+    };
 };
 export const HostFeatureSupportedRequest: Codec<HostFeatureSupportedRequest>;
 /** Response to a feature-support query. */
@@ -4574,6 +7255,227 @@ export interface HostFeatureSupportedResponse {
     supported: boolean;
 }
 export const HostFeatureSupportedResponse: Codec<HostFeatureSupportedResponse>;
+/** Error from [\`crate::api::FundingProvider::close_frame\`]. */
+export type HostFundingCloseFrameError = 
+/** No open session with this id is assigned to the caller. */
+{
+    tag: "NotFound";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostFundingCloseFrameError: Codec<HostFundingCloseFrameError>;
+/** Request to close the provider screen open for a session. */
+export interface HostFundingCloseFrameRequest {
+    /** Session the screen belongs to. */
+    intent: string;
+}
+export const HostFundingCloseFrameRequest: Codec<HostFundingCloseFrameRequest>;
+/** Error from [\`crate::api::Funding::request\`]. */
+export type HostFundingError = 
+/** User is not logged in. */
+{
+    tag: "NotConnected";
+    value?: undefined;
+}
+/** The amount sought is zero. */
+ | {
+    tag: "InvalidAmount";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostFundingError: Codec<HostFundingError>;
+/** Error from [\`crate::api::FundingProvider::present_frame\`]. */
+export type HostFundingPresentFrameError = 
+/** No open session with this id is assigned to the caller. */
+{
+    tag: "NotFound";
+    value?: undefined;
+}
+/**
+ * An App route that leaves the provider's App, or a page or return URL
+ * that is not an https URL with a host, or that carries credentials.
+ */
+ | {
+    tag: "InvalidUrl";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+}
+/**
+ * An App route from a provider that ships no App; such a provider shows
+ * external pages instead.
+ */
+ | {
+    tag: "NoApp";
+    value?: undefined;
+};
+export const HostFundingPresentFrameError: Codec<HostFundingPresentFrameError>;
+/** Request to show one of the provider's screens for a session. */
+export interface HostFundingPresentFrameRequest {
+    /** Session the screen belongs to. */
+    intent: string;
+    /** What the frame shows. */
+    target: FundingFrameTarget;
+}
+export const HostFundingPresentFrameRequest: Codec<HostFundingPresentFrameRequest>;
+/** Response of [\`crate::api::FundingProvider::present_frame\`]. */
+export interface HostFundingPresentFrameResponse {
+    /** How the screen closed. */
+    outcome: FundingFrameOutcome;
+}
+export const HostFundingPresentFrameResponse: Codec<HostFundingPresentFrameResponse>;
+/** Error from [\`crate::api::FundingProvider::report\`]. */
+export type HostFundingReportError = 
+/** No open session with this id is assigned to the caller. */
+{
+    tag: "NotFound";
+    value?: undefined;
+}
+/**
+ * The update does not follow the session's last one, or does not fit
+ * its direction.
+ */
+ | {
+    tag: "OutOfOrder";
+    value?: undefined;
+}
+/**
+ * The top-up or payment request it names was not started by the
+ * caller with \`payment.topUp\` or \`payment.request\` for this session since
+ * it was assigned, asks a different amount, or was already named.
+ */
+ | {
+    tag: "NotStarted";
+    value?: undefined;
+}
+/**
+ * An update that breaks its limits: a \`Progress\` fact that does not fit
+ * the session, such as a count past its total or a fact for another
+ * rail; a text too long, on several lines or with control or invisible
+ * characters; deposit instructions that name nothing to pay, have
+ * expired or do not match the quote the user chose; or more \`Details\`
+ * or \`Deposit\` updates than a session keeps.
+ */
+ | {
+    tag: "InvalidDetail";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostFundingReportError: Codec<HostFundingReportError>;
+/** Request to report progress on a session. */
+export interface HostFundingReportRequest {
+    /** Session the update is about. */
+    intent: string;
+    /** The update. */
+    update: FundingUpdate;
+}
+export const HostFundingReportRequest: Codec<HostFundingReportRequest>;
+/** Request to open the funding modality. */
+export interface HostFundingRequest {
+    /** Which way value moves; the host opens on the matching screen. */
+    direction: FundingDirection;
+    /**
+     * Amount sought, in the user's payment balance units. \`None\` lets the
+     * user choose.
+     */
+    amount?: bigint;
+}
+export const HostFundingRequest: Codec<HostFundingRequest>;
+/** Response of [\`crate::api::Funding::request\`]. */
+export interface HostFundingResponse {
+    /** The session's id, to watch it by. */
+    intent: string;
+}
+export const HostFundingResponse: Codec<HostFundingResponse>;
+/** Error from [\`crate::api::Funding::status_subscribe\`]. */
+export type HostFundingStatusSubscribeError = 
+/**
+ * The caller has no session with this id, or the user closed the
+ * funding screen without starting it. An ended session stays watchable
+ * for good, compacted once newer ones push it out, and watching it
+ * yields its terminal item.
+ */
+{
+    tag: "NotFound";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostFundingStatusSubscribeError: Codec<HostFundingStatusSubscribeError>;
+/**
+ * Progress of a funding session, ending in exactly one terminal item.
+ *
+ * \`Delivered\` means the funds reached the user's balance. \`Released\` means
+ * they left it under the user's authorization, and says nothing about the
+ * off-chain leg: no host can verify that cash reached a bank.
+ */
+export type HostFundingStatusSubscribeItem = 
+/** In flight. The host draws its steps; a product only waits for the end. */
+{
+    tag: "InProgress";
+    value: {
+        expiresAt?: bigint;
+    };
+}
+/** Inbound terminal success. Funds credited to the user's balance. */
+ | {
+    tag: "Delivered";
+    value: {
+        credited: bigint;
+    };
+}
+/**
+ * Outbound terminal success. Funds left the user's balance under the
+ * user's authorization.
+ */
+ | {
+    tag: "Released";
+    value: {
+        debited: bigint;
+    };
+}
+/** Terminal failure. */
+ | {
+    tag: "Failed";
+    value: {
+        reason: FundingFailure;
+    };
+};
+export const HostFundingStatusSubscribeItem: Codec<HostFundingStatusSubscribeItem>;
+/** Request to watch a funding session. */
+export interface HostFundingStatusSubscribeRequest {
+    /** The id [\`crate::api::Funding::request\`] answered. */
+    intent: string;
+}
+export const HostFundingStatusSubscribeRequest: Codec<HostFundingStatusSubscribeRequest>;
 /** Response containing all legacy (user-imported) accounts owned by the user. */
 export interface HostGetLegacyAccountsResponse {
     /** Legacy accounts. */
@@ -4583,7 +7485,7 @@ export const HostGetLegacyAccountsResponse: Codec<HostGetLegacyAccountsResponse>
 /** Response containing the product context bound to the current host runtime. */
 export interface HostGetProductContextResponse {
     /** Full canonical identifier used for authorization and account derivation. */
-    productId: string;
+    productId: ProductId;
 }
 export const HostGetProductContextResponse: Codec<HostGetProductContextResponse>;
 /** Error from [\`crate::api::Account::get_user_id\`]. */
@@ -4668,12 +7570,6 @@ export type V01HostLocalStorageReadError =
     };
 };
 export const V01HostLocalStorageReadError: Codec<V01HostLocalStorageReadError>;
-/** Request to read a local storage value. */
-export interface V01HostLocalStorageReadRequest {
-    /** Storage key to read. */
-    key: string;
-}
-export const V01HostLocalStorageReadRequest: Codec<V01HostLocalStorageReadRequest>;
 /** Response containing an optional local storage value. */
 export interface HostLocalStorageReadResponse {
     /** Stored value, if present. */
@@ -4694,15 +7590,6 @@ export interface HostLocalStorageWriteRequest {
     value: HexString;
 }
 export const HostLocalStorageWriteRequest: Codec<HostLocalStorageWriteRequest>;
-/** Locale the host currently presents its interface in, pushed to subscribers. */
-export interface V01HostLocaleSubscribeItem {
-    /**
-     * BCP 47 language tag, such as \`en\`, \`pt-BR\` or \`zh-Hans\`. The set is
-     * open: a product that does not ship the tag chooses its own fallback.
-     */
-    languageTag: string;
-}
-export const V01HostLocaleSubscribeItem: Codec<V01HostLocaleSubscribeItem>;
 /** Error from [\`crate::api::System::navigate_to\`]. */
 export type HostNavigateToError = 
 /**
@@ -4728,6 +7615,215 @@ export interface HostNavigateToRequest {
     url: string;
 }
 export const HostNavigateToRequest: Codec<HostNavigateToRequest>;
+/** Request to hand items off in a cheque. */
+export interface HostNftPurseCreateChequeRequest {
+    /** Source purse. */
+    from: NftPurseId;
+    /** Recipient. */
+    to: NftPurseChequeDestination;
+    /** Items to hand off. */
+    items: Array<NftPurseItemKey>;
+}
+export const HostNftPurseCreateChequeRequest: Codec<HostNftPurseCreateChequeRequest>;
+/** Created cheque. */
+export interface HostNftPurseCreateChequeResponse {
+    /** The cheque, for the product to deliver. */
+    cheque: NftPurseCheque;
+}
+export const HostNftPurseCreateChequeResponse: Codec<HostNftPurseCreateChequeResponse>;
+/** Request to create new item keys in a purse. */
+export interface HostNftPurseCreateItemsRequest {
+    /** Purse that receives the keys. */
+    purse: NftPurseId;
+    /** Number of keys, in \`1..=1000\`. */
+    count: number;
+}
+export const HostNftPurseCreateItemsRequest: Codec<HostNftPurseCreateItemsRequest>;
+/** Created item keys. */
+export interface HostNftPurseCreateItemsResponse {
+    /** Exactly \`count\` new keys. */
+    items: Array<NftPurseItemKey>;
+}
+export const HostNftPurseCreateItemsResponse: Codec<HostNftPurseCreateItemsResponse>;
+/** Request to create a purse owned by the caller. */
+export interface HostNftPurseCreatePurseRequest {
+    /** Purse name, at most [\`NFT_PURSE_MAX_NAME_BYTES\`] bytes. */
+    name: string;
+}
+export const HostNftPurseCreatePurseRequest: Codec<HostNftPurseCreatePurseRequest>;
+/** Created purse. */
+export interface HostNftPurseCreatePurseResponse {
+    /** Id of the new purse. */
+    purse: NftPurseId;
+}
+export const HostNftPurseCreatePurseResponse: Codec<HostNftPurseCreatePurseResponse>;
+/** Request for a one-time receive key. */
+export interface HostNftPurseCreateReceiveKeyRequest {
+    /** Purse the received items go into. */
+    into: NftPurseId;
+}
+export const HostNftPurseCreateReceiveKeyRequest: Codec<HostNftPurseCreateReceiveKeyRequest>;
+/** Created receive key. */
+export interface HostNftPurseCreateReceiveKeyResponse {
+    /** The receive key. */
+    key: NftPurseReceiveKey;
+}
+export const HostNftPurseCreateReceiveKeyResponse: Codec<HostNftPurseCreateReceiveKeyResponse>;
+/** Request to deposit a received cheque. */
+export interface HostNftPurseDepositRequest {
+    /** The received cheque. Its id is the idempotency key. */
+    cheque: NftPurseCheque;
+    /** Purse the items go into. */
+    to: NftPurseId;
+}
+export const HostNftPurseDepositRequest: Codec<HostNftPurseDepositRequest>;
+/** Request to list the cheques the calling product created. */
+export interface HostNftPurseListChequesRequest {
+}
+export const HostNftPurseListChequesRequest: Codec<HostNftPurseListChequesRequest>;
+/** The cheques the calling product created on this host. */
+export interface HostNftPurseListChequesResponse {
+    /** The cheques, oldest first, empty when the product created none. */
+    cheques: Array<NftPurseChequeRecord>;
+}
+export const HostNftPurseListChequesResponse: Codec<HostNftPurseListChequesResponse>;
+/** Request to list an owner's purses. */
+export interface HostNftPurseListPursesRequest {
+    /** Whose purses. */
+    owner: NftPurseOwner;
+}
+export const HostNftPurseListPursesRequest: Codec<HostNftPurseListPursesRequest>;
+/** An owner's purses, by id. */
+export interface HostNftPurseListPursesResponse {
+    /** The purses, empty when the owner has none. */
+    purses: Array<NftPursePurse>;
+}
+export const HostNftPurseListPursesResponse: Codec<HostNftPurseListPursesResponse>;
+/** Stream item of \`listen_one_time_payment\`. */
+export type HostNftPurseListenOneTimePaymentItem = 
+/** The channel the host listens on, emitted first. */
+{
+    tag: "Channel";
+    value: NftPursePaymentTransmissionChannel;
+}
+/** The cheque, once it arrives. The last item. */
+ | {
+    tag: "Cheque";
+    value: NftPurseCheque;
+};
+export const HostNftPurseListenOneTimePaymentItem: Codec<HostNftPurseListenOneTimePaymentItem>;
+/** Request to wait for a cheque sent to a receive key. */
+export interface HostNftPurseListenOneTimePaymentRequest {
+    /** Receive key from \`create_receive_key\`. */
+    key: NftPurseReceiveKey;
+}
+export const HostNftPurseListenOneTimePaymentRequest: Codec<HostNftPurseListenOneTimePaymentRequest>;
+/** Stream item of \`listen_payment_inbox\`. */
+export type HostNftPurseListenPaymentInboxItem = 
+/** The channel the host listens on, emitted first. */
+{
+    tag: "Channel";
+    value: NftPursePaymentTransmissionChannel;
+}
+/**
+ * The cheques already stored, possibly none, the first time; each later
+ * batch of new cheques after that.
+ */
+ | {
+    tag: "Cheques";
+    value: Array<NftPurseCheque>;
+};
+export const HostNftPurseListenPaymentInboxItem: Codec<HostNftPurseListenPaymentInboxItem>;
+/** Request to listen to one of the caller's payment inboxes. */
+export interface HostNftPurseListenPaymentInboxRequest {
+    /**
+     * Which of the caller's inboxes to listen to. The product picks it and
+     * publishes it with its payment instructions.
+     */
+    inboxDomain: HexString;
+}
+export const HostNftPurseListenPaymentInboxRequest: Codec<HostNftPurseListenPaymentInboxRequest>;
+/** Request for the status of an operation the calling product registered. */
+export interface HostNftPurseObserveOperationStatusRequest {
+    /**
+     * The key the operation was registered under: the cheque id of a
+     * deposit, or \`blake2_256("nft-purse/revoke" ‖ chequeId)\` and
+     * \`blake2_256("nft-purse/refund" ‖ chequeId)\` for a revoke and a refund.
+     */
+    idempotencyKey: NftPurseIdempotencyKey;
+}
+export const HostNftPurseObserveOperationStatusRequest: Codec<HostNftPurseObserveOperationStatusRequest>;
+/** Request for one page of a purse's spendable items. */
+export interface HostNftPurseQueryPurseRequest {
+    /** Purse to read. */
+    purse: NftPurseId;
+    /** Zero-based page index. */
+    page: number;
+    /** Items per page, in \`1..=100\`. */
+    pageSize: number;
+}
+export const HostNftPurseQueryPurseRequest: Codec<HostNftPurseQueryPurseRequest>;
+/** One page of a purse. */
+export interface HostNftPurseQueryPurseResponse {
+    /** The page. */
+    page: NftPurseInfoPage;
+}
+export const HostNftPurseQueryPurseResponse: Codec<HostNftPurseQueryPurseResponse>;
+/** Request to move items between purses. */
+export interface HostNftPurseRebalancePurseRequest {
+    /** Source purse. */
+    from: NftPurseId;
+    /** Destination purse. */
+    to: NftPurseId;
+    /** Items to move. */
+    keys: Array<NftPurseItemKey>;
+    /** Names the operation for \`observe_operation_status\`. */
+    idempotencyKey: NftPurseIdempotencyKey;
+}
+export const HostNftPurseRebalancePurseRequest: Codec<HostNftPurseRebalancePurseRequest>;
+/** Request to return a deposited cheque's items to their original keys. */
+export interface HostNftPurseRefundRequest {
+    /** The deposited cheque. */
+    chequeId: NftPurseChequeId;
+}
+export const HostNftPurseRefundRequest: Codec<HostNftPurseRefundRequest>;
+/** The refund's moves, by the depositing purse's item keys. */
+export interface HostNftPurseRefundResponse {
+    /** Items whose move back to their cheque key started. */
+    started: Array<NftPurseItemKey>;
+    /** Items the deposit brought in that were spent since, and stay. */
+    unavailable: Array<NftPurseItemKey>;
+}
+export const HostNftPurseRefundResponse: Codec<HostNftPurseRefundResponse>;
+/** Request to release the items of an undelivered cheque. */
+export interface HostNftPurseRevokeChequeRequest {
+    /** Cheque to revoke. */
+    chequeId: NftPurseChequeId;
+}
+export const HostNftPurseRevokeChequeRequest: Codec<HostNftPurseRevokeChequeRequest>;
+/** Request for the key a sender seals a \`Static\` cheque to. */
+export interface HostNftPurseStaticReceiveKeyRequest {
+}
+export const HostNftPurseStaticReceiveKeyRequest: Codec<HostNftPurseStaticReceiveKeyRequest>;
+/** The host's static receive key. */
+export interface HostNftPurseStaticReceiveKeyResponse {
+    /**
+     * The X25519 key \`Static\` cheques are sealed to. The same for every
+     * product.
+     */
+    key: X25519PublicKey;
+}
+export const HostNftPurseStaticReceiveKeyResponse: Codec<HostNftPurseStaticReceiveKeyResponse>;
+/** Request to move one item to a key outside the purses. */
+export interface HostNftPurseTransferItemRequest {
+    /** Item to move. */
+    item: NftPurseItemKey;
+    /** Key that receives it. */
+    destination: NftPurseItemKey;
+    /** Names the operation for \`observe_operation_status\`. */
+    idempotencyKey: NftPurseIdempotencyKey;
+}
+export const HostNftPurseTransferItemRequest: Codec<HostNftPurseTransferItemRequest>;
 /**
  * Error from [\`crate::api::Payment::balance_subscribe\`].
  *
@@ -4768,54 +7864,6 @@ export interface HostPaymentBalanceSubscribeRequest {
 }
 export const HostPaymentBalanceSubscribeRequest: Codec<HostPaymentBalanceSubscribeRequest>;
 /**
- * Error from [\`crate::api::Payment::request\`].
- *
- * See [RFC 0006].
- *
- * [RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94
- */
-export type HostPaymentError = 
-/** User rejected the payment request. */
-{
-    tag: "Rejected";
-    value?: undefined;
-}
-/** User's available balance is not sufficient for the requested amount. */
- | {
-    tag: "InsufficientBalance";
-    value?: undefined;
-}
-/** Catch-all. */
- | {
-    tag: "Unknown";
-    value: {
-        reason: string;
-    };
-};
-export const HostPaymentError: Codec<HostPaymentError>;
-/** Request to initiate a payment to another account. */
-export interface HostPaymentRequest {
-    /** Optional purse selector. \`None\` means MAIN_PURSE. */
-    from?: number;
-    /** Amount to pay. */
-    amount: bigint;
-    /** Destination account. */
-    destination: HexString;
-}
-export const HostPaymentRequest: Codec<HostPaymentRequest>;
-/**
- * Receipt returned after a successful payment request.
- *
- * See [RFC 0006].
- *
- * [RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94
- */
-export interface HostPaymentResponse {
-    /** The assigned payment identifier. */
-    id: string;
-}
-export const HostPaymentResponse: Codec<HostPaymentResponse>;
-/**
  * Error from [\`crate::api::Payment::status_subscribe\`].
  *
  * See [RFC 0006].
@@ -4839,8 +7887,8 @@ export const HostPaymentStatusSubscribeError: Codec<HostPaymentStatusSubscribeEr
 /**
  * Payment lifecycle status pushed to subscribers.
  *
- * Once a terminal state (\`Completed\` or \`Failed\`) is reached, the host
- * delivers it and may close the subscription.
+ * \`Completed\`, \`Failed\` and \`ClaimedPartially\` are terminal, and stay
+ * readable after the payment ends.
  *
  * See [RFC 0006].
  *
@@ -4852,7 +7900,7 @@ export type HostPaymentStatusSubscribeItem =
     tag: "Processing";
     value?: undefined;
 }
-/** Payment has been settled successfully. */
+/** The full amount reached the destination. */
  | {
     tag: "Completed";
     value?: undefined;
@@ -4863,38 +7911,27 @@ export type HostPaymentStatusSubscribeItem =
     value: {
         reason: string;
     };
+}
+/** Less than the requested amount reached the destination. */
+ | {
+    tag: "ClaimedPartially";
+    value: {
+        actualClaimed: bigint;
+    };
 };
 export const HostPaymentStatusSubscribeItem: Codec<HostPaymentStatusSubscribeItem>;
 /** Request to subscribe to a payment status. */
 export interface HostPaymentStatusSubscribeRequest {
-    /** Payment identifier to watch. */
-    paymentId: string;
+    /** Id the payment was requested with. */
+    id: HexString;
 }
 export const HostPaymentStatusSubscribeRequest: Codec<HostPaymentStatusSubscribeRequest>;
-/**
- * Error from [\`crate::api::Payment::top_up\`].
- *
- * See [RFC 0006].
- *
- * [RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94
- */
-export type HostPaymentTopUpError = 
-/** The source account does not hold sufficient funds. */
+/** Error from [\`crate::api::Payment::top_up_status_subscribe\`]. */
+export type HostPaymentTopUpStatusSubscribeError = 
+/** No top-up with this id for the calling product. */
 {
-    tag: "InsufficientFunds";
+    tag: "TopUpNotFound";
     value?: undefined;
-}
-/** The source account was not found or is invalid. */
- | {
-    tag: "InvalidSource";
-    value?: undefined;
-}
-/** Some coins were claimed but the total fell short of the requested amount. */
- | {
-    tag: "PartialPayment";
-    value: {
-        credited: bigint;
-    };
 }
 /** Catch-all. */
  | {
@@ -4903,17 +7940,51 @@ export type HostPaymentTopUpError =
         reason: string;
     };
 };
-export const HostPaymentTopUpError: Codec<HostPaymentTopUpError>;
-/** Request to top up the product payment balance. */
-export interface HostPaymentTopUpRequest {
-    /** Optional purse selector. \`None\` means MAIN_PURSE. */
-    into?: number;
-    /** Amount to top up. */
-    amount: bigint;
-    /** Funding source for the top-up. */
-    source: PaymentTopUpSource;
+export const HostPaymentTopUpStatusSubscribeError: Codec<HostPaymentTopUpStatusSubscribeError>;
+/**
+ * Progress of a top-up. \`Claimed { finalized: true }\`, \`ClaimedPartially\` and
+ * \`NotClaimed\` are terminal, and stay readable after the top-up ends.
+ */
+export type HostPaymentTopUpStatusSubscribeItem = 
+/** Waiting for the source's funds to be seen. */
+{
+    tag: "Detecting";
+    value?: undefined;
 }
-export const HostPaymentTopUpRequest: Codec<HostPaymentTopUpRequest>;
+/** Claiming the funds into the balance. */
+ | {
+    tag: "Claiming";
+    value?: undefined;
+}
+/** The full amount was claimed. */
+ | {
+    tag: "Claimed";
+    value: {
+        finalized: boolean;
+    };
+}
+/**
+ * Less than the requested amount was claimed, such as when an amount
+ * below the smallest coin denomination remains.
+ */
+ | {
+    tag: "ClaimedPartially";
+    value: {
+        actualClaimed: bigint;
+    };
+}
+/** Nothing was claimed. */
+ | {
+    tag: "NotClaimed";
+    value?: undefined;
+};
+export const HostPaymentTopUpStatusSubscribeItem: Codec<HostPaymentTopUpStatusSubscribeItem>;
+/** Request to follow one top-up. */
+export interface HostPaymentTopUpStatusSubscribeRequest {
+    /** Id the top-up was started with. */
+    id: HexString;
+}
+export const HostPaymentTopUpStatusSubscribeRequest: Codec<HostPaymentTopUpStatusSubscribeRequest>;
 /** The calling product's cards: the whole set on subscribe and after every change. */
 export interface HostPocketListSubscribeItem {
     /** Cards currently in Pocket for the calling product. */
@@ -4971,7 +8042,7 @@ export const HostPushNotificationError: Codec<HostPushNotificationError>;
  *
  * [RFC 0019]: https://github.com/paritytech/trinity-user-agents/blob/main/docs/rfcs/0019-scheduled-notifications.md
  */
-export interface HostPushNotificationRequest {
+export interface V01HostPushNotificationRequest {
     /** Notification text. */
     text: string;
     /** Optional URL to open on tap. */
@@ -4982,7 +8053,7 @@ export interface HostPushNotificationRequest {
      */
     scheduledAt?: bigint;
 }
-export const HostPushNotificationRequest: Codec<HostPushNotificationRequest>;
+export const V01HostPushNotificationRequest: Codec<V01HostPushNotificationRequest>;
 /** Successful push notification response carrying the assigned id. */
 export interface HostPushNotificationResponse {
     /** Host-assigned notification identifier. */
@@ -4998,20 +8069,6 @@ export interface HostRemindNextGameRequest {
     startsAt: bigint;
 }
 export const HostRemindNextGameRequest: Codec<HostRemindNextGameRequest>;
-/** An action triggered inside a product-rendered body. */
-export interface HostRendererActionSubscribeItem {
-    /** Where the body lives. */
-    context: RenderContext;
-    /** Which action was triggered, as named in the renderer tree. */
-    actionId: string;
-    /**
-     * Data the node attached to the action. A \`Button\` press carries an
-     * empty payload; a \`TextField\` value change carries the UTF-8 bytes of
-     * the new value, with no length prefix.
-     */
-    payload: HexString;
-}
-export const HostRendererActionSubscribeItem: Codec<HostRendererActionSubscribeItem>;
 /** Login request error. */
 export type HostRequestLoginError = 
 /** Catch-all. */
@@ -5062,7 +8119,8 @@ export type HostScannerScanError =
 }
 /**
  * The calling execution is not on screen, and is not a Worker handling a
- * tap from the user, so no viewfinder was opened.
+ * tap from the user, or the user has left the host application, so no
+ * viewfinder was opened.
  */
  | {
     tag: "NotVisible";
@@ -5210,14 +8268,106 @@ export interface HostWorkerEndOperationRequest {
     id: number;
 }
 export const HostWorkerEndOperationRequest: Codec<HostWorkerEndOperationRequest>;
+/**
+ * Transaction payload for a legacy (non-product) account.
+ *
+ * Identical to [\`ProductAccountTxPayload\`] except the signer is a raw
+ * 32-byte account identifier.
+ */
+export interface LegacyAccountTxPayload {
+    /** Raw 32-byte public key of the legacy account. */
+    signer: HexString;
+    /** Chain where the transaction will execute. */
+    genesisHash: HexString;
+    /** SCALE-encoded Call data. */
+    callData: HexString;
+    /** Transaction extensions supplied by the caller. */
+    extensions: Array<TxPayloadExtension>;
+    /**
+     * Version of the transaction extensions in \`extensions\`, as the runtime
+     * numbers them.
+     */
+    txExtVersion: number;
+}
+export const LegacyAccountTxPayload: Codec<LegacyAccountTxPayload>;
+/** Preimage submission error. */
+export type PreimageSubmitError = 
+/** Catch-all. */
+{
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const PreimageSubmitError: Codec<PreimageSubmitError>;
+/**
+ * Transaction payload for a product account.
+ *
+ * Contains everything the host needs to construct a signed extrinsic.
+ * The signer is a [\`ProductAccountId\`]; the host resolves the
+ * corresponding key pair through its account management layer.
+ */
+export interface ProductAccountTxPayload {
+    /** Product account that will sign the transaction. */
+    signer: ProductAccountId;
+    /** Chain where the transaction will execute. */
+    genesisHash: HexString;
+    /** SCALE-encoded Call data. */
+    callData: HexString;
+    /** Transaction extensions supplied by the caller. */
+    extensions: Array<TxPayloadExtension>;
+    /**
+     * Version of the transaction extensions in \`extensions\`, as the runtime
+     * numbers them.
+     */
+    txExtVersion: number;
+    /**
+     * Contact handles \`call_data\` names, which the host replaces with the
+     * accounts they resolve to before anything is signed or shown.
+     *
+     * A product declares them rather than passing offsets: an offset is a
+     * number it computes about its own encoding and gets wrong silently,
+     * while a declared handle is either in the call or it is not, and a host
+     * that cannot find one refuses rather than signing a call that names
+     * somebody else. A call naming nobody leaves this empty.
+     */
+    contacts: Array<ContactHandle>;
+}
+export const ProductAccountTxPayload: Codec<ProductAccountTxPayload>;
+/** A session the core hands to the provider the user chose. */
+export interface ProductFundingAssignRequest {
+    /** The session, with the provider's last update when it resumes one. */
+    session: FundingAssignment;
+}
+export const ProductFundingAssignRequest: Codec<ProductFundingAssignRequest>;
+/** A session the user wants to cancel. */
+export interface ProductFundingCancelRequest {
+    /** The session to stop. */
+    intent: string;
+}
+export const ProductFundingCancelRequest: Codec<ProductFundingCancelRequest>;
+/** An ask for the provider to price. */
+export interface ProductFundingQuoteRequest {
+    /** What the user wants to move, by which rail, in which country. */
+    ask: FundingQuoteAsk;
+}
+export const ProductFundingQuoteRequest: Codec<ProductFundingQuoteRequest>;
+/** The user's answer to a provider's cancel offer. */
+export interface ProductFundingSettleCancelRequest {
+    /** The session the offer was made for. */
+    intent: string;
+    /** What the user decided. */
+    decision: FundingCancelDecision;
+}
+export const ProductFundingSettleCancelRequest: Codec<ProductFundingSettleCancelRequest>;
 /** A body the host needs drawn. */
-export interface ProductRendererRenderRequest {
+export interface V01ProductRendererRenderRequest {
     /** Where the body lives. */
-    context: RenderContext;
+    context: V01RenderContext;
     /** Product-defined payload, opaque to the host. */
     payload: HexString;
 }
-export const ProductRendererRenderRequest: Codec<ProductRendererRenderRequest>;
+export const V01ProductRendererRenderRequest: Codec<V01ProductRendererRenderRequest>;
 /** Request to fetch the body of a pinned block. */
 export interface RemoteChainHeadBodyRequest {
     /** Chain genesis hash. */
@@ -5595,6 +8745,129 @@ export type RemoteStatementStoreSubscribeRequest =
     value: Array<HexString>;
 };
 export const RemoteStatementStoreSubscribeRequest: Codec<RemoteStatementStoreSubscribeRequest>;
+/** Where a product-rendered body lives, and the id that names it there. */
+export type V01RenderContext = 
+/** A message in a chat room. */
+{
+    tag: "ChatMessage";
+    value: {
+        roomId: string;
+        messageId: string;
+        messageType: string;
+    };
+}
+/** A candidate answered to an input query. */
+ | {
+    tag: "InputWidget";
+    value: {
+        candidateId: string;
+    };
+}
+/** A card face in the host's Pocket collection. */
+ | {
+    tag: "PocketCard";
+    value: {
+        cardId: string;
+    };
+}
+/**
+ * The back of a card in the host's Pocket collection, for a card whose
+ * definition declares \`back\`.
+ */
+ | {
+    tag: "PocketCardBack";
+    value: {
+        cardId: string;
+    };
+};
+export const V01RenderContext: Codec<V01RenderContext>;
+/**
+ * What a room shows below its messages.
+ *
+ * \`Card\` pins a product-drawn body under the feed, rendered with
+ * \`RenderContext::ChatRoomFooter\` and never shown as a message.
+ */
+export type ChatRoomFooter = 
+/** The text field the user types messages into. */
+{
+    tag: "TextInput";
+    value?: undefined;
+}
+/** Nothing, for a room the product drives through actions alone. */
+ | {
+    tag: "Empty";
+    value?: undefined;
+}
+/** One of the product's own cards, drawn by its renderer. */
+ | {
+    tag: "Card";
+    value: ChatCustomMessage;
+} | "TextInput" | "Empty";
+export const ChatRoomFooter: Codec<ChatRoomFooter>;
+/** Whether the room was newly created or already existed. */
+export type ChatRoomRegistrationStatus = "New" | "Exists";
+export const ChatRoomRegistrationStatus: Codec<ChatRoomRegistrationStatus>;
+/** Chat room registration error. */
+export type HostChatCreateRoomError = 
+/** Not allowed. */
+{
+    tag: "PermissionDenied";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostChatCreateRoomError: Codec<HostChatCreateRoomError>;
+/**
+ * Request to create a chat room.
+ *
+ * The host makes the room id. The product names the room with its own
+ * source, and the host derives the id from the product and that source.
+ * It also declares the parts of the room that the product serves.
+ */
+export interface HostChatCreateRoomRequest {
+    /**
+     * The product's own name for the room. The same source resolves the same
+     * room again.
+     */
+    roomIdSource: string;
+    /** Room display name. */
+    name: string;
+    /** URL or base64 image. */
+    icon: string;
+    /**
+     * The parts of the room that the product serves. It replaces the
+     * configuration that the host keeps for the room, also when the room
+     * exists. The host keeps it across restarts.
+     */
+    config: ChatRoomConfig;
+}
+export const HostChatCreateRoomRequest: Codec<HostChatCreateRoomRequest>;
+/**
+ * Result of a room registration.
+ *
+ * Every later call names the room with \`room_id\`.
+ */
+export interface HostChatCreateRoomResponse {
+    /** \`New\` or \`Exists\`. */
+    status: ChatRoomRegistrationStatus;
+    /** The id the host derived for the room. */
+    roomId: string;
+}
+export const HostChatCreateRoomResponse: Codec<HostChatCreateRoomResponse>;
+/** Failure to delete a room. A delete of a room that does not exist succeeds. */
+export type HostChatDeleteRoomError = "NotRoomHost";
+export const HostChatDeleteRoomError: Codec<HostChatDeleteRoomError>;
+/** Request to delete a room and all the host keeps for it. */
+export interface HostChatDeleteRoomRequest {
+    /** A room that this product created. */
+    roomId: string;
+}
+export const HostChatDeleteRoomRequest: Codec<HostChatDeleteRoomRequest>;
 /**
  * Request to post a message to a chat room.
  *
@@ -5614,6 +8887,101 @@ export interface HostChatPostMessageRequest {
     alt?: string;
 }
 export const HostChatPostMessageRequest: Codec<HostChatPostMessageRequest>;
+/** Request to set what a room shows below its messages. */
+export interface HostChatSetRoomFooterRequest {
+    /** A room the calling product created. */
+    roomId: string;
+    /** What the room shows below its messages. */
+    footer: ChatRoomFooter;
+}
+export const HostChatSetRoomFooterRequest: Codec<HostChatSetRoomFooterRequest>;
+/** Failure to replace the metadata of a room. */
+export type HostChatSetRoomMetadataError = "UnknownRoom" | "NotRoomHost";
+export const HostChatSetRoomMetadataError: Codec<HostChatSetRoomMetadataError>;
+/**
+ * Request to replace the name, description, icon and empty-room text of a
+ * room.
+ */
+export interface HostChatSetRoomMetadataRequest {
+    /** A room that this product created. */
+    roomId: string;
+    /** The new metadata. */
+    metadata: ChatRoomMetadata;
+}
+export const HostChatSetRoomMetadataRequest: Codec<HostChatSetRoomMetadataRequest>;
+/** Failure to replace how a room shows in the chat list. */
+export type HostChatSetRoomPreviewError = "UnknownRoom" | "NotRoomHost" | "NotOwner" | "RateLimited";
+export const HostChatSetRoomPreviewError: Codec<HostChatSetRoomPreviewError>;
+/** Request to replace how a room shows in the chat list. */
+export interface HostChatSetRoomPreviewRequest {
+    /** A room that this product created. */
+    roomId: string;
+    /** The new preview. */
+    preview: ChatRoomPreview;
+}
+export const HostChatSetRoomPreviewRequest: Codec<HostChatSetRoomPreviewRequest>;
+/** Failure to push a change to the messages of a room. */
+export type HostChatUpdateFeedError = "UnknownRoom" | "NotRoomHost" | "UnknownMessage" | "DuplicateMessage" | "MessageTooLarge" | "NotOwner" | "RateLimited";
+export const HostChatUpdateFeedError: Codec<HostChatUpdateFeedError>;
+/** Request to push one change to the messages of a room. */
+export interface HostChatUpdateFeedRequest {
+    /** A room that this product created. */
+    roomId: string;
+    /** The change. */
+    update: ChatFeedUpdate;
+}
+export const HostChatUpdateFeedRequest: Codec<HostChatUpdateFeedRequest>;
+/** Transaction creation error. v0.2 adds \`ChainUnavailable\`. */
+export type HostCreateTransactionError = 
+/** Payload could not be deserialized. */
+{
+    tag: "FailedToDecode";
+    value?: undefined;
+}
+/** User rejected. */
+ | {
+    tag: "Rejected";
+    value?: undefined;
+}
+/** Unsupported payload version or extension. */
+ | {
+    tag: "NotSupported";
+    value: {
+        reason: string;
+    };
+}
+/** Not authenticated. */
+ | {
+    tag: "PermissionDenied";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+}
+/**
+ * A contact handle is unknown, missing from the call, or used without
+ * being declared. One error for all three, so it does not reveal whether
+ * a handle is current.
+ */
+ | {
+    tag: "UnknownContact";
+    value?: undefined;
+}
+/**
+ * The chain stayed unreachable, such as during a halt, so nothing was
+ * signed. Safe to retry, with a bound on the attempts.
+ */
+ | {
+    tag: "ChainUnavailable";
+    value: {
+        reason: string;
+    };
+};
+export const HostCreateTransactionError: Codec<HostCreateTransactionError>;
 /** Local storage read failure. */
 export type HostLocalStorageReadError = 
 /** Storage quota exceeded. */
@@ -5655,7 +9023,7 @@ export interface HostLocalStorageReadRequest {
      * Product whose storage is read. \`None\`, or the caller's own id, means the
      * caller, and consults no grant.
      */
-    product?: string;
+    product?: ProductId;
     /** Storage key to read. */
     key: string;
 }
@@ -5684,6 +9052,337 @@ export interface HostLocaleSubscribeItem {
     timeZone?: string;
 }
 export const HostLocaleSubscribeItem: Codec<HostLocaleSubscribeItem>;
+/**
+ * Error from [\`crate::api::Payment::request\`].
+ *
+ * See [RFC 0006].
+ *
+ * [RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94
+ */
+export type HostPaymentError = 
+/** User rejected the payment request. */
+{
+    tag: "Rejected";
+    value?: undefined;
+}
+/** User's available balance is not sufficient for the requested amount. */
+ | {
+    tag: "InsufficientBalance";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+}
+/** The amount is zero. */
+ | {
+    tag: "InvalidAmount";
+    value?: undefined;
+}
+/** A payment with this id already exists. */
+ | {
+    tag: "AlreadyExists";
+    value?: undefined;
+}
+/**
+ * The funding session named is not open and served by this worker for
+ * outbound funds, or holds as many payments as it may.
+ */
+ | {
+    tag: "FundingNotServed";
+    value?: undefined;
+};
+export const HostPaymentError: Codec<HostPaymentError>;
+/** Request to initiate a payment to another account. */
+export interface HostPaymentRequest {
+    /** Optional purse selector. \`None\` means MAIN_PURSE. */
+    from?: number;
+    /** Amount to pay. */
+    amount: bigint;
+    /** Destination account. */
+    destination: HexString;
+    /**
+     * Caller-chosen id the payment's status is followed by. Reusing one is
+     * refused with \`AlreadyExists\`, which makes a retried call safe.
+     */
+    id: HexString;
+    /**
+     * The funding session this payment collects for, when a funding
+     * provider's worker requests it for one it serves. Only such a payment
+     * can be named in that session's reports. A repeat under the same id must
+     * ask the same.
+     */
+    funding?: string;
+}
+export const HostPaymentRequest: Codec<HostPaymentRequest>;
+/**
+ * Error from [\`crate::api::Payment::top_up\`].
+ *
+ * See [RFC 0006].
+ *
+ * [RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94
+ */
+export type HostPaymentTopUpError = 
+/** The source key is malformed, or the source was not found. */
+{
+    tag: "InvalidSource";
+    value?: undefined;
+}
+/** Another top-up from the same source is still running. */
+ | {
+    tag: "SourceBusy";
+    value?: undefined;
+}
+/** The amount is zero. */
+ | {
+    tag: "InvalidAmount";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+}
+/** A top-up with this id already exists. */
+ | {
+    tag: "AlreadyExists";
+    value?: undefined;
+}
+/**
+ * The funding session named is not open and served by this worker for
+ * inbound funds, or holds as many top-ups as it may.
+ */
+ | {
+    tag: "FundingNotServed";
+    value?: undefined;
+};
+export const HostPaymentTopUpError: Codec<HostPaymentTopUpError>;
+/** Request to top up the product payment balance. */
+export interface HostPaymentTopUpRequest {
+    /** Optional purse selector. \`None\` means MAIN_PURSE. */
+    into?: number;
+    /** Amount to top up. */
+    amount: bigint;
+    /** Funding source for the top-up. */
+    source: PaymentTopUpSource;
+    /**
+     * Caller-chosen id the top-up's status is followed by. Reusing one is
+     * refused with \`AlreadyExists\`, which makes a retried call safe.
+     */
+    id: HexString;
+    /**
+     * The funding session this top-up credits, when a funding provider's
+     * worker starts it for one it serves. Only such a top-up can be named in
+     * that session's reports. A repeat under the same id must ask the same.
+     */
+    funding?: string;
+}
+export const HostPaymentTopUpRequest: Codec<HostPaymentTopUpRequest>;
+/**
+ * Push notification payload.
+ *
+ * When \`scheduled_at\` is \`Some\`, the notification is deferred to the given
+ * wall-clock instant (Unix milliseconds UTC). \`None\` fires immediately.
+ *
+ * \`title\` replaces the product id the host shows as the notification's
+ * title. Only a trusted product may set one: the core clears it for every
+ * other caller before the host sees the request, so no product can present
+ * a notification as coming from someone else. The core trims whitespace and
+ * zero width characters from the title it keeps, and clears one that nothing
+ * is left of, so a host never shows a blank one.
+ */
+export interface HostPushNotificationRequest {
+    /** Notification text. */
+    text: string;
+    /** Optional URL to open on tap. */
+    deeplink?: string;
+    /**
+     * Optional Unix timestamp in milliseconds (UTC) at which the notification
+     * should fire. \`None\` fires immediately.
+     */
+    scheduledAt?: bigint;
+    /** Notification title. \`None\` shows the product id. */
+    title?: string;
+}
+export const HostPushNotificationRequest: Codec<HostPushNotificationRequest>;
+/** An action triggered inside a product-rendered body. */
+export interface HostRendererActionSubscribeItem {
+    /** Where the body lives. */
+    context: RenderContext;
+    /** Which action was triggered, as named in the renderer tree. */
+    actionId: string;
+    /**
+     * Data the node attached to the action. A \`Button\` press carries an
+     * empty payload, and a \`TextField\` value change carries the UTF-8 bytes
+     * of the new value, with no length prefix.
+     */
+    payload: HexString;
+}
+export const HostRendererActionSubscribeItem: Codec<HostRendererActionSubscribeItem>;
+/** A \`Materials\` node that fell back. */
+export interface HostRendererFailureSubscribeItem {
+    /** Where the body lives. */
+    context: RenderContext;
+    /**
+     * The node's position among the tree's \`Materials\` nodes, depth first,
+     * starting at 0.
+     */
+    node: number;
+    /** The material that failed, when the failure belongs to one. */
+    material?: HexString;
+    /** Why the node fell back. */
+    reason: MaterialFailure;
+}
+export const HostRendererFailureSubscribeItem: Codec<HostRendererFailureSubscribeItem>;
+/** Host question for one page of messages of a room the product keeps. */
+export interface ProductChatMessagesQueryRequest {
+    /** The room. */
+    roomId: string;
+    /** Where the page starts. */
+    anchor: ChatPageAnchor;
+    /** Largest number of messages the host wants. */
+    pageSize: number;
+}
+export const ProductChatMessagesQueryRequest: Codec<ProductChatMessagesQueryRequest>;
+/** One page of messages. */
+export interface ProductChatMessagesQueryResponse {
+    /** The messages, oldest first. */
+    messages: Array<ChatMessage>;
+    /**
+     * Cursor for the next page in the same direction. \`None\` ends the
+     * direction.
+     */
+    next?: string;
+}
+export const ProductChatMessagesQueryResponse: Codec<ProductChatMessagesQueryResponse>;
+/** Failure of a query the host sends to the product. */
+export type ProductChatQueryError = "UnknownRoom" | "NotAvailable";
+export const ProductChatQueryError: Codec<ProductChatQueryError>;
+/** Host question about who reacted to one message. */
+export interface ProductChatReactionsQueryRequest {
+    /** The room. */
+    roomId: string;
+    /** The message. */
+    messageId: string;
+}
+export const ProductChatReactionsQueryRequest: Codec<ProductChatReactionsQueryRequest>;
+/** Who reacted to one message. */
+export interface ProductChatReactionsQueryResponse {
+    /** One entry for each participant and emoji. */
+    reactions: Array<ChatReactionDetail>;
+}
+export const ProductChatReactionsQueryResponse: Codec<ProductChatReactionsQueryResponse>;
+/** Failure of a user action. */
+export type ProductChatUserActionError = 
+/** The product has no room with this id. */
+{
+    tag: "UnknownRoom";
+    value?: undefined;
+}
+/** The room has no message with this id. */
+ | {
+    tag: "UnknownMessage";
+    value?: undefined;
+}
+/** The product refuses the action. The host shows the reason to the user. */
+ | {
+    tag: "Rejected";
+    value: {
+        reason: string;
+    };
+}
+/**
+ * The room does not keep its messages in the product, so the product
+ * takes no user action for it.
+ */
+ | {
+    tag: "NotAvailable";
+    value?: undefined;
+};
+export const ProductChatUserActionError: Codec<ProductChatUserActionError>;
+/** Host request that tells the product what the user did. */
+export interface ProductChatUserActionRequest {
+    /** The room. */
+    roomId: string;
+    /** What the user did. */
+    action: ChatUserAction;
+}
+export const ProductChatUserActionRequest: Codec<ProductChatUserActionRequest>;
+/** The answer of the product to a user action. */
+export type ProductChatUserActionResponse = 
+/** For \`NewMessage\`: the message as the product stored it. */
+{
+    tag: "MessageCreated";
+    value: ChatMessage;
+}
+/** The product applied the action. */
+ | {
+    tag: "Acknowledged";
+    value?: undefined;
+};
+export const ProductChatUserActionResponse: Codec<ProductChatUserActionResponse>;
+/** A body the host needs drawn. */
+export interface ProductRendererRenderRequest {
+    /** Where the body lives. */
+    context: RenderContext;
+    /** Product-defined payload, opaque to the host. */
+    payload: HexString;
+}
+export const ProductRendererRenderRequest: Codec<ProductRendererRenderRequest>;
+/**
+ * Where a product-rendered body lives, and the id that names it there.
+ *
+ * v0.2 adds the room footer. The v0.1 contexts come first, so they keep
+ * their wire indexes.
+ */
+export type RenderContext = 
+/** A message in a chat room. */
+{
+    tag: "ChatMessage";
+    value: {
+        roomId: string;
+        messageId: string;
+        messageType: string;
+    };
+}
+/** A candidate answered to an input query. */
+ | {
+    tag: "InputWidget";
+    value: {
+        candidateId: string;
+    };
+}
+/** A card face in the host's Pocket collection. */
+ | {
+    tag: "PocketCard";
+    value: {
+        cardId: string;
+    };
+}
+/**
+ * The back of a card in the host's Pocket collection, for a card whose
+ * definition declares \`back\`.
+ */
+ | {
+    tag: "PocketCardBack";
+    value: {
+        cardId: string;
+    };
+}
+/** The card a product docked under the messages of a room it created. */
+ | {
+    tag: "ChatRoomFooter";
+    value: {
+        roomId: string;
+        messageType: string;
+    };
+};
+export const RenderContext: Codec<RenderContext>;
 /** Cross-axis alignment of \`Row\` children. */
 export type VerticalAlignment = "Top" | "Center" | "Bottom";
 export const VerticalAlignment: Codec<VerticalAlignment>;
@@ -5703,6 +9402,10 @@ export interface VrfTranscriptItem {
     value: HexString;
 }
 export const VrfTranscriptItem: Codec<VrfTranscriptItem>;
+/** X25519 public key for key agreement (RFC 0022). */
+export type X25519PublicKey = HexString;
+export const X25519PublicKey: Codec<X25519PublicKey>;
+export {};
 
 }
 
@@ -5720,23 +9423,48 @@ export import BoxProps = T.BoxProps;
 export import ButtonProps = T.ButtonProps;
 export import ButtonVariant = T.ButtonVariant;
 export import Bytes32 = T.Bytes32;
+export import Bytes64 = T.Bytes64;
 export import ChainIdentifier = T.ChainIdentifier;
 export import ChatAction = T.ChatAction;
 export import ChatActionLayout = T.ChatActionLayout;
 export import ChatActionPayload = T.ChatActionPayload;
 export import ChatActions = T.ChatActions;
 export import ChatBotRegistrationStatus = T.ChatBotRegistrationStatus;
+export import ChatCallClose = T.ChatCallClose;
+export import ChatCallRecord = T.ChatCallRecord;
 export import ChatCommand = T.ChatCommand;
+export import ChatContactEvent = T.ChatContactEvent;
+export import ChatCustomBody = T.ChatCustomBody;
 export import ChatCustomMessage = T.ChatCustomMessage;
+export import ChatFeedUpdate = T.ChatFeedUpdate;
 export import ChatFile = T.ChatFile;
 export import ChatMedia = T.ChatMedia;
+export import ChatMediaItem = T.ChatMediaItem;
+export import ChatMediaMeta = T.ChatMediaMeta;
+export import ChatMessage = T.ChatMessage;
+export import ChatMessageBody = T.ChatMessageBody;
 export import ChatMessageContent = T.ChatMessageContent;
+export import ChatMessageOrigin = T.ChatMessageOrigin;
+export import ChatMessageStatus = T.ChatMessageStatus;
+export import ChatPageAnchor = T.ChatPageAnchor;
+export import ChatPaymentRecord = T.ChatPaymentRecord;
+export import ChatPreviewMessage = T.ChatPreviewMessage;
+export import ChatPreviewReaction = T.ChatPreviewReaction;
 export import ChatReaction = T.ChatReaction;
+export import ChatReactionDetail = T.ChatReactionDetail;
+export import ChatReactionSummary = T.ChatReactionSummary;
+export import ChatReply = T.ChatReply;
+export import ChatReplyPreview = T.ChatReplyPreview;
+export import ChatResource = T.ChatResource;
 export import ChatRichText = T.ChatRichText;
 export import ChatRoom = T.ChatRoom;
-export import ChatRoomFooter = T.ChatRoomFooter;
+export import ChatRoomActivity = T.ChatRoomActivity;
+export import ChatRoomBadge = T.ChatRoomBadge;
+export import ChatRoomConfig = T.ChatRoomConfig;
+export import ChatRoomMetadata = T.ChatRoomMetadata;
 export import ChatRoomParticipation = T.ChatRoomParticipation;
-export import ChatRoomRegistrationStatus = T.ChatRoomRegistrationStatus;
+export import ChatRoomPreview = T.ChatRoomPreview;
+export import ChatUserAction = T.ChatUserAction;
 export import CodeFormat = T.CodeFormat;
 export import CoinPaymentCheque = T.CoinPaymentCheque;
 export import CoinPaymentClearingReference = T.CoinPaymentClearingReference;
@@ -5752,8 +9480,27 @@ export import ContentAlignment = T.ContentAlignment;
 export import ContextualAlias = T.ContextualAlias;
 export import DerivationIndex = T.DerivationIndex;
 export import Dimensions = T.Dimensions;
-export import Effect = T.Effect;
-export import EffectProps = T.EffectProps;
+export import ExecutableKind = T.ExecutableKind;
+export import FundingAssignment = T.FundingAssignment;
+export import FundingCancelAnswer = T.FundingCancelAnswer;
+export import FundingCancelDecision = T.FundingCancelDecision;
+export import FundingDeposit = T.FundingDeposit;
+export import FundingDetail = T.FundingDetail;
+export import FundingDirection = T.FundingDirection;
+export import FundingFact = T.FundingFact;
+export import FundingFailure = T.FundingFailure;
+export import FundingFrameOutcome = T.FundingFrameOutcome;
+export import FundingFrameTarget = T.FundingFrameTarget;
+export import FundingInboundUpdate = T.FundingInboundUpdate;
+export import FundingOutboundUpdate = T.FundingOutboundUpdate;
+export import FundingPayout = T.FundingPayout;
+export import FundingQuote = T.FundingQuote;
+export import FundingQuoteAnswer = T.FundingQuoteAnswer;
+export import FundingQuoteAsk = T.FundingQuoteAsk;
+export import FundingQuoteRefusal = T.FundingQuoteRefusal;
+export import FundingRail = T.FundingRail;
+export import FundingReceived = T.FundingReceived;
+export import FundingUpdate = T.FundingUpdate;
 export import GenericError = T.GenericError;
 export import HorizontalAlignment = T.HorizontalAlignment;
 export import VersionedHostAccountConnectionStatusSubscribeError = T.VersionedHostAccountConnectionStatusSubscribeError;
@@ -5789,6 +9536,9 @@ export import VersionedHostChatActionSubscribeRequest = T.VersionedHostChatActio
 export import VersionedHostChatCreateRoomError = T.VersionedHostChatCreateRoomError;
 export import VersionedHostChatCreateRoomRequest = T.VersionedHostChatCreateRoomRequest;
 export import VersionedHostChatCreateRoomResponse = T.VersionedHostChatCreateRoomResponse;
+export import VersionedHostChatDeleteRoomError = T.VersionedHostChatDeleteRoomError;
+export import VersionedHostChatDeleteRoomRequest = T.VersionedHostChatDeleteRoomRequest;
+export import VersionedHostChatDeleteRoomResponse = T.VersionedHostChatDeleteRoomResponse;
 export import VersionedHostChatListSubscribeError = T.VersionedHostChatListSubscribeError;
 export import VersionedHostChatListSubscribeItem = T.VersionedHostChatListSubscribeItem;
 export import VersionedHostChatListSubscribeRequest = T.VersionedHostChatListSubscribeRequest;
@@ -5801,6 +9551,15 @@ export import VersionedHostChatRegisterBotResponse = T.VersionedHostChatRegister
 export import VersionedHostChatSetRoomFooterError = T.VersionedHostChatSetRoomFooterError;
 export import VersionedHostChatSetRoomFooterRequest = T.VersionedHostChatSetRoomFooterRequest;
 export import VersionedHostChatSetRoomFooterResponse = T.VersionedHostChatSetRoomFooterResponse;
+export import VersionedHostChatSetRoomMetadataError = T.VersionedHostChatSetRoomMetadataError;
+export import VersionedHostChatSetRoomMetadataRequest = T.VersionedHostChatSetRoomMetadataRequest;
+export import VersionedHostChatSetRoomMetadataResponse = T.VersionedHostChatSetRoomMetadataResponse;
+export import VersionedHostChatSetRoomPreviewError = T.VersionedHostChatSetRoomPreviewError;
+export import VersionedHostChatSetRoomPreviewRequest = T.VersionedHostChatSetRoomPreviewRequest;
+export import VersionedHostChatSetRoomPreviewResponse = T.VersionedHostChatSetRoomPreviewResponse;
+export import VersionedHostChatUpdateFeedError = T.VersionedHostChatUpdateFeedError;
+export import VersionedHostChatUpdateFeedRequest = T.VersionedHostChatUpdateFeedRequest;
+export import VersionedHostChatUpdateFeedResponse = T.VersionedHostChatUpdateFeedResponse;
 export import VersionedHostCoinPaymentCreateChequeError = T.VersionedHostCoinPaymentCreateChequeError;
 export import VersionedHostCoinPaymentCreateChequeRequest = T.VersionedHostCoinPaymentCreateChequeRequest;
 export import VersionedHostCoinPaymentCreateChequeResponse = T.VersionedHostCoinPaymentCreateChequeResponse;
@@ -5831,11 +9590,12 @@ export import VersionedHostCoinPaymentRefundRequest = T.VersionedHostCoinPayment
 export import VersionedHostContactsPickError = T.VersionedHostContactsPickError;
 export import VersionedHostContactsPickRequest = T.VersionedHostContactsPickRequest;
 export import VersionedHostContactsPickResponse = T.VersionedHostContactsPickResponse;
+export import VersionedHostContactsUsernamesError = T.VersionedHostContactsUsernamesError;
+export import VersionedHostContactsUsernamesRequest = T.VersionedHostContactsUsernamesRequest;
+export import VersionedHostContactsUsernamesResponse = T.VersionedHostContactsUsernamesResponse;
 export import VersionedHostCreateTransactionError = T.VersionedHostCreateTransactionError;
-export import VersionedHostCreateTransactionRequest = T.VersionedHostCreateTransactionRequest;
 export import VersionedHostCreateTransactionResponse = T.VersionedHostCreateTransactionResponse;
 export import VersionedHostCreateTransactionWithLegacyAccountError = T.VersionedHostCreateTransactionWithLegacyAccountError;
-export import VersionedHostCreateTransactionWithLegacyAccountRequest = T.VersionedHostCreateTransactionWithLegacyAccountRequest;
 export import VersionedHostCreateTransactionWithLegacyAccountResponse = T.VersionedHostCreateTransactionWithLegacyAccountResponse;
 export import VersionedHostDeriveEntropyError = T.VersionedHostDeriveEntropyError;
 export import VersionedHostDeriveEntropyRequest = T.VersionedHostDeriveEntropyRequest;
@@ -5843,12 +9603,30 @@ export import VersionedHostDeriveEntropyResponse = T.VersionedHostDeriveEntropyR
 export import VersionedHostDevicePermissionError = T.VersionedHostDevicePermissionError;
 export import VersionedHostDevicePermissionRequest = T.VersionedHostDevicePermissionRequest;
 export import VersionedHostDevicePermissionResponse = T.VersionedHostDevicePermissionResponse;
+export import VersionedHostExpandedCardSetBackShownError = T.VersionedHostExpandedCardSetBackShownError;
+export import VersionedHostExpandedCardSetBackShownRequest = T.VersionedHostExpandedCardSetBackShownRequest;
+export import VersionedHostExpandedCardSetBackShownResponse = T.VersionedHostExpandedCardSetBackShownResponse;
 export import VersionedHostExpandedCardSetFaceShownError = T.VersionedHostExpandedCardSetFaceShownError;
 export import VersionedHostExpandedCardSetFaceShownRequest = T.VersionedHostExpandedCardSetFaceShownRequest;
 export import VersionedHostExpandedCardSetFaceShownResponse = T.VersionedHostExpandedCardSetFaceShownResponse;
 export import VersionedHostFeatureSupportedError = T.VersionedHostFeatureSupportedError;
 export import VersionedHostFeatureSupportedRequest = T.VersionedHostFeatureSupportedRequest;
 export import VersionedHostFeatureSupportedResponse = T.VersionedHostFeatureSupportedResponse;
+export import VersionedHostFundingCloseFrameError = T.VersionedHostFundingCloseFrameError;
+export import VersionedHostFundingCloseFrameRequest = T.VersionedHostFundingCloseFrameRequest;
+export import VersionedHostFundingCloseFrameResponse = T.VersionedHostFundingCloseFrameResponse;
+export import VersionedHostFundingError = T.VersionedHostFundingError;
+export import VersionedHostFundingPresentFrameError = T.VersionedHostFundingPresentFrameError;
+export import VersionedHostFundingPresentFrameRequest = T.VersionedHostFundingPresentFrameRequest;
+export import VersionedHostFundingPresentFrameResponse = T.VersionedHostFundingPresentFrameResponse;
+export import VersionedHostFundingReportError = T.VersionedHostFundingReportError;
+export import VersionedHostFundingReportRequest = T.VersionedHostFundingReportRequest;
+export import VersionedHostFundingReportResponse = T.VersionedHostFundingReportResponse;
+export import VersionedHostFundingRequest = T.VersionedHostFundingRequest;
+export import VersionedHostFundingResponse = T.VersionedHostFundingResponse;
+export import VersionedHostFundingStatusSubscribeError = T.VersionedHostFundingStatusSubscribeError;
+export import VersionedHostFundingStatusSubscribeItem = T.VersionedHostFundingStatusSubscribeItem;
+export import VersionedHostFundingStatusSubscribeRequest = T.VersionedHostFundingStatusSubscribeRequest;
 export import VersionedHostGetLegacyAccountsError = T.VersionedHostGetLegacyAccountsError;
 export import VersionedHostGetLegacyAccountsRequest = T.VersionedHostGetLegacyAccountsRequest;
 export import VersionedHostGetLegacyAccountsResponse = T.VersionedHostGetLegacyAccountsResponse;
@@ -5887,6 +9665,54 @@ export import VersionedHostLocaleSubscribeRequest = T.VersionedHostLocaleSubscri
 export import VersionedHostNavigateToError = T.VersionedHostNavigateToError;
 export import VersionedHostNavigateToRequest = T.VersionedHostNavigateToRequest;
 export import VersionedHostNavigateToResponse = T.VersionedHostNavigateToResponse;
+export import VersionedHostNftPurseCreateChequeError = T.VersionedHostNftPurseCreateChequeError;
+export import VersionedHostNftPurseCreateChequeRequest = T.VersionedHostNftPurseCreateChequeRequest;
+export import VersionedHostNftPurseCreateChequeResponse = T.VersionedHostNftPurseCreateChequeResponse;
+export import VersionedHostNftPurseCreateItemsError = T.VersionedHostNftPurseCreateItemsError;
+export import VersionedHostNftPurseCreateItemsRequest = T.VersionedHostNftPurseCreateItemsRequest;
+export import VersionedHostNftPurseCreateItemsResponse = T.VersionedHostNftPurseCreateItemsResponse;
+export import VersionedHostNftPurseCreatePurseError = T.VersionedHostNftPurseCreatePurseError;
+export import VersionedHostNftPurseCreatePurseRequest = T.VersionedHostNftPurseCreatePurseRequest;
+export import VersionedHostNftPurseCreatePurseResponse = T.VersionedHostNftPurseCreatePurseResponse;
+export import VersionedHostNftPurseCreateReceiveKeyError = T.VersionedHostNftPurseCreateReceiveKeyError;
+export import VersionedHostNftPurseCreateReceiveKeyRequest = T.VersionedHostNftPurseCreateReceiveKeyRequest;
+export import VersionedHostNftPurseCreateReceiveKeyResponse = T.VersionedHostNftPurseCreateReceiveKeyResponse;
+export import VersionedHostNftPurseDepositError = T.VersionedHostNftPurseDepositError;
+export import VersionedHostNftPurseDepositRequest = T.VersionedHostNftPurseDepositRequest;
+export import VersionedHostNftPurseDepositResponse = T.VersionedHostNftPurseDepositResponse;
+export import VersionedHostNftPurseListChequesError = T.VersionedHostNftPurseListChequesError;
+export import VersionedHostNftPurseListChequesRequest = T.VersionedHostNftPurseListChequesRequest;
+export import VersionedHostNftPurseListChequesResponse = T.VersionedHostNftPurseListChequesResponse;
+export import VersionedHostNftPurseListPursesError = T.VersionedHostNftPurseListPursesError;
+export import VersionedHostNftPurseListPursesRequest = T.VersionedHostNftPurseListPursesRequest;
+export import VersionedHostNftPurseListPursesResponse = T.VersionedHostNftPurseListPursesResponse;
+export import VersionedHostNftPurseListenOneTimePaymentError = T.VersionedHostNftPurseListenOneTimePaymentError;
+export import VersionedHostNftPurseListenOneTimePaymentItem = T.VersionedHostNftPurseListenOneTimePaymentItem;
+export import VersionedHostNftPurseListenOneTimePaymentRequest = T.VersionedHostNftPurseListenOneTimePaymentRequest;
+export import VersionedHostNftPurseListenPaymentInboxError = T.VersionedHostNftPurseListenPaymentInboxError;
+export import VersionedHostNftPurseListenPaymentInboxItem = T.VersionedHostNftPurseListenPaymentInboxItem;
+export import VersionedHostNftPurseListenPaymentInboxRequest = T.VersionedHostNftPurseListenPaymentInboxRequest;
+export import VersionedHostNftPurseObserveOperationStatusError = T.VersionedHostNftPurseObserveOperationStatusError;
+export import VersionedHostNftPurseObserveOperationStatusItem = T.VersionedHostNftPurseObserveOperationStatusItem;
+export import VersionedHostNftPurseObserveOperationStatusRequest = T.VersionedHostNftPurseObserveOperationStatusRequest;
+export import VersionedHostNftPurseQueryPurseError = T.VersionedHostNftPurseQueryPurseError;
+export import VersionedHostNftPurseQueryPurseRequest = T.VersionedHostNftPurseQueryPurseRequest;
+export import VersionedHostNftPurseQueryPurseResponse = T.VersionedHostNftPurseQueryPurseResponse;
+export import VersionedHostNftPurseRebalancePurseError = T.VersionedHostNftPurseRebalancePurseError;
+export import VersionedHostNftPurseRebalancePurseRequest = T.VersionedHostNftPurseRebalancePurseRequest;
+export import VersionedHostNftPurseRebalancePurseResponse = T.VersionedHostNftPurseRebalancePurseResponse;
+export import VersionedHostNftPurseRefundError = T.VersionedHostNftPurseRefundError;
+export import VersionedHostNftPurseRefundRequest = T.VersionedHostNftPurseRefundRequest;
+export import VersionedHostNftPurseRefundResponse = T.VersionedHostNftPurseRefundResponse;
+export import VersionedHostNftPurseRevokeChequeError = T.VersionedHostNftPurseRevokeChequeError;
+export import VersionedHostNftPurseRevokeChequeRequest = T.VersionedHostNftPurseRevokeChequeRequest;
+export import VersionedHostNftPurseRevokeChequeResponse = T.VersionedHostNftPurseRevokeChequeResponse;
+export import VersionedHostNftPurseStaticReceiveKeyError = T.VersionedHostNftPurseStaticReceiveKeyError;
+export import VersionedHostNftPurseStaticReceiveKeyRequest = T.VersionedHostNftPurseStaticReceiveKeyRequest;
+export import VersionedHostNftPurseStaticReceiveKeyResponse = T.VersionedHostNftPurseStaticReceiveKeyResponse;
+export import VersionedHostNftPurseTransferItemError = T.VersionedHostNftPurseTransferItemError;
+export import VersionedHostNftPurseTransferItemRequest = T.VersionedHostNftPurseTransferItemRequest;
+export import VersionedHostNftPurseTransferItemResponse = T.VersionedHostNftPurseTransferItemResponse;
 export import VersionedHostPaymentBalanceSubscribeError = T.VersionedHostPaymentBalanceSubscribeError;
 export import VersionedHostPaymentBalanceSubscribeItem = T.VersionedHostPaymentBalanceSubscribeItem;
 export import VersionedHostPaymentBalanceSubscribeRequest = T.VersionedHostPaymentBalanceSubscribeRequest;
@@ -5899,6 +9725,9 @@ export import VersionedHostPaymentStatusSubscribeRequest = T.VersionedHostPaymen
 export import VersionedHostPaymentTopUpError = T.VersionedHostPaymentTopUpError;
 export import VersionedHostPaymentTopUpRequest = T.VersionedHostPaymentTopUpRequest;
 export import VersionedHostPaymentTopUpResponse = T.VersionedHostPaymentTopUpResponse;
+export import VersionedHostPaymentTopUpStatusSubscribeError = T.VersionedHostPaymentTopUpStatusSubscribeError;
+export import VersionedHostPaymentTopUpStatusSubscribeItem = T.VersionedHostPaymentTopUpStatusSubscribeItem;
+export import VersionedHostPaymentTopUpStatusSubscribeRequest = T.VersionedHostPaymentTopUpStatusSubscribeRequest;
 export import HostPlatform = T.HostPlatform;
 export import VersionedHostPocketListSubscribeError = T.VersionedHostPocketListSubscribeError;
 export import VersionedHostPocketListSubscribeItem = T.VersionedHostPocketListSubscribeItem;
@@ -5918,6 +9747,9 @@ export import VersionedHostRemindNextGameResponse = T.VersionedHostRemindNextGam
 export import VersionedHostRendererActionSubscribeError = T.VersionedHostRendererActionSubscribeError;
 export import VersionedHostRendererActionSubscribeItem = T.VersionedHostRendererActionSubscribeItem;
 export import VersionedHostRendererActionSubscribeRequest = T.VersionedHostRendererActionSubscribeRequest;
+export import VersionedHostRendererFailureSubscribeError = T.VersionedHostRendererFailureSubscribeError;
+export import VersionedHostRendererFailureSubscribeItem = T.VersionedHostRendererFailureSubscribeItem;
+export import VersionedHostRendererFailureSubscribeRequest = T.VersionedHostRendererFailureSubscribeRequest;
 export import VersionedHostRequestLoginError = T.VersionedHostRequestLoginError;
 export import VersionedHostRequestLoginRequest = T.VersionedHostRequestLoginRequest;
 export import VersionedHostRequestLoginResponse = T.VersionedHostRequestLoginResponse;
@@ -5952,17 +9784,75 @@ export import VersionedHostWorkerEndOperationResponse = T.VersionedHostWorkerEnd
 export import HostWorkerOperationError = T.HostWorkerOperationError;
 export import ImageFit = T.ImageFit;
 export import ImageProps = T.ImageProps;
+export import ImageRef = T.ImageRef;
 export import ImageSource = T.ImageSource;
 export import LegacyAccount = T.LegacyAccount;
-export import LegacyAccountTxPayload = T.LegacyAccountTxPayload;
+export import VersionedLegacyAccountTxPayload = T.VersionedLegacyAccountTxPayload;
+export import MaterialFailure = T.MaterialFailure;
+export import MaterialInstance = T.MaterialInstance;
+export import MaterialsProps = T.MaterialsProps;
 export import Modifier = T.Modifier;
+export import NftPurseCheque = T.NftPurseCheque;
+export import NftPurseChequeDestination = T.NftPurseChequeDestination;
+export import NftPurseChequeId = T.NftPurseChequeId;
+export import NftPurseChequeRecipient = T.NftPurseChequeRecipient;
+export import NftPurseChequeRecord = T.NftPurseChequeRecord;
+export import NftPurseClearedItem = T.NftPurseClearedItem;
+export import NftPurseClearingReference = T.NftPurseClearingReference;
+export import NftPurseCreateChequeError = T.NftPurseCreateChequeError;
+export import NftPurseCreateItemsError = T.NftPurseCreateItemsError;
+export import NftPurseCreateReceiveKeyError = T.NftPurseCreateReceiveKeyError;
+export import NftPurseDepositError = T.NftPurseDepositError;
+export import NftPurseId = T.NftPurseId;
+export import NftPurseIdempotencyKey = T.NftPurseIdempotencyKey;
+export import NftPurseInfoPage = T.NftPurseInfoPage;
+export import NftPurseItemKey = T.NftPurseItemKey;
+export import NftPurseListChequesError = T.NftPurseListChequesError;
+export import NftPurseListPursesError = T.NftPurseListPursesError;
+export import NftPurseListenOneTimePaymentError = T.NftPurseListenOneTimePaymentError;
+export import NftPurseListenPaymentInboxError = T.NftPurseListenPaymentInboxError;
+export import NftPurseObserveOperationStatusError = T.NftPurseObserveOperationStatusError;
+export import NftPurseOwner = T.NftPurseOwner;
+export import NftPursePaymentTransmissionChannel = T.NftPursePaymentTransmissionChannel;
+export import NftPursePurse = T.NftPursePurse;
+export import NftPurseQueryPurseError = T.NftPurseQueryPurseError;
+export import NftPurseRebalancePurseError = T.NftPurseRebalancePurseError;
+export import NftPurseReceiveKey = T.NftPurseReceiveKey;
+export import NftPurseRefundError = T.NftPurseRefundError;
+export import NftPurseRevokeChequeError = T.NftPurseRevokeChequeError;
+export import NftPurseStaticReceiveKeyError = T.NftPurseStaticReceiveKeyError;
+export import NftPurseStatus = T.NftPurseStatus;
+export import NftPurseTransferItemError = T.NftPurseTransferItemError;
 export import OperationStartedResult = T.OperationStartedResult;
+export import Parameter = T.Parameter;
 export import PaymentTopUpSource = T.PaymentTopUpSource;
 export import PocketCard = T.PocketCard;
-export import PreimageSubmitError = T.PreimageSubmitError;
+export import VersionedPreimageSubmitError = T.VersionedPreimageSubmitError;
 export import ProductAccount = T.ProductAccount;
 export import ProductAccountId = T.ProductAccountId;
-export import ProductAccountTxPayload = T.ProductAccountTxPayload;
+export import VersionedProductAccountTxPayload = T.VersionedProductAccountTxPayload;
+export import VersionedProductChatMessagesQueryRequest = T.VersionedProductChatMessagesQueryRequest;
+export import VersionedProductChatMessagesQueryResponse = T.VersionedProductChatMessagesQueryResponse;
+export import VersionedProductChatQueryError = T.VersionedProductChatQueryError;
+export import VersionedProductChatReactionsQueryRequest = T.VersionedProductChatReactionsQueryRequest;
+export import VersionedProductChatReactionsQueryResponse = T.VersionedProductChatReactionsQueryResponse;
+export import VersionedProductChatUserActionError = T.VersionedProductChatUserActionError;
+export import VersionedProductChatUserActionRequest = T.VersionedProductChatUserActionRequest;
+export import VersionedProductChatUserActionResponse = T.VersionedProductChatUserActionResponse;
+export import VersionedProductFundingAssignError = T.VersionedProductFundingAssignError;
+export import VersionedProductFundingAssignRequest = T.VersionedProductFundingAssignRequest;
+export import VersionedProductFundingAssignResponse = T.VersionedProductFundingAssignResponse;
+export import VersionedProductFundingCancelError = T.VersionedProductFundingCancelError;
+export import VersionedProductFundingCancelRequest = T.VersionedProductFundingCancelRequest;
+export import VersionedProductFundingCancelResponse = T.VersionedProductFundingCancelResponse;
+export import VersionedProductFundingQuoteError = T.VersionedProductFundingQuoteError;
+export import VersionedProductFundingQuoteRequest = T.VersionedProductFundingQuoteRequest;
+export import VersionedProductFundingQuoteResponse = T.VersionedProductFundingQuoteResponse;
+export import VersionedProductFundingSettleCancelError = T.VersionedProductFundingSettleCancelError;
+export import VersionedProductFundingSettleCancelRequest = T.VersionedProductFundingSettleCancelRequest;
+export import VersionedProductFundingSettleCancelResponse = T.VersionedProductFundingSettleCancelResponse;
+export import ProductId = T.ProductId;
+export import asProductId = T.asProductId;
 export import ProductProofContext = T.ProductProofContext;
 export import VersionedProductRendererRenderError = T.VersionedProductRendererRenderError;
 export import VersionedProductRendererRenderItem = T.VersionedProductRendererRenderItem;
@@ -6018,7 +9908,6 @@ export import VersionedRemotePermissionResponse = T.VersionedRemotePermissionRes
 export import VersionedRemotePreimageLookupSubscribeError = T.VersionedRemotePreimageLookupSubscribeError;
 export import VersionedRemotePreimageLookupSubscribeItem = T.VersionedRemotePreimageLookupSubscribeItem;
 export import VersionedRemotePreimageLookupSubscribeRequest = T.VersionedRemotePreimageLookupSubscribeRequest;
-export import VersionedRemotePreimageSubmitError = T.VersionedRemotePreimageSubmitError;
 export import VersionedRemotePreimageSubmitRequest = T.VersionedRemotePreimageSubmitRequest;
 export import VersionedRemotePreimageSubmitResponse = T.VersionedRemotePreimageSubmitResponse;
 export import VersionedRemoteStatementStoreCreateProofAuthorizedError = T.VersionedRemoteStatementStoreCreateProofAuthorizedError;
@@ -6033,7 +9922,6 @@ export import VersionedRemoteStatementStoreSubmitResponse = T.VersionedRemoteSta
 export import VersionedRemoteStatementStoreSubscribeError = T.VersionedRemoteStatementStoreSubscribeError;
 export import VersionedRemoteStatementStoreSubscribeItem = T.VersionedRemoteStatementStoreSubscribeItem;
 export import VersionedRemoteStatementStoreSubscribeRequest = T.VersionedRemoteStatementStoreSubscribeRequest;
-export import RenderContext = T.RenderContext;
 export import RendererNode = T.RendererNode;
 export import ResourceAllocationError = T.ResourceAllocationError;
 export import RingLocation = T.RingLocation;
@@ -6049,6 +9937,7 @@ export import SignedStatement = T.SignedStatement;
 export import Size = T.Size;
 export import Statement = T.Statement;
 export import StatementProof = T.StatementProof;
+export import StatementTopic = T.StatementTopic;
 export import StorageQueryItem = T.StorageQueryItem;
 export import StorageQueryType = T.StorageQueryType;
 export import StorageResultItem = T.StorageResultItem;
@@ -6077,18 +9966,13 @@ export import HostAccountSignVrfError = T.HostAccountSignVrfError;
 export import HostAccountSignVrfRequest = T.HostAccountSignVrfRequest;
 export import HostCancelNextGameRequest = T.HostCancelNextGameRequest;
 export import HostChatActionSubscribeItem = T.HostChatActionSubscribeItem;
-export import HostChatCreateRoomError = T.HostChatCreateRoomError;
-export import HostChatCreateRoomRequest = T.HostChatCreateRoomRequest;
-export import HostChatCreateRoomResponse = T.HostChatCreateRoomResponse;
 export import HostChatListSubscribeItem = T.HostChatListSubscribeItem;
 export import HostChatPostMessageError = T.HostChatPostMessageError;
-export import V01HostChatPostMessageRequest = T.V01HostChatPostMessageRequest;
 export import HostChatPostMessageResponse = T.HostChatPostMessageResponse;
 export import HostChatRegisterBotError = T.HostChatRegisterBotError;
 export import HostChatRegisterBotRequest = T.HostChatRegisterBotRequest;
 export import HostChatRegisterBotResponse = T.HostChatRegisterBotResponse;
 export import HostChatSetRoomFooterError = T.HostChatSetRoomFooterError;
-export import HostChatSetRoomFooterRequest = T.HostChatSetRoomFooterRequest;
 export import HostCoinPaymentCreateChequeRequest = T.HostCoinPaymentCreateChequeRequest;
 export import HostCoinPaymentCreateChequeResponse = T.HostCoinPaymentCreateChequeResponse;
 export import HostCoinPaymentCreatePurseRequest = T.HostCoinPaymentCreatePurseRequest;
@@ -6106,7 +9990,9 @@ export import HostCoinPaymentRefundRequest = T.HostCoinPaymentRefundRequest;
 export import HostContactsPickError = T.HostContactsPickError;
 export import HostContactsPickRequest = T.HostContactsPickRequest;
 export import HostContactsPickResponse = T.HostContactsPickResponse;
-export import HostCreateTransactionError = T.HostCreateTransactionError;
+export import HostContactsUsernamesRequest = T.HostContactsUsernamesRequest;
+export import HostContactsUsernamesResponse = T.HostContactsUsernamesResponse;
+export import V01HostCreateTransactionError = T.V01HostCreateTransactionError;
 export import HostCreateTransactionResponse = T.HostCreateTransactionResponse;
 export import HostCreateTransactionWithLegacyAccountResponse = T.HostCreateTransactionWithLegacyAccountResponse;
 export import HostDeriveEntropyError = T.HostDeriveEntropyError;
@@ -6114,10 +10000,25 @@ export import HostDeriveEntropyRequest = T.HostDeriveEntropyRequest;
 export import HostDeriveEntropyResponse = T.HostDeriveEntropyResponse;
 export import HostDevicePermissionRequest = T.HostDevicePermissionRequest;
 export import HostDevicePermissionResponse = T.HostDevicePermissionResponse;
+export import HostExpandedCardSetBackShownError = T.HostExpandedCardSetBackShownError;
+export import HostExpandedCardSetBackShownRequest = T.HostExpandedCardSetBackShownRequest;
 export import HostExpandedCardSetFaceShownError = T.HostExpandedCardSetFaceShownError;
 export import HostExpandedCardSetFaceShownRequest = T.HostExpandedCardSetFaceShownRequest;
 export import HostFeatureSupportedRequest = T.HostFeatureSupportedRequest;
 export import HostFeatureSupportedResponse = T.HostFeatureSupportedResponse;
+export import HostFundingCloseFrameError = T.HostFundingCloseFrameError;
+export import HostFundingCloseFrameRequest = T.HostFundingCloseFrameRequest;
+export import HostFundingError = T.HostFundingError;
+export import HostFundingPresentFrameError = T.HostFundingPresentFrameError;
+export import HostFundingPresentFrameRequest = T.HostFundingPresentFrameRequest;
+export import HostFundingPresentFrameResponse = T.HostFundingPresentFrameResponse;
+export import HostFundingReportError = T.HostFundingReportError;
+export import HostFundingReportRequest = T.HostFundingReportRequest;
+export import HostFundingRequest = T.HostFundingRequest;
+export import HostFundingResponse = T.HostFundingResponse;
+export import HostFundingStatusSubscribeError = T.HostFundingStatusSubscribeError;
+export import HostFundingStatusSubscribeItem = T.HostFundingStatusSubscribeItem;
+export import HostFundingStatusSubscribeRequest = T.HostFundingStatusSubscribeRequest;
 export import HostGetLegacyAccountsResponse = T.HostGetLegacyAccountsResponse;
 export import HostGetProductContextResponse = T.HostGetProductContextResponse;
 export import HostGetUserIdError = T.HostGetUserIdError;
@@ -6127,34 +10028,56 @@ export import HostHandshakeRequest = T.HostHandshakeRequest;
 export import HostLocalStorageChangeItem = T.HostLocalStorageChangeItem;
 export import HostLocalStorageClearRequest = T.HostLocalStorageClearRequest;
 export import V01HostLocalStorageReadError = T.V01HostLocalStorageReadError;
-export import V01HostLocalStorageReadRequest = T.V01HostLocalStorageReadRequest;
 export import HostLocalStorageReadResponse = T.HostLocalStorageReadResponse;
 export import HostLocalStorageSubscribeRequest = T.HostLocalStorageSubscribeRequest;
 export import HostLocalStorageWriteRequest = T.HostLocalStorageWriteRequest;
-export import V01HostLocaleSubscribeItem = T.V01HostLocaleSubscribeItem;
 export import HostNavigateToError = T.HostNavigateToError;
 export import HostNavigateToRequest = T.HostNavigateToRequest;
+export import HostNftPurseCreateChequeRequest = T.HostNftPurseCreateChequeRequest;
+export import HostNftPurseCreateChequeResponse = T.HostNftPurseCreateChequeResponse;
+export import HostNftPurseCreateItemsRequest = T.HostNftPurseCreateItemsRequest;
+export import HostNftPurseCreateItemsResponse = T.HostNftPurseCreateItemsResponse;
+export import HostNftPurseCreatePurseRequest = T.HostNftPurseCreatePurseRequest;
+export import HostNftPurseCreatePurseResponse = T.HostNftPurseCreatePurseResponse;
+export import HostNftPurseCreateReceiveKeyRequest = T.HostNftPurseCreateReceiveKeyRequest;
+export import HostNftPurseCreateReceiveKeyResponse = T.HostNftPurseCreateReceiveKeyResponse;
+export import HostNftPurseDepositRequest = T.HostNftPurseDepositRequest;
+export import HostNftPurseListChequesRequest = T.HostNftPurseListChequesRequest;
+export import HostNftPurseListChequesResponse = T.HostNftPurseListChequesResponse;
+export import HostNftPurseListPursesRequest = T.HostNftPurseListPursesRequest;
+export import HostNftPurseListPursesResponse = T.HostNftPurseListPursesResponse;
+export import HostNftPurseListenOneTimePaymentItem = T.HostNftPurseListenOneTimePaymentItem;
+export import HostNftPurseListenOneTimePaymentRequest = T.HostNftPurseListenOneTimePaymentRequest;
+export import HostNftPurseListenPaymentInboxItem = T.HostNftPurseListenPaymentInboxItem;
+export import HostNftPurseListenPaymentInboxRequest = T.HostNftPurseListenPaymentInboxRequest;
+export import HostNftPurseObserveOperationStatusRequest = T.HostNftPurseObserveOperationStatusRequest;
+export import HostNftPurseQueryPurseRequest = T.HostNftPurseQueryPurseRequest;
+export import HostNftPurseQueryPurseResponse = T.HostNftPurseQueryPurseResponse;
+export import HostNftPurseRebalancePurseRequest = T.HostNftPurseRebalancePurseRequest;
+export import HostNftPurseRefundRequest = T.HostNftPurseRefundRequest;
+export import HostNftPurseRefundResponse = T.HostNftPurseRefundResponse;
+export import HostNftPurseRevokeChequeRequest = T.HostNftPurseRevokeChequeRequest;
+export import HostNftPurseStaticReceiveKeyRequest = T.HostNftPurseStaticReceiveKeyRequest;
+export import HostNftPurseStaticReceiveKeyResponse = T.HostNftPurseStaticReceiveKeyResponse;
+export import HostNftPurseTransferItemRequest = T.HostNftPurseTransferItemRequest;
 export import HostPaymentBalanceSubscribeError = T.HostPaymentBalanceSubscribeError;
 export import HostPaymentBalanceSubscribeItem = T.HostPaymentBalanceSubscribeItem;
 export import HostPaymentBalanceSubscribeRequest = T.HostPaymentBalanceSubscribeRequest;
-export import HostPaymentError = T.HostPaymentError;
-export import HostPaymentRequest = T.HostPaymentRequest;
-export import HostPaymentResponse = T.HostPaymentResponse;
 export import HostPaymentStatusSubscribeError = T.HostPaymentStatusSubscribeError;
 export import HostPaymentStatusSubscribeItem = T.HostPaymentStatusSubscribeItem;
 export import HostPaymentStatusSubscribeRequest = T.HostPaymentStatusSubscribeRequest;
-export import HostPaymentTopUpError = T.HostPaymentTopUpError;
-export import HostPaymentTopUpRequest = T.HostPaymentTopUpRequest;
+export import HostPaymentTopUpStatusSubscribeError = T.HostPaymentTopUpStatusSubscribeError;
+export import HostPaymentTopUpStatusSubscribeItem = T.HostPaymentTopUpStatusSubscribeItem;
+export import HostPaymentTopUpStatusSubscribeRequest = T.HostPaymentTopUpStatusSubscribeRequest;
 export import HostPocketListSubscribeItem = T.HostPocketListSubscribeItem;
 export import HostPocketRemoveCardError = T.HostPocketRemoveCardError;
 export import HostPocketRemoveCardRequest = T.HostPocketRemoveCardRequest;
 export import HostPushNotificationCancelRequest = T.HostPushNotificationCancelRequest;
 export import HostPushNotificationError = T.HostPushNotificationError;
-export import HostPushNotificationRequest = T.HostPushNotificationRequest;
+export import V01HostPushNotificationRequest = T.V01HostPushNotificationRequest;
 export import HostPushNotificationResponse = T.HostPushNotificationResponse;
 export import HostRemindNextGameError = T.HostRemindNextGameError;
 export import HostRemindNextGameRequest = T.HostRemindNextGameRequest;
-export import HostRendererActionSubscribeItem = T.HostRendererActionSubscribeItem;
 export import HostRequestLoginError = T.HostRequestLoginError;
 export import HostRequestLoginRequest = T.HostRequestLoginRequest;
 export import HostRequestLoginResponse = T.HostRequestLoginResponse;
@@ -6173,7 +10096,14 @@ export import HostThemeSubscribeItem = T.HostThemeSubscribeItem;
 export import HostWorkerBeginOperationRequest = T.HostWorkerBeginOperationRequest;
 export import HostWorkerBeginOperationResponse = T.HostWorkerBeginOperationResponse;
 export import HostWorkerEndOperationRequest = T.HostWorkerEndOperationRequest;
-export import ProductRendererRenderRequest = T.ProductRendererRenderRequest;
+export import LegacyAccountTxPayload = T.LegacyAccountTxPayload;
+export import PreimageSubmitError = T.PreimageSubmitError;
+export import ProductAccountTxPayload = T.ProductAccountTxPayload;
+export import ProductFundingAssignRequest = T.ProductFundingAssignRequest;
+export import ProductFundingCancelRequest = T.ProductFundingCancelRequest;
+export import ProductFundingQuoteRequest = T.ProductFundingQuoteRequest;
+export import ProductFundingSettleCancelRequest = T.ProductFundingSettleCancelRequest;
+export import V01ProductRendererRenderRequest = T.V01ProductRendererRenderRequest;
 export import RemoteChainHeadBodyRequest = T.RemoteChainHeadBodyRequest;
 export import RemoteChainHeadBodyResponse = T.RemoteChainHeadBodyResponse;
 export import RemoteChainHeadCallRequest = T.RemoteChainHeadCallRequest;
@@ -6208,15 +10138,49 @@ export import RemoteStatementStoreCreateProofRequest = T.RemoteStatementStoreCre
 export import RemoteStatementStoreCreateProofResponse = T.RemoteStatementStoreCreateProofResponse;
 export import RemoteStatementStoreSubscribeItem = T.RemoteStatementStoreSubscribeItem;
 export import RemoteStatementStoreSubscribeRequest = T.RemoteStatementStoreSubscribeRequest;
+export import V01RenderContext = T.V01RenderContext;
+export import ChatRoomFooter = T.ChatRoomFooter;
+export import ChatRoomRegistrationStatus = T.ChatRoomRegistrationStatus;
+export import HostChatCreateRoomError = T.HostChatCreateRoomError;
+export import HostChatCreateRoomRequest = T.HostChatCreateRoomRequest;
+export import HostChatCreateRoomResponse = T.HostChatCreateRoomResponse;
+export import HostChatDeleteRoomError = T.HostChatDeleteRoomError;
+export import HostChatDeleteRoomRequest = T.HostChatDeleteRoomRequest;
 export import HostChatPostMessageRequest = T.HostChatPostMessageRequest;
+export import HostChatSetRoomFooterRequest = T.HostChatSetRoomFooterRequest;
+export import HostChatSetRoomMetadataError = T.HostChatSetRoomMetadataError;
+export import HostChatSetRoomMetadataRequest = T.HostChatSetRoomMetadataRequest;
+export import HostChatSetRoomPreviewError = T.HostChatSetRoomPreviewError;
+export import HostChatSetRoomPreviewRequest = T.HostChatSetRoomPreviewRequest;
+export import HostChatUpdateFeedError = T.HostChatUpdateFeedError;
+export import HostChatUpdateFeedRequest = T.HostChatUpdateFeedRequest;
+export import HostCreateTransactionError = T.HostCreateTransactionError;
 export import HostLocalStorageReadError = T.HostLocalStorageReadError;
 export import HostLocalStorageReadRequest = T.HostLocalStorageReadRequest;
 export import HostLocaleLocalizeTimestampsRequest = T.HostLocaleLocalizeTimestampsRequest;
 export import HostLocaleLocalizeTimestampsResponse = T.HostLocaleLocalizeTimestampsResponse;
 export import HostLocaleSubscribeItem = T.HostLocaleSubscribeItem;
+export import HostPaymentError = T.HostPaymentError;
+export import HostPaymentRequest = T.HostPaymentRequest;
+export import HostPaymentTopUpError = T.HostPaymentTopUpError;
+export import HostPaymentTopUpRequest = T.HostPaymentTopUpRequest;
+export import HostPushNotificationRequest = T.HostPushNotificationRequest;
+export import HostRendererActionSubscribeItem = T.HostRendererActionSubscribeItem;
+export import HostRendererFailureSubscribeItem = T.HostRendererFailureSubscribeItem;
+export import ProductChatMessagesQueryRequest = T.ProductChatMessagesQueryRequest;
+export import ProductChatMessagesQueryResponse = T.ProductChatMessagesQueryResponse;
+export import ProductChatQueryError = T.ProductChatQueryError;
+export import ProductChatReactionsQueryRequest = T.ProductChatReactionsQueryRequest;
+export import ProductChatReactionsQueryResponse = T.ProductChatReactionsQueryResponse;
+export import ProductChatUserActionError = T.ProductChatUserActionError;
+export import ProductChatUserActionRequest = T.ProductChatUserActionRequest;
+export import ProductChatUserActionResponse = T.ProductChatUserActionResponse;
+export import ProductRendererRenderRequest = T.ProductRendererRenderRequest;
+export import RenderContext = T.RenderContext;
 export import VerticalAlignment = T.VerticalAlignment;
 export import VrfSignature = T.VrfSignature;
 export import VrfTranscriptItem = T.VrfTranscriptItem;
+export import X25519PublicKey = T.X25519PublicKey;
 
 // index.d.ts
 
@@ -6237,7 +10201,10 @@ export declare class UnsupportedMessageError extends Error {
     readonly methodId: number;
     constructor(traitId: number, methodId: number);
 }
-/** The host connection ended; interrupted operations are not retried. */
+/**
+ * The host connection ended after this operation was sent, before its frame
+ * could be written, or with no reconnect left to wait for.
+ */
 export declare class ConnectionResetError extends Error {
     constructor(options?: ErrorOptions);
 }
@@ -6339,6 +10306,17 @@ export interface ObservableLike<Item, Reason = never> {
  **/
 export type HostInitiatedSubscriptionHandler<Request, Item, Reason = never> = (request: Request, send: (item: Item) => void, interrupt: (reason?: Reason) => void) => (() => void) | void;
 /**
+ * One answer to a host request, with cooperative cancellation. Return an Err
+ * for a declared failure; throws and rejected promises become HostFailure.
+ * Stop or connection loss aborts pending work and discards late results.
+ * Cancellation cannot undo work already performed.
+ */
+export type HostInitiatedRequestHandler<Request, Response, Failure> = (request: Request, context: {
+    readonly signal: AbortSignal;
+}) => Result<Response, Failure> | PromiseLike<Result<Response, Failure>>;
+/** Adapt one typed answer to an item; the host stops after receiving it. */
+export declare function hostRequestHandler<Request, Response, Failure>(handler: HostInitiatedRequestHandler<Request, Response, Failure>): HostInitiatedSubscriptionHandler<Request, Response, Failure | CallErrorValue<never>>;
+/**
  * Wire discriminant pair addressing a method. One id addresses a method
  * regardless of shape (request/response, or a subscription's four phases):
  * which leg of the exchange a frame carries is the wire's own \`messageType\`
@@ -6398,7 +10376,7 @@ export interface RequestParams<Ok, Err> {
      *
      * A host that predates the \`Cancel\` leg drops the frame, so an aborted call
      * against one settles on its deadline instead. There is no way to detect that
-     * first: \`system.featureSupported\` answers only about chains, so an abort
+     * first: \`system.featureSupported\` has no question for it, so an abort
      * against an older host is indistinguishable from one it honoured.
      **/
     signal?: AbortSignal;
@@ -6462,6 +10440,10 @@ export interface RegisterHostInitiatedSubscriptionParams<Request, Item, Reason =
     declinePayload: Uint8Array;
     /** Number of starts retained before a handler is installed. **/
     bufferCapacity: number;
+    /** Serve one answer, accepting only this request wrapper version. */
+    singleResponse?: {
+        requestVersion: number;
+    };
 }
 /**
  * Byte-level transport used by generated client stubs.
@@ -6607,7 +10589,8 @@ export declare function createIframeProvider(options: {
  **/
 export declare function createMessagePortProvider(port: MessagePort | Promise<MessagePort>): WireProvider;
 /**
- * Wire provider over a binary WebSocket, one message per SCALE frame.
+ * Wire provider over a binary WebSocket at an absolute URL, one message per
+ * SCALE frame.
  *
  * This is the transport a host exposes on a loopback socket: the Rust core's
  * \`ws-bridge\`, and \`truapi-host signing-host --frame-listen\`. The frame bytes
@@ -6663,6 +10646,18 @@ export interface CreateTransportOptions {
 export declare function createTransport(provider: WireProvider, options?: CreateTransportOptions): TrUApiTransport;
 
 
+// ring-collection-id.d.ts
+/**
+ * Encode a ring collection name as its \`CollectionId\` junction value.
+ *
+ * A collection identifier is the UTF-8 name padded with spaces to 32 bytes, so
+ * \`"pop:polkadot.network/people"\` is stored as
+ * \`"pop:polkadot.network/people     "\`. Throws a \`RangeError\` for a name longer
+ * than 32 bytes.
+ */
+export declare function ringCollectionId(name: string): HexString;
+
+
 // generated/index.d.ts
 
 
@@ -6671,7 +10666,7 @@ export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
 export declare const TRUAPI_VERSION: 2;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "841ea8fac7e2a0bc";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "6a637bda0646c075";
 /** Account lookup, aliasing, and proof generation. */
 export declare class AccountClient {
     #private;
@@ -6757,7 +10752,17 @@ export declare class ChainClient {
 export declare class ChatClient {
     #private;
     constructor(transport: TrUApiTransport);
-    /** Create a chat room. */
+    /**
+     * Create a chat room. The host derives the room id from the product and
+     * \`roomIdSource\`, so the same source gives the same room again. Every
+     * later call names the room with the \`roomId\` of the answer.
+     *
+     * \`config\` declares the parts of the room that the product serves: its
+     * messages (\`productSource\`), who reacted (\`reactionDetails\`) and the
+     * reports of what the user saw (\`reportSeen\`). The host keeps it across
+     * restarts. Each call replaces it, also for a room that exists, so a
+     * product declares its rooms again when it starts.
+     */
     createRoom(request: T.HostChatCreateRoomRequest, options?: CallOptions): ResultAsync<T.HostChatCreateRoomResponse, S.CallErrorValue<T.VersionedHostChatCreateRoomError>>;
     /** Register a chat bot. */
     registerBot(request: T.HostChatRegisterBotRequest, options?: CallOptions): ResultAsync<T.HostChatRegisterBotResponse, S.CallErrorValue<T.VersionedHostChatRegisterBotError>>;
@@ -6784,9 +10789,70 @@ export declare class ChatClient {
     /**
      * Set what a room the product created shows below its messages. A room
      * keeps the footer until the product sets another, and a new room shows
-     * the text input.
+     * the text input. A \`Card\` is drawn through the product's renderer with a
+     * \`ChatRoomFooter\` context.
      */
     setRoomFooter(request: T.HostChatSetRoomFooterRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomFooterError>>;
+    /**
+     * Replace the name, description and empty-room text of a room, and its
+     * icon when the metadata names one.
+     */
+    setRoomMetadata(request: T.HostChatSetRoomMetadataRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomMetadataError>>;
+    /**
+     * Replace how a room shows in the chat list. The preview gives the sort time,
+     * the badge, whether the room is pinned, and the newest message and reaction
+     * for the preview line, or an activity line that replaces it. In a room the
+     * host stores, the preview cannot show a message or a reaction of the user.
+     */
+    setRoomPreview(request: T.HostChatSetRoomPreviewRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomPreviewError>>;
+    /**
+     * Delete a room and all the host keeps for it: messages, configuration
+     * and cache. A delete of a room that does not exist succeeds.
+     */
+    deleteRoom(request: T.HostChatDeleteRoomRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatDeleteRoomError>>;
+    /**
+     * Push one change to the messages of a room. The change is a new message, an
+     * edit, a reaction, a status, new content for a message with no edit mark,
+     * or a deletion.
+     * The host stores the change for a room it stores, and only shows it for a
+     * room the product keeps.
+     */
+    updateFeed(request: T.HostChatUpdateFeedRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatUpdateFeedError>>;
+    /**
+     * Answer one page of messages of a room the product keeps. The host asks
+     * only for a room whose configuration sets \`productSource\`.
+     */
+    onMessagesQuery(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductChatMessagesQueryRequest, {
+        tag: "V2";
+    }>["value"], Extract<T.VersionedProductChatMessagesQueryResponse, {
+        tag: "V2";
+    }>["value"], S.CallErrorValue<T.VersionedProductChatQueryError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Apply what the user did in a room the product keeps. For a new message,
+     * the answer is the stored message. Store it under the \`messageId\` of the
+     * action when the action has one. For each other action, the answer is an
+     * acknowledgement.
+     */
+    onUserAction(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductChatUserActionRequest, {
+        tag: "V2";
+    }>["value"], Extract<T.VersionedProductChatUserActionResponse, {
+        tag: "V2";
+    }>["value"], S.CallErrorValue<T.VersionedProductChatUserActionError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Answer who reacted to one message. The host asks only for a room whose
+     * configuration sets \`reactionDetails\`.
+     */
+    onReactionsQuery(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductChatReactionsQueryRequest, {
+        tag: "V2";
+    }>["value"], Extract<T.VersionedProductChatReactionsQueryResponse, {
+        tag: "V2";
+    }>["value"], S.CallErrorValue<T.VersionedProductChatQueryError>>): {
+        unsubscribe(): void;
+    };
 }
 /**
  * CoinPayment operations.
@@ -6830,14 +10896,15 @@ export declare class CoinPaymentClient {
 /**
  * User-mediated access to the user's contacts.
  *
- * A product never reads the contact list. It opens the host's picker; the host
- * renders an overlay from the chat lists its chat extensions hold, and
- * returns only the person the user selected. Names, accounts, and every other
- * contact the user did not pick stay host-side.
+ * The picker is how every product reaches a contact. It opens an overlay the
+ * host draws from the chat lists its chat extensions hold, and returns only
+ * the person the user selected. Accounts, and every contact the user did not
+ * pick, stay host-side.
  *
  * That is also why there is no permission to request: the user choosing a
- * contact in host UI is the consent, and a product that is never handed the
- * list has nothing to be granted.
+ * contact in host UI is the consent. The one exception is the game product,
+ * Jollity, which may also read the dotNS usernames of the contacts of the
+ * user, never their accounts.
  */
 export declare class ContactsClient {
     #private;
@@ -6855,6 +10922,15 @@ export declare class ContactsClient {
      * anywhere else is 32 bytes that resolve to nobody.
      */
     pick(request: T.HostContactsPickRequest, options?: CallOptions): ResultAsync<T.HostContactsPickResponse, S.CallErrorValue<T.VersionedHostContactsPickError>>;
+    /**
+     * Return the dotNS usernames of the chat contacts of the user.
+     *
+     * Served only to the game product, \`dim2\` on every network, with no prompt.
+     * Any other product, and a host that lists no usernames, gets \`Unsupported\`.
+     * While nobody is signed in, the game product gets a \`Domain\` error whose
+     * reason is \`No active session\`.
+     */
+    usernames(request: T.HostContactsUsernamesRequest, options?: CallOptions): ResultAsync<T.HostContactsUsernamesResponse, S.CallErrorValue<T.VersionedHostContactsUsernamesError>>;
 }
 /** Deterministic entropy derivation. */
 export declare class EntropyClient {
@@ -6872,12 +10948,50 @@ export declare class ExpandedCardClient {
     #private;
     constructor(transport: TrUApiTransport);
     /**
-     * Show or hide the face above the calling Widget.
+     * Cover or uncover the face under the calling Widget.
      *
-     * Succeeds when the face is already in that state. Fails with
-     * \`NotPresented\` when the Widget is not shown under its card.
+     * A covered face stays where it is and its touches go to the Widget;
+     * neither state moves the face or resizes the Widget. Succeeds when the
+     * face is already in that state. Fails with \`NotPresented\` when the Widget
+     * is not shown under its card, and \`UserMoving\` while the user moves or
+     * turns the card.
      */
     setFaceShown(request: T.HostExpandedCardSetFaceShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetFaceShownError>>;
+    /**
+     * Turn the card under the calling Widget so its back or its front is up.
+     *
+     * Succeeds when that side is already up. Fails with \`NotPresented\` when
+     * the Widget is not shown under its card, \`UserMoving\` while the user moves
+     * or turns the card, \`NoBack\` when the card has no back to show
+     * right now, and \`Unsupported\` on a host that cannot turn cards.
+     */
+    setBackShown(request: T.HostExpandedCardSetBackShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetBackShownError>>;
+}
+/**
+ * Move value into or out of the user's balance and watch it to completion.
+ *
+ * The host draws the whole flow. The core decides \`Delivered\` and \`Released\`
+ * itself, from the funds that moved, never from the host's or a provider's
+ * word.
+ */
+export declare class FundingClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Open the funding modality for a direction and, optionally, an amount.
+     * Answers at once with the session's \`intent\`, while the host shows the
+     * overlay; watch the session by it. A user who closes the overlay
+     * without starting ends the session as \`Cancelled\`.
+     */
+    request(request: T.HostFundingRequest, options?: CallOptions): ResultAsync<T.HostFundingResponse, S.CallErrorValue<T.VersionedHostFundingError>>;
+    /**
+     * Watch one of the caller's funding sessions to completion.
+     *
+     * Emits the current stage, later stages, then exactly one terminal item.
+     */
+    statusSubscribe({ request }: {
+        request: T.HostFundingStatusSubscribeRequest;
+    }): ObservableLike<T.HostFundingStatusSubscribeItem, S.CallErrorValue<T.VersionedHostFundingStatusSubscribeError>>;
 }
 /** Reminders for a product's next game. */
 export declare class GameClient {
@@ -6895,6 +11009,95 @@ export declare class GameClient {
     remindNextGame(request: T.HostRemindNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostRemindNextGameError>>;
     /** Drop the reminder. Safe to call whether one is held or not. */
     cancelNextGame(request: T.HostCancelNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostCancelNextGameError>>;
+}
+/**
+ * Serve the funding sessions the user chooses this provider for.
+ *
+ * The core calls the provider's worker to hand it sessions and cancels, and
+ * awaits one answer to each. The worker calls the core to report progress. The core decides
+ * \`Delivered\` and \`Released\` itself, from the top-ups and payments the worker names.
+ *
+ * Once the worker has connected and a user is signed in, the core assigns it
+ * every session it still serves, then repeats any cancel or cancel
+ * settlement it never answered.
+ * The worker keeps its own state per session, such as an onramp order id, in
+ * its storage under the session's \`intent\`.
+ */
+export declare class FundingProviderClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Price an ask for the host's quote list, or say why the provider will
+     * not. The core asks every provider and drops a call that has not
+     * answered within 10 seconds.
+     */
+    onQuote(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingQuoteRequest, {
+        tag: "V1";
+    }>["value"], Extract<T.VersionedProductFundingQuoteResponse, {
+        tag: "V1";
+    }>["value"], S.CallErrorValue<T.VersionedProductFundingQuoteError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Take a session the user chose this provider for, or resume one after
+     * the worker restarted: \`last_update\` says where it stopped. The worker
+     * answers once it holds the session.
+     */
+    onAssign(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingAssignRequest, {
+        tag: "V1";
+    }>["value"], undefined, S.CallErrorValue<T.VersionedProductFundingAssignError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Stop a session the user wants to cancel. Before money moved the
+     * provider answers \`Stopped\`; after, \`Offer\` or \`Refused\`.
+     */
+    onCancel(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingCancelRequest, {
+        tag: "V1";
+    }>["value"], Extract<T.VersionedProductFundingCancelResponse, {
+        tag: "V1";
+    }>["value"], S.CallErrorValue<T.VersionedProductFundingCancelError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Hear whether the user accepted the provider's cancel offer. On
+     * \`Accepted\` the provider returns the refund and reports \`Failed\`; on
+     * \`Declined\` it carries on. The worker answers once it has the
+     * decision.
+     */
+    onSettleCancel(handler: HostInitiatedRequestHandler<Extract<T.VersionedProductFundingSettleCancelRequest, {
+        tag: "V1";
+    }>["value"], undefined, S.CallErrorValue<T.VersionedProductFundingSettleCancelError>>): {
+        unsubscribe(): void;
+    };
+    /**
+     * Report progress on a session assigned to the calling provider.
+     *
+     * The host stores the update before answering.
+     */
+    report(request: T.HostFundingReportRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostFundingReportError>>;
+    /**
+     * Show one of the provider's screens, such as KYC or card entry, or an
+     * external https page such as an onramp's widget, in a frame the host
+     * owns. Answers once it closes.
+     *
+     * The screen never opens on its own: the host opens it, at once while
+     * the user looks at the session, otherwise once the user taps a notice
+     * that the provider wants to show something. Until then the call waits.
+     * One screen waits per session: a newer call replaces it, and the one it
+     * replaced answers \`Dismissed\`. \`close_frame\` closes the screen on show
+     * and drops a waiting one, which answers \`Closed\`; so do the session's
+     * payment moving and the session ending.
+     */
+    presentFrame(request: T.HostFundingPresentFrameRequest, options?: CallOptions): ResultAsync<T.HostFundingPresentFrameResponse, S.CallErrorValue<T.VersionedHostFundingPresentFrameError>>;
+    /**
+     * Close the screen \`present_frame\` opened for a session once the
+     * provider is done with it, such as a card payment the user made. That
+     * \`present_frame\` call answers \`Closed\`, and the host shows the
+     * session's progress in its place. Closing a session with no screen
+     * open does nothing.
+     */
+    closeFrame(request: T.HostFundingCloseFrameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostFundingCloseFrameError>>;
 }
 /** Local key/value storage scoped to the calling product. */
 export declare class LocalStorageClient {
@@ -6926,6 +11129,139 @@ export declare class LocaleClient {
     /** Localize a bounded batch of UTC instants in a host locale snapshot. */
     localizeTimestamps(request: T.HostLocaleLocalizeTimestampsRequest, options?: CallOptions): ResultAsync<T.HostLocaleLocalizeTimestampsResponse, S.CallErrorValue<T.VersionedHostLocaleLocalizeTimestampsError>>;
 }
+/**
+ * Purses of NFT items, each item held by its own host-derived key.
+ *
+ * A product uses the purses it created without any check. Reading a purse
+ * owned by Root or another product needs the \`NftPurseRead\` permission for
+ * that owner; draining one asks the user to confirm each call. A chain
+ * operation returns once it is registered under the product's idempotency
+ * key, and \`observe_operation_status\` follows it.
+ */
+export declare class NftPurseClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Create a purse owned by the calling product.
+     *
+     * The name is at most 64 bytes of UTF-8. A longer name fails with a
+     * generic error carrying its length.
+     */
+    createPurse(request: T.HostNftPurseCreatePurseRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreatePurseResponse, S.CallErrorValue<T.VersionedHostNftPurseCreatePurseError>>;
+    /** Create new item keys in a purse. */
+    createItems(request: T.HostNftPurseCreateItemsRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreateItemsResponse, S.CallErrorValue<T.VersionedHostNftPurseCreateItemsError>>;
+    /** Read one page of the items in a purse that are on chain and not in use. */
+    queryPurse(request: T.HostNftPurseQueryPurseRequest, options?: CallOptions): ResultAsync<T.HostNftPurseQueryPurseResponse, S.CallErrorValue<T.VersionedHostNftPurseQueryPurseError>>;
+    /**
+     * List the purses of an owner, by id.
+     *
+     * The caller's own purses need no permission. Root's purses, or another
+     * product's, need the \`NftPurseRead\` permission for that owner.
+     */
+    listPurses(request: T.HostNftPurseListPursesRequest, options?: CallOptions): ResultAsync<T.HostNftPurseListPursesResponse, S.CallErrorValue<T.VersionedHostNftPurseListPursesError>>;
+    /**
+     * Transfer items from one purse to fresh keys of another. Returns once
+     * the transfers are registered under the idempotency key.
+     */
+    rebalancePurse(request: T.HostNftPurseRebalancePurseRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseRebalancePurseError>>;
+    /** Create a one-time receive key for a payment into a purse. */
+    createReceiveKey(request: T.HostNftPurseCreateReceiveKeyRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreateReceiveKeyResponse, S.CallErrorValue<T.VersionedHostNftPurseCreateReceiveKeyError>>;
+    /**
+     * Listen for the cheque sent to a receive key the caller made. Emits the
+     * channel, then the first cheque addressed to the key, then ends. Every
+     * call emits a cheque the statement store still holds, including one
+     * already deposited.
+     *
+     * The channel's topic is \`blake2_256("nft-purse/payment-channel" ‖ key)\`.
+     * A sender publishes a statement under that topic whose data is the
+     * cheque sealed to the receive key: the ephemeral X25519 key, then the
+     * 12-byte nonce, then the ChaCha20-Poly1305 ciphertext and tag of
+     * \`SCALE(version: u8 = 0, topic, cheque)\`, keyed by HKDF-SHA256 over the
+     * X25519 shared secret. The cheque must fit in one statement.
+     */
+    listenOneTimePayment({ request }: {
+        request: T.HostNftPurseListenOneTimePaymentRequest;
+    }): ObservableLike<T.HostNftPurseListenOneTimePaymentItem, S.CallErrorValue<T.VersionedHostNftPurseListenOneTimePaymentError>>;
+    /**
+     * Hand items off in a cheque that the product delivers. The items are
+     * spent from then on. The cheque id is the destination's: derived from
+     * the receive key, or the given static \`cheque_id\`. A product creating a
+     * second cheque with the same id gets \`OperationExists\`.
+     * \`encrypted_secrets\` is the ephemeral X25519 key, then the 12-byte nonce,
+     * then the ChaCha20-Poly1305 ciphertext of the SCALE-encoded 64-byte
+     * sr25519 secrets in \`items\` order, each as schnorrkel's
+     * \`SecretKey::to_bytes\` writes it (scalar, then nonce), not the
+     * ed25519-expanded form.
+     */
+    createCheque(request: T.HostNftPurseCreateChequeRequest, options?: CallOptions): ResultAsync<T.HostNftPurseCreateChequeResponse, S.CallErrorValue<T.VersionedHostNftPurseCreateChequeError>>;
+    /**
+     * Move the items of a cheque the calling product created back into fresh
+     * keys of the purse they left, so its secrets no longer reach them.
+     * Returns once the moves are registered. Their status is observed under
+     * the idempotency key \`blake2_256("nft-purse/revoke" ‖ chequeId)\`.
+     * Revoking again retries only the keys whose move failed.
+     */
+    revokeCheque(request: T.HostNftPurseRevokeChequeRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseRevokeChequeError>>;
+    /**
+     * Deposit a received cheque into a purse. Returns once the deposit is
+     * registered under the cheque id.
+     */
+    deposit(request: T.HostNftPurseDepositRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseDepositError>>;
+    /**
+     * Return the items of a cheque the calling product deposited to the
+     * cheque's keys, once every move of the deposit finalized or failed.
+     * Items spent since stay and are listed as unavailable. Asks the user to
+     * confirm when the product does not own the purse. Returns once the moves
+     * are registered. Their status is observed under the idempotency key
+     * \`blake2_256("nft-purse/refund" ‖ chequeId)\`.
+     */
+    refund(request: T.HostNftPurseRefundRequest, options?: CallOptions): ResultAsync<T.HostNftPurseRefundResponse, S.CallErrorValue<T.VersionedHostNftPurseRefundError>>;
+    /**
+     * Transfer one item to a key outside the purses. Returns once the transfer is
+     * registered under the idempotency key.
+     */
+    transferItem(request: T.HostNftPurseTransferItemRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNftPurseTransferItemError>>;
+    /**
+     * Follow an operation the calling product registered: a rebalance or
+     * transfer by its idempotency key, a deposit by its cheque id, and a
+     * revoke or refund by the key derived from its cheque id, as
+     * \`revokeCheque\` and \`refund\` describe. Ends after a terminal status.
+     */
+    observeOperationStatus({ request }: {
+        request: T.HostNftPurseObserveOperationStatusRequest;
+    }): ObservableLike<T.NftPurseStatus, S.CallErrorValue<T.VersionedHostNftPurseObserveOperationStatusError>>;
+    /**
+     * The X25519 key a sender seals a \`Static\` cheque to, so the product can
+     * publish it. The same for every product.
+     */
+    staticReceiveKey(request: T.HostNftPurseStaticReceiveKeyRequest, options?: CallOptions): ResultAsync<T.HostNftPurseStaticReceiveKeyResponse, S.CallErrorValue<T.VersionedHostNftPurseStaticReceiveKeyError>>;
+    /**
+     * Listen to one of the caller's payment inboxes. Emits the channel, then
+     * the \`Static\` cheques already stored there, possibly none, then each
+     * batch of new ones. Never ends on its own. Every call emits every cheque
+     * the statement store still holds, including ones already deposited, so
+     * the product skips those by cheque id.
+     *
+     * The channel's topic is \`blake2_256("nft-purse/payment-inbox" ‖
+     * identity_account_id ‖ blake2_256(product_id) ‖ inbox_domain)\`, with
+     * the session's wallet identity account and the caller's product id as
+     * UTF-8. A sender publishes a statement under that topic whose data is
+     * the cheque sealed to the static receive key, in the envelope that
+     * \`listen_one_time_payment\` describes. Senders choose \`Static\` cheque ids,
+     * so two cheques may share one.
+     */
+    listenPaymentInbox({ request }: {
+        request: T.HostNftPurseListenPaymentInboxRequest;
+    }): ObservableLike<T.HostNftPurseListenPaymentInboxItem, S.CallErrorValue<T.VersionedHostNftPurseListenPaymentInboxError>>;
+    /**
+     * List the cheques the calling product created on this host, oldest
+     * first, each exactly as \`createCheque\` returned it, so a product that
+     * lost a cheque can deliver it again or revoke it. A cheque stays listed
+     * whatever happened to it since. Another product's cheques are never
+     * listed.
+     */
+    listCheques(request: T.HostNftPurseListChequesRequest, options?: CallOptions): ResultAsync<T.HostNftPurseListChequesResponse, S.CallErrorValue<T.VersionedHostNftPurseListChequesError>>;
+}
 /** Notification methods for locally-rendered push notifications. */
 export declare class NotificationsClient {
     #private;
@@ -6938,6 +11274,11 @@ export declare class NotificationsClient {
      * to retract a scheduled notification. When \`scheduled_at\` is set the host
      * persists the notification across restarts and fires it through the
      * platform-native scheduler. See [RFC 0019].
+     *
+     * The host titles the notification with the product id. A trusted product,
+     * one the core grants every remote permission without a prompt, may name
+     * its own \`title\` instead. The core drops a blank title, and the title any
+     * other product sends, and the call still succeeds.
      *
      * [RFC 0019]: https://github.com/paritytech/trinity-user-agents/blob/main/docs/rfcs/0019-scheduled-notifications.md
      */
@@ -6960,14 +11301,31 @@ export declare class PaymentClient {
     balanceSubscribe({ request }: {
         request: T.HostPaymentBalanceSubscribeRequest;
     }): ObservableLike<T.HostPaymentBalanceSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentBalanceSubscribeError>>;
-    /** Request a payment from the user. */
-    request(request: T.HostPaymentRequest, options?: CallOptions): ResultAsync<T.HostPaymentResponse, S.CallErrorValue<T.VersionedHostPaymentError>>;
-    /** Subscribe to payment lifecycle updates for a specific payment. */
+    /**
+     * Request a payment from the user, followed by \`id\` through
+     * \`statusSubscribe\`. Returns once the host has accepted it.
+     */
+    request(request: T.HostPaymentRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostPaymentError>>;
+    /**
+     * Subscribe to payment lifecycle updates for a specific payment. Emits
+     * the current status first, so a caller that reloads re-attaches.
+     */
     statusSubscribe({ request }: {
         request: T.HostPaymentStatusSubscribeRequest;
     }): ObservableLike<T.HostPaymentStatusSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentStatusSubscribeError>>;
-    /** Top up the user's payment balance. */
+    /**
+     * Top up the user's payment balance, followed by \`id\` through
+     * \`topUpStatusSubscribe\`.
+     */
     topUp(request: T.HostPaymentTopUpRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostPaymentTopUpError>>;
+    /**
+     * Follow one top-up to its end.
+     *
+     * Emits the current status first, so a caller that reloads re-attaches.
+     */
+    topUpStatusSubscribe({ request }: {
+        request: T.HostPaymentTopUpStatusSubscribeRequest;
+    }): ObservableLike<T.HostPaymentTopUpStatusSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentTopUpStatusSubscribeError>>;
 }
 /** Permission request methods. */
 export declare class PermissionsClient {
@@ -7021,22 +11379,31 @@ export declare class PreimageClient {
      * explicit bounded automatic-upload policy approves it. Allocating or
      * renewing the Bulletin allowance may also require approval.
      */
-    submit(request: HexString, options?: CallOptions): ResultAsync<HexString, S.CallErrorValue<T.VersionedRemotePreimageSubmitError>>;
+    submit(request: HexString, options?: CallOptions): ResultAsync<HexString, S.CallErrorValue<T.VersionedPreimageSubmitError>>;
 }
-/** Product-rendered bodies and the actions triggered inside them. */
+/**
+ * Product-rendered bodies, the actions triggered inside them, and the
+ * materials that fell back in them.
+ */
 export declare class RendererClient {
     #private;
     constructor(transport: TrUApiTransport);
     /**
      * Streams renderer trees for one product-rendered body. Each item
      * replaces the previous tree. The stream stays open while the body is
-     * displayed so the product can redraw in place.
+     * displayed so the product can redraw in place. The context may name a
+     * card the product docked in a room footer.
      */
     onRender(handler: HostInitiatedSubscriptionHandler<T.ProductRendererRenderRequest, T.RendererNode, S.CallErrorValue<T.VersionedProductRendererRenderError>>): {
         unsubscribe(): void;
     };
     /** Subscribe to actions triggered inside this product's rendered bodies. */
     actionSubscribe(): ObservableLike<T.HostRendererActionSubscribeItem, S.CallErrorValue<T.VersionedHostRendererActionSubscribeError>>;
+    /**
+     * Subscribe to the \`Materials\` nodes that fell back in this product's
+     * rendered bodies, each reported once per tree.
+     */
+    failureSubscribe(): ObservableLike<T.HostRendererFailureSubscribeItem, S.CallErrorValue<T.VersionedHostRendererFailureSubscribeError>>;
 }
 /** Resource pre-allocation (allowance management). */
 export declare class ResourceAllocationClient {
@@ -7092,7 +11459,17 @@ export declare class SigningClient {
      * or signed. A declared handle the call does not contain, or one no
      * contact matches, refuses the whole call as \`UnknownContact\` rather than
      * signing something that names somebody else. A call paying nobody from
-     * the picker leaves it empty.
+     * the picker leaves it empty. Deprecated for contacts: the returned
+     * transaction carries the account each declared handle resolves to, so a
+     * product learns the account of every contact it pays, and products that
+     * pay the same contact can link it. Contact payments will move to a call
+     * where the host submits the transaction and returns only its outcome.
+     *
+     * Fails as \`ChainUnavailable\` when the chain stays unreachable, such as
+     * during a halt. Nothing was signed, so the call can be retried. Bound the
+     * attempts, and expect a confirmed call to prompt again. When the paired
+     * wallet builds the transaction, it reports this only if it answers
+     * through the TrUAPI core. Other and older wallets report it as \`Unknown\`.
      */
     createTransaction(request: T.ProductAccountTxPayload, options?: CallOptions): ResultAsync<T.HostCreateTransactionResponse, S.CallErrorValue<T.VersionedHostCreateTransactionError>>;
     /**
@@ -7192,7 +11569,7 @@ export declare class SystemClient {
      * An \`http\` or \`https\` URL outside the ecosystem needs a
      * \`RemotePermission::Remote\` grant for the target host, and prompts for one
      * on first use. dotNS names, \`localhost\`, and the app-handoff schemes
-     * (\`mailto:\`, \`tel:\`, \`polkadot:\`, \`dot:\`) consume no grant. The grant is
+     * (\`mailto:\`, \`tel:\`, \`polkadot:\`, \`polkadotapp:\`) consume no grant. The grant is
      * per host and shared with outbound data access to that host, so approving
      * one covers the other.
      */
@@ -7241,9 +11618,12 @@ export interface TrUApiClient {
     readonly contacts: ContactsClient;
     readonly entropy: EntropyClient;
     readonly expandedCard: ExpandedCardClient;
+    readonly funding: FundingClient;
     readonly game: GameClient;
+    readonly fundingProvider: FundingProviderClient;
     readonly localStorage: LocalStorageClient;
     readonly locale: LocaleClient;
+    readonly nftPurse: NftPurseClient;
     readonly notifications: NotificationsClient;
     readonly payment: PaymentClient;
     readonly permissions: PermissionsClient;
@@ -7262,18 +11642,4 @@ export type Client = TrUApiClient;
 /** Creates the generated client facade by binding each service namespace to the
  * shared transport instance. */
 export declare function createClient(transport: TrUApiTransport): TrUApiClient;
-
-
-// development.d.ts
-/** Same as \`HostAccountCreateProofRequest\`, with the 32-byte context given raw. */
-export interface DevelopmentCreateProofRequest extends Omit<HostAccountCreateProofRequest, "context"> {
-    /** The exact 32 bytes the proof is bound to, as \`0x\`-prefixed hex. */
-    context: HexString;
-}
-/**
- * \`account.createAccountProof\` with a verbatim 32-byte proof context instead of
- * a product-namespaced one.
- *
- */
-export declare function development_createAccountProof(client: Pick<TrUApiClient, "account">, request: DevelopmentCreateProofRequest): ResultAsync<HostAccountCreateProofResponse, CallErrorValue<VersionedHostAccountCreateProofError>>;
 `;

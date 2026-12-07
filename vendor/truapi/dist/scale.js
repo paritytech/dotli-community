@@ -6,7 +6,7 @@
  */
 import { Bytes, Enum, Struct, createCodec, createDecoder, enhanceCodec, str, u8, _void, } from "scale-ts";
 import { bytesToHex as encodeHex, hexToBytes as decodeHex, } from "@noble/hashes/utils.js";
-export { Bytes, Enum, Option, Result, Struct, Tuple, Vector, _void, compact, i8, i16, i32, i64, i128, str, u8, u16, u32, u64, u128, } from "scale-ts";
+export { Bytes, Enum, Option, Result, Struct, Tuple, Vector, _void, compact, enhanceCodec, i8, i16, i32, i64, i128, str, u8, u16, u32, u64, u128, } from "scale-ts";
 /** SCALE boolean, rejecting byte values Rust cannot decode. */
 export const bool = enhanceCodec(u8, (value) => (value ? 1 : 0), (byte) => {
     if (byte > 1)
@@ -64,6 +64,23 @@ export function Hex(length) {
 export function TaggedUnion(inner) {
     return Enum(inner);
 }
+/**
+ * Lets a tagged union also encode plain strings naming its unit variants.
+ *
+ * A plain string encodes as the tagged value of the same name. Decoding always
+ * yields the tagged value. A string outside `plainVariants` throws.
+ */
+export function withPlainVariants(codec, plainVariants) {
+    return createCodec((value) => {
+        if (typeof value !== "string") {
+            return codec.enc(value);
+        }
+        if (!plainVariants.includes(value)) {
+            throw new Error(`Unknown enum variant: ${value}`);
+        }
+        return codec.enc({ tag: value });
+    }, codec.dec);
+}
 /** SCALE codec for Rust's derived `CallError<D>` enum. */
 export function CallError(domain) {
     return TaggedUnion({
@@ -108,6 +125,13 @@ export function lazy(factory) {
     const get = () => (resolved ??= factory());
     return createCodec((value) => get().enc(value), (input) => get().dec(input));
 }
+/** Thrown when a tagged union's encoded index names none of its variants. */
+export class UnknownDiscriminantError extends Error {
+    constructor(index) {
+        super(`Unknown enum discriminant: ${index}`);
+        this.name = "UnknownDiscriminantError";
+    }
+}
 /**
  * Builds a tagged union codec with explicit SCALE discriminants.
  *
@@ -141,7 +165,7 @@ export function indexedTaggedUnion(variants) {
         const index = u8.dec(input);
         const variant = byIndex.get(index);
         if (!variant) {
-            throw new Error(`Unknown enum discriminant: ${index}`);
+            throw new UnknownDiscriminantError(index);
         }
         const [tag, codec] = variant;
         return { tag, value: codec.dec(input) };

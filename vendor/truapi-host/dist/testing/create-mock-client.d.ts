@@ -1,13 +1,12 @@
 import type { TrUApiClient } from "@parity/truapi";
-import { type MockHost, type MockHostConfig } from "../web/create-mock-host.js";
-import type { ProductRuntimeConfig } from "../runtime.js";
+import { type MockHost, type MockHostConfig, type MockRuntimeConfig } from "../web/create-mock-host.js";
 import { type DevAccount, type DevAccountName } from "./dev-accounts.js";
 /** Options for {@link createMockClient}. */
 export interface MockClientOptions {
     /** Behaviour knobs forwarded to {@link createMockHost}. */
     mock?: MockHostConfig;
     /** Overrides merged into {@link mockRuntimeConfig}. */
-    runtimeConfig?: Partial<ProductRuntimeConfig>;
+    runtimeConfig?: Partial<MockRuntimeConfig>;
     /** Account the host signs as. Defaults to `"alice"`. */
     account?: DevAccountName | DevAccount;
     /**

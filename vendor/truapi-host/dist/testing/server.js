@@ -10,7 +10,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hostPageUrl } from "./host-page-url.js";
+import { accountNames, hostPageUrl } from "./host-page-url.js";
+export { deepLinkUrl } from "./host-page-url.js";
+import { withNetworks } from "./networks.js";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 /**
  * Built artefacts always live in `dist`, whether this module is running from
@@ -105,6 +107,37 @@ export async function createTestHostServer(options = {}) {
             "id), so it cannot be mapped to a chosen account. Read the address " +
             "back from the host and fund that, rather than pinning one.");
     }
+    // Without a `productUrl` the server answers a bare base, so any page option
+    // asked for here would reach no page. Refused rather than dropped. A value
+    // that only restates the page's default asks for nothing, so it passes.
+    if (!options.productUrl) {
+        const filled = (value) => value !== undefined && Object.keys(value).length > 0;
+        const asked = [
+            ["networks", Boolean(options.networks?.length)],
+            ["chain", options.chain !== undefined],
+            ["loopbackStatements", options.loopbackStatements === true],
+            ["productStorage", filled(options.productStorage)],
+            ["productId", Boolean(options.productId)],
+            ["mock", filled(options.mock)],
+            ["runtimeConfig", filled(options.runtimeConfig)],
+            ["accounts", Boolean(options.accounts?.length)],
+            ["loginBehavior", (options.loginBehavior ?? "auto") !== "auto"],
+            ["topology", (options.topology ?? "worker") !== "worker"],
+            ["allowances", (options.allowances ?? "granted") !== "granted"],
+            ["withheldResources", Boolean(options.withheldResources?.length)],
+            ["logLevel", Boolean(options.logLevel)],
+        ];
+        const refused = asked.filter(([, asks]) => asks).map(([name]) => name);
+        if (refused.length) {
+            throw new Error(`createTestHostServer: ${refused.map((name) => `\`${name}\``).join(", ")} ` +
+                "needs `productUrl`. Without one the server returns a bare base " +
+                "that the Playwright fixture configures per test, so pass these to " +
+                "the fixture instead.");
+        }
+    }
+    const accounts = options.accounts && accountNames(options.accounts);
+    const { mock, runtimeConfig } = withNetworks(options, options.loopbackStatements ??
+        ((options.allowances ?? "granted") === "granted" ? "default" : false));
     // Two bundles: the page entry, and the worker the production topology runs
     // the core in. The worker is a separate script because that is what `new
     // Worker(url)` needs.
@@ -153,7 +186,12 @@ export async function createTestHostServer(options = {}) {
             // is ready to open. Without one it is the bare base the Playwright
             // fixture appends its own per-test configuration to.
             resolveUrl(options.productUrl
-                ? hostPageUrl(base, options)
+                ? hostPageUrl(base, {
+                    ...options,
+                    accounts,
+                    mock,
+                    runtimeConfig,
+                })
                 : base);
         });
     });

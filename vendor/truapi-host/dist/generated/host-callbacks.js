@@ -4,15 +4,15 @@
 // capability traits. One interface per Rust trait + a composite
 // `HostCallbacks` interface that mirrors the `Platform` super-trait.
 import * as S from "@parity/truapi/scale";
-import { AllocatableResource, Bytes32, ChainIdentifier, CodeFormat, HostAccountSignVrfRequest, HostDevicePermissionRequest, HostSignPayloadRequest, HostSignPayloadWithLegacyAccountRequest, HostSignRawRequest, HostSignRawWithLegacyAccountRequest, LegacyAccountTxPayload, ProductAccountId, ProductAccountTxPayload, ProductProofContext, RemotePermissionRequest, RingLocation, } from "@parity/truapi";
+import { AllocatableResource, Bytes32, CodeFormat, ExecutableKind, FundingDirection, FundingQuote, FundingQuoteRefusal, HostAccountSignVrfRequest, HostDevicePermissionRequest, HostSignPayloadRequest, HostSignPayloadWithLegacyAccountRequest, HostSignRawRequest, HostSignRawWithLegacyAccountRequest, LegacyAccountTxPayload, NftPurseOwner, ProductAccountId, ProductAccountTxPayload, ProductId, ProductProofContext, RemotePermissionRequest, RingLocation, } from "@parity/truapi";
 /**
  * Review shown before a product asks to access another product account.
  */
-export const AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: S.str, targetProductId: S.str }));
+export const AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: ProductId, targetProductId: ProductId }));
 /**
  * Review shown before a product derives a contextual alias (RFC 0004).
  */
-export const AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: S.str, context: ProductProofContext, ringLocation: RingLocation }));
+export const AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: ProductId, context: ProductProofContext, ringLocation: RingLocation }));
 /**
  * Auth/session lifecycle state the core projects for host UI. The core owns
  * every transition and emits states in order; hosts render the current state
@@ -20,21 +20,26 @@ export const AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: S.st
  */
 export const AuthState = S.lazy(() => S.TaggedUnion({ Disconnected: S._void, Pairing: S.Struct({ deeplink: S.str }), Connected: SessionUiInfo, LoginFailed: S.Struct({ kind: LoginFailureKind, reason: S.str }), Authenticating: S._void }));
 /**
+ * A chain the host builds as V5 general transactions, and the transaction
+ * extension pipeline it uses there.
+ */
+export const ChainExtensionVersion = S.lazy(() => S.Struct({ genesisHash: Bytes32, extensionVersion: S.u8 }));
+/**
  * Core-owned host-private storage slots. Products never address these slots;
  * the host chooses the backing store for each slot.
  *
  * Storage is host-local; `storage.md` records the current status quo:
  * <https://github.com/paritytech/host-spec/blob/adb3989208ae1c2107dbf0159611353e6989422c/storage.md?plain=1#L1-L7>
  */
-export const CoreStorageKey = S.lazy(() => S.TaggedUnion({ AuthSession: S._void, PairingDeviceIdentity: S._void, PermissionAuthorization: S.Struct({ productId: S.str, request: PermissionAuthorizationRequest }), AllowanceKeys: S.Struct({ sessionId: S.str }), LastProcessedPairingStatement: S._void, AutoSigningKey: S.Struct({ productId: S.str }), AutoSigningKeys: S._void, RingVrfRegistry: S.Struct({ rootPublicKey: S.Bytes(32) }), StatementRenewalTargets: S._void, DeviceEncryptionKey: S._void, ProductSubtree: S.Struct({ sessionId: S.str, productId: S.str }), SsoResponderRequestLedger: S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) }), ProductManifest: S.Struct({ productId: S.str }) }));
+export const CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })] }));
 /**
  * Review shown before a product creates a ring-VRF proof (RFC 0004).
  */
-export const CreateProofReview = S.lazy(() => S.Struct({ callingProductId: S.str, context: ProductProofContext, ringLocation: RingLocation, message: S.Bytes() }));
+export const CreateProofReview = S.lazy(() => S.Struct({ callingProductId: ProductId, context: ProductProofContext, ringLocation: RingLocation, message: S.Bytes() }));
 /**
  * Review shown before a transaction-creation request is sent to the paired wallet.
  */
-export const CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), payload: ProductAccountTxPayload }), LegacyAccount: LegacyAccountTxPayload }));
+export const CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(ProductId), payload: ProductAccountTxPayload }), LegacyAccount: S.Struct({ account: LegacySigningAccount, payload: LegacyAccountTxPayload }) }));
 /**
  * A kind of signature a product makes with another product's account.
  *
@@ -52,26 +57,55 @@ export const CrossProductSignatureKind = S.lazy(() => S.Status("Payload", "Trans
  */
 export const DevicePermissionStatus = S.lazy(() => S.Status("Granted", "Denied", "NotDetermined", "NotApplicable"));
 /**
- * What the host did with a request to show or hide the expanded card face.
+ * What the host did with a request to cover or uncover the expanded card face.
  */
 export const ExpandedCardFaceOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported"));
 /**
- * One chain a host serves: a protocol chain role mapped to the concrete
- * chain of the host's configured environment.
+ * What the host did with a request to turn the expanded card.
  */
-export const HostChainEntry = S.lazy(() => S.Struct({ identifier: ChainIdentifier, genesisHash: Bytes32 }));
+export const ExpandedCardTurnOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported", "NoBack"));
 /**
- * The chain set a host serves: its environment plus one entry per chain role.
+ * The chains a host builds as V5 general transactions. A chain not listed is
+ * built as V4.
  */
-export const HostChainSet = S.lazy(() => S.Struct({ network: S.str, chains: S.Vector(HostChainEntry) }));
+export const ExtensionVersionMap = S.lazy(() => S.Struct({ chains: S.Vector(ChainExtensionVersion) }));
+/**
+ * Why an amount cannot go ahead.
+ */
+export const FundingAmountIssue = S.lazy(() => S.TaggedUnion({ NotEnoughBalance: S._void, BelowMinimum: S.Struct({ min: S.u128 }), AboveMaximum: S.Struct({ max: S.u128 }) }));
+/**
+ * How the user left the funding overlay.
+ */
+export const FundingPresentOutcome = S.lazy(() => S.Status("Started", "Dismissed"));
+/**
+ * A funding session as the host overlay needs it to open on the right screen.
+ */
+export const FundingPresentation = S.lazy(() => S.Struct({ intent: S.str, direction: FundingDirection, amount: S.Option(S.u128) }));
+/**
+ * The providers' quotes for one ask, as the host draws its provider list.
+ */
+export const FundingQuoteList = S.lazy(() => S.Struct({ requestId: S.u64, rows: S.Vector(FundingQuoteRow), best: S.Option(ProductId), refreshAtMs: S.u64, amount: S.u128, refusal: S.Option(FundingQuoteUnavailable), issue: S.Option(FundingAmountIssue), complete: S.bool }));
+/**
+ * One provider's place in the list a quote request fills in.
+ */
+export const FundingQuoteRow = S.lazy(() => S.Struct({ providerId: ProductId, state: FundingQuoteState }));
+/**
+ * Where a provider's quote stands.
+ */
+export const FundingQuoteState = S.lazy(() => S.TaggedUnion({ Pending: S._void, Quoted: S.Struct({ quote: FundingQuote }), Unavailable: S.Struct({ reason: FundingQuoteUnavailable }) }));
+/**
+ * Why a provider cannot be offered for an ask.
+ */
+export const FundingQuoteUnavailable = S.lazy(() => S.TaggedUnion({ Refused: S.Struct({ reason: FundingQuoteRefusal }), Timeout: S._void }));
 /**
  * Contact handles the core needs turned back into accounts, and the key they
  * were minted under.
  *
  * A handle is `BLAKE2b-256(key = handle_key, message = account)`, the account
  * being its 32 raw bytes. The host holds the accounts, so it is the one that
- * can match: hash each contact's account under `handle_key`, or keep that hash
- * as an indexed column for the session, and look the handles up.
+ * can match: hash each contact's account under `handle_key` and look the
+ * handles up. The key differs per product and per session, so a host that
+ * keeps the hashes keeps them per key.
  */
 export const HostContactLookup = S.lazy(() => S.Struct({ handleKey: Bytes32, handles: S.Vector(Bytes32) }));
 /**
@@ -85,23 +119,41 @@ export const HostContactMatches = S.lazy(() => S.Struct({ accounts: S.Vector(S.O
  */
 export const HostContactPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ account: Bytes32 }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
 /**
+ * The usernames a host lists for the game product.
+ */
+export const HostContactUsernames = S.lazy(() => S.TaggedUnion({ Listed: S.Struct({ usernames: S.Vector(S.str) }), Unsupported: S._void }));
+/**
  * How the host's scanner ended.
  */
 export const HostScan = S.lazy(() => S.TaggedUnion({ Scanned: S.Struct({ text: S.str, format: CodeFormat }), Dismissed: S._void, CameraUnavailable: S._void, NotVisible: S._void }));
 /**
  * Review shown before a product learns the user's primary identity.
  */
-export const IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: S.str }));
+export const IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: ProductId }));
+/**
+ * Account a legacy-account request resolved to, so a host knows the signer
+ * without resolving the request's address itself.
+ */
+export const LegacySigningAccount = S.lazy(() => S.TaggedUnion({ Identity: S._void, Product: ProductAccountId }));
 /**
  * Why a login attempt failed, for hosts that need to act on the cause rather
  * than only display it.
  */
 export const LoginFailureKind = S.lazy(() => S.Status("NoFreeAllowanceSlots", "Other"));
 /**
+ * Where items drained from a purse go.
+ */
+export const NftPurseDrainDestination = S.lazy(() => S.TaggedUnion({ Purse: S.Struct({ purse: S.u32 }), ExternalKey: S.Struct({ key: Bytes32 }), Cheque: S._void, Refund: S._void }));
+/**
+ * Review shown before a product moves items out of an NFT purse it does
+ * not own: Root's, or another product's.
+ */
+export const NftPurseDrainReview = S.lazy(() => S.Struct({ callingProductId: ProductId, fromPurse: S.u32, owner: NftPurseOwner, itemCount: S.u32, destination: NftPurseDrainDestination }));
+/**
  * Permission request whose authorization status can be inspected or updated
  * by host administration UI.
  */
-export const PermissionAuthorizationRequest = S.lazy(() => S.TaggedUnion({ Device: HostDevicePermissionRequest, Remote: RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ targetProductId: S.str }), CrossProductSignature: S.Struct({ targetProductId: S.str, kind: CrossProductSignatureKind }) }));
+export const PermissionAuthorizationRequest = S.lazy(() => S.TaggedUnion({ Device: HostDevicePermissionRequest, Remote: RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ targetProductId: ProductId }), CrossProductSignature: S.Struct({ targetProductId: ProductId, kind: CrossProductSignatureKind }) }));
 /**
  * Authorization status for a permission request.
  *
@@ -123,55 +175,49 @@ export const PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64 }));
  * A host may create multiple product runtimes from the same long-lived host
  * runtime, each with its own product context.
  */
-export const ProductContext = S.lazy(() => S.Struct({ productId: S.str, executionKind: ProductExecutionKind }));
-/**
- * Trusted kind of product executable attached to a TrUAPI connection.
- *
- * Mirrors the executable kinds a product manifest declares. The variants are
- * capability classes: a connection reaches an execution-gated service only
- * when its kind matches exactly, so `App` and `Widget` carry the same
- * capability and differ only in how the host presents them, and `Worker` is
- * the only kind that may serve the Chat modality.
- */
-export const ProductExecutionKind = S.lazy(() => S.Status("App", "Widget", "Worker"));
+export const ProductContext = S.lazy(() => S.Struct({ productId: ProductId, executionKind: ExecutableKind }));
 /**
  * Review shown before a product resolves its own account subtree over SSO,
  * when the value is not cached and the core must ask the Account Holder.
  */
-export const ProductSubtreeReview = S.lazy(() => S.Struct({ productId: S.str }));
+export const ProductSubtreeReview = S.lazy(() => S.Struct({ productId: ProductId }));
 /**
  * Review shown before allocating resources for a product. Names the
  * beneficiary product so the user knows which product receives the
  * (signing-capable) allowance key they are approving.
  */
-export const ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: S.str, resources: S.Vector(AllocatableResource) }));
+export const ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: ProductId, resources: S.Vector(AllocatableResource) }));
 /**
  * Decoded session fields a host shell needs to render account UI without
  * parsing the opaque session blob the core persists through `CoreStorage`.
  */
-export const SessionUiInfo = S.lazy(() => S.Struct({ publicKey: Bytes32, identityAccountId: S.Option(Bytes32), chatPublicKey: S.Option(Bytes32), deviceEncPublicKey: S.Option(Bytes32), peerStatementAccountId: S.Option(Bytes32), deviceStatementAccountId: S.Option(Bytes32), liteUsername: S.Option(S.str), fullUsername: S.Option(S.str) }));
+export const SessionUiInfo = S.lazy(() => S.Struct({ publicKey: Bytes32, identityAccountId: S.Option(Bytes32), chatPublicKey: S.Option(Bytes32), peerDeviceEncPublicKey: S.Option(Bytes32), peerStatementAccountId: S.Option(Bytes32), deviceStatementAccountId: S.Option(Bytes32), deviceEncPublicKey: S.Option(Bytes32), liteUsername: S.Option(S.str), fullUsername: S.Option(S.str) }));
 /**
  * Review shown before a sign-payload request is sent to the paired wallet.
  */
-export const SignPayloadReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), request: HostSignPayloadRequest }), LegacyAccount: HostSignPayloadWithLegacyAccountRequest }));
+export const SignPayloadReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(ProductId), request: HostSignPayloadRequest }), LegacyAccount: S.Struct({ account: ProductAccountId, request: HostSignPayloadWithLegacyAccountRequest }) }));
 /**
  * Review shown before a sign-raw request is sent to the paired wallet.
  * Hosts must display the payload according to `watermarked` and warn that
  * unwatermarked signatures can authorize transactions.
  */
-export const SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), request: HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ request: HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
+export const SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(ProductId), request: HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ account: LegacySigningAccount, request: HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
 /**
  * Review shown before signing an RFC-0023 VRF transcript.
  */
-export const SignVrfReview = S.lazy(() => S.Struct({ callingProductId: S.str, request: HostAccountSignVrfRequest }));
+export const SignVrfReview = S.lazy(() => S.Struct({ callingProductId: ProductId, request: HostAccountSignVrfRequest }));
 /**
  * Review shown before a product account signs a Statement Store proof
  * payload. Distinct from raw-message signing: the payload is the exact
  * unsigned statement, signed as-is (no `<Bytes>` envelope), so the host must
  * not present it with the raw-signing convention.
  */
-export const StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(S.str), account: ProductAccountId, payload: S.Bytes() }));
+export const StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(ProductId), account: ProductAccountId, payload: S.Bytes() }));
+/**
+ * Permission storage payload, whose targets can be bare manifest labels.
+ */
+export const StoredPermissionRequest = S.lazy(() => S.TaggedUnion({ Device: HostDevicePermissionRequest, Remote: RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ target: S.str }), CrossProductSignature: S.Struct({ target: S.str, kind: CrossProductSignatureKind }) }));
 /**
  * Review shown before a user-confirmed core action continues.
  */
-export const UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview }));
+export const UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview }));
