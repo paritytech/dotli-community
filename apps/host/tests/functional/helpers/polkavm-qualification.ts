@@ -20,7 +20,7 @@ const ROOT = resolve(import.meta.dirname, '../../../../..');
 const INDEX = resolve(ROOT, 'dist/polkavm-qualification/fixtures.json');
 export type Campaign = 'freedoom1' | 'freedoom2';
 type FixtureName = 'playground' | Campaign;
-interface FixtureEntry {
+type FixtureEntry = {
   car: string;
   manifest: string;
   cid: string;
@@ -29,18 +29,18 @@ interface FixtureEntry {
   programSha256: string;
   productId: string;
   mountPath?: string;
-}
-interface FixtureIndex {
+};
+type FixtureIndex = {
   schemaVersion: number;
   source: { repository: string; revision: string; guestSdkRevision: string };
   fixtures: Record<FixtureName, FixtureEntry>;
   uploads: Record<Campaign, { path: string; sha256: string }>;
-}
-interface WireObservation {
+};
+type WireObservation = {
   direction: 'request' | 'response';
   bytes: number[];
-}
-interface WorkerObservation {
+};
+type WorkerObservation = {
   id: number;
   url: string;
   terminated: boolean;
@@ -50,12 +50,13 @@ interface WorkerObservation {
   logs: string[];
   errors: string[];
   background: boolean[];
-}
-export interface Probe {
+};
+export type Probe = {
   workers: WorkerObservation[];
   audio: AudioContext[];
-}
+};
 declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augments the DOM Window interface.
   interface Window {
     __polkavmQualification: Probe;
   }
@@ -286,20 +287,6 @@ export class Qualification {
         });
       },
     );
-    await page.route(
-      url => url.hostname === `${label}.app.localhost`,
-      async route => {
-        const url = new URL(route.request().url());
-        if (
-          route.request().resourceType() === 'document' &&
-          url.searchParams.get('chainBackend') === 'smoldot-direct'
-        ) {
-          url.searchParams.set('chainBackend', 'rpc-gateway');
-          return route.fulfill({ status: 302, headers: { location: url.href } });
-        }
-        return route.continue();
-      },
-    );
     await page.route('**/ipfs/**', async route => {
       const url = new URL(route.request().url());
       if (url.pathname !== `/ipfs/${fixture.cid}`) {
@@ -315,7 +302,7 @@ export class Qualification {
     });
     try {
       await page.goto(
-        `http://${label}.localhost:${PORT}/?chainBackend=smoldot-direct&network=paseo-next-v2&polkaVmEnabled=1&dotliProductId=${fixture.productId}`,
+        `http://${label}.localhost:${PORT}/?chainBackend=rpc-gateway&network=paseo-next-v2&dotliProductId=${fixture.productId}`,
         { waitUntil: 'domcontentloaded' },
       );
       await qualification.until('sandbox frame mounts', () => {
@@ -432,14 +419,14 @@ export class Qualification {
 }
 
 /** A passively observed canonical host frame and its decoded payload. */
-export interface DecodedWireFrame {
+export type DecodedWireFrame = {
   direction: WireObservation['direction'];
   id: string;
   trait: number;
   method: number;
   type: number;
   payload: number[];
-}
+};
 
 /** Decode the canonical SCALE string + trait/method/type frame header, without generating replies. */
 export function wireFrames(workers: WorkerObservation[]): DecodedWireFrame[] {

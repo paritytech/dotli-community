@@ -1,0 +1,48 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The Surface around these parts sets the rhythm between them. */
+
+/* Set apart from the last chain, so the transfer rows never read as one more chain. */
+.transfer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-1);
+}
+/* Both rows empty (the product is on screen): no gap left behind. */
+.transfer[data-empty] {
+  display: none;
+}
+.transfer-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-body);
+  white-space: nowrap;
+}
+.transfer-row:empty {
+  display: none;
+}
+.transfer-label {
+  color: var(--chrome-text-muted);
+}
+.transfer-value {
+  color: var(--chrome-text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  /* The sheet's padding is the text column, so the transfer rows start on it. */
+  .transfer {
+    padding: 0;
+  }
+  .transfer-row {
+    gap: var(--sp-3);
+  }
+}

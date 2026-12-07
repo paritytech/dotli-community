@@ -1,0 +1,11 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* Takes the header's spare width and scrolls within it, so the controls after it never leave the screen. The margin
+   keeps its faded end clear of those controls. */
+.sections {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  margin-right: 4px;
+}

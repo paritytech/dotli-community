@@ -1,7 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-export interface PolkaVmMenu {
+export type PolkaVmMenu = {
   changeFile: HTMLButtonElement;
   status: HTMLElement;
   open: () => void;
@@ -10,23 +10,40 @@ export interface PolkaVmMenu {
   loadingReady: () => void;
   setFileInputAvailable: (available: boolean) => void;
   cleanup: () => void;
+};
+
+type MenuOptions = {
+  surface: HTMLElement;
+  canvas: HTMLCanvasElement;
+  controls: readonly string[];
+  pause: (paused: boolean) => void;
+  hasFileInput: boolean;
+  /** Lines describing network access the host granted this execution; read on every open. */
+  grants: () => readonly string[];
+  hasLauncher?: boolean;
+  retry: () => void;
+  launcher: () => void;
+  error?: string;
+};
+
+function isMenuShortcut(event: KeyboardEvent): boolean {
+  return event.code === 'KeyM' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 }
 
-export function installPolkaVmMenu(
-  surface: HTMLElement,
-  canvas: HTMLCanvasElement,
-  controls: readonly string[],
-  options: {
-    pause: (paused: boolean) => void;
-    hasFileInput: boolean;
-    /** Lines describing network access the host granted this execution; read on every open. */
-    grants: () => readonly string[];
-    hasLauncher?: boolean;
-    retry: () => void;
-    launcher: () => void;
-    error?: string;
-  },
-): PolkaVmMenu {
+function keepDialogFocus(dialog: HTMLDialogElement, event: KeyboardEvent): void {
+  const focusable = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled):not([hidden]),summary')];
+  const first = focusable.at(0);
+  const last = focusable.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+}
+
+export function installPolkaVmMenu({ surface, canvas, controls, ...options }: MenuOptions): PolkaVmMenu {
   const button = (label: string): HTMLButtonElement => {
     const element = document.createElement('button');
     element.type = 'button';
@@ -166,7 +183,7 @@ export function installPolkaVmMenu(
     if (document.querySelector('.dotli-file-consent-backdrop') !== null) {
       return;
     }
-    if (event.code === 'KeyM' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    if (isMenuShortcut(event)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) {
@@ -185,16 +202,7 @@ export function installPolkaVmMenu(
         close();
       }
     } else if (dialog.open && event.key === 'Tab') {
-      const focusable = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled):not([hidden]),summary')];
-      const first = focusable.at(0);
-      const last = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
+      keepDialogFocus(dialog, event);
     }
   };
   dialog.addEventListener('cancel', event => {

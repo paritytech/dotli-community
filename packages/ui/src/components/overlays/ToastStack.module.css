@@ -2,9 +2,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
 .stack {
+  /* How far the expanded list's scroll box reaches past the cards. */
+  --scroll-inset: var(--sp-3);
   position: fixed;
-  /* Clear the notch, and the home indicator or the phone bar below. */
-  right: calc(var(--sp-4) + var(--safe-right));
+  right: var(--sp-4);
   bottom: calc(var(--sp-4) + var(--content-bottom));
   /* Under the header (1000), scrims, popovers and modals (1400 up), the docked chat (900) and the debug
      panel (950), so a toast never covers a prompt or the chat's composer. */
@@ -14,10 +15,9 @@
   margin: 0;
   padding: 0;
 }
-/* PHONE_QUERY in phone-viewport.ts. */
 @media (max-width: 560px) {
   .stack {
-    left: calc(var(--sp-4) + var(--safe-left));
+    left: var(--sp-4);
     width: auto;
   }
 }
@@ -28,68 +28,111 @@
   margin: 0;
   padding: 0;
 }
+.cards[data-expandable] {
+  cursor: pointer;
+}
 /* The padding keeps the cards' shadows inside the scroll box, the margin
    keeps the cards where they were. */
 .stack[data-expanded] .cards {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--sp-1_5);
   max-height: 60dvh;
-  margin: calc(-1 * var(--sp-3));
-  padding: var(--sp-3);
+  margin: calc(-1 * var(--scroll-inset));
+  padding: var(--scroll-inset);
   overflow-y: auto;
 }
 
-/* Its centre sits 4 px inside the card's corner. */
+/* Above the expanded list and clear of its scroll box, so a card scrolled under the box's edge never runs under it.
+   A labelled pill with no ring. */
 .close-all {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  bottom: calc(100% + var(--scroll-inset) + var(--sp-2));
+  right: 0;
   z-index: 20;
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  width: var(--sp-5);
-  height: var(--sp-5);
+  height: var(--sp-6);
   margin: 0;
-  padding: 0;
+  padding: 0 var(--sp-3);
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--chrome-glass);
-  /* No text: only so it does not hold the UA's fractional 13.333 px. */
+  /* The chrome's type, not the UA's fractional 13.333 px. */
   font: inherit;
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  white-space: nowrap;
   box-shadow: var(--chrome-shadow-pop);
-  color: var(--chrome-text-muted);
+  color: var(--chrome-text);
   cursor: pointer;
-  transition: color var(--dur-fast);
+  transition: background var(--dur-fast);
 }
-/* The shared 16 px close icon drawn smaller, its stroke thickened so it reads. */
-.close-all svg {
-  width: 10px;
-  height: 10px;
-  stroke-width: 2.5;
+/* A larger hit area than the pill it draws. */
+.close-all::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--sp-1_5));
+  border-radius: var(--r-full);
 }
 .close-all:hover {
-  color: var(--chrome-text);
+  background: var(--chrome-fill-strong);
+}
+/* Its own `display` would beat the browser's rule for `hidden`. */
+.close-all[hidden] {
+  display: none;
 }
 .close-all:focus-visible {
   outline: var(--chrome-focus-ring);
   outline-offset: 2px;
 }
-/* PHONE_QUERY in phone-viewport.ts. */
+/* How many toasts the collapsed pile holds, on its top-left corner. Presses fall through to the pile. */
+.count {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--sp-5);
+  height: var(--sp-5);
+  margin: 0;
+  padding: 0 var(--sp-1_5);
+  border-radius: var(--r-full);
+  background: var(--chrome-glass);
+  box-shadow: var(--chrome-shadow-pop);
+  color: var(--chrome-text);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+/* Its own `display` would beat the browser's rule for `hidden`. */
+.count[hidden] {
+  display: none;
+}
 @media (max-width: 560px) {
   .stack[data-expanded] .cards {
     gap: var(--sp-2);
   }
   .close-all {
-    top: calc(-1 * var(--sp-2));
-    right: calc(-1 * var(--sp-2));
-    width: var(--sp-6);
-    height: var(--sp-6);
+    height: var(--sp-8);
+    padding: 0 var(--sp-4);
+    font-size: var(--fs-small);
   }
-  .close-all svg {
-    width: 12px;
-    height: 12px;
+  .close-all::before {
+    inset: calc(-1 * var(--sp-2));
+  }
+  .count {
+    top: calc(-1 * var(--sp-2));
+    left: calc(-1 * var(--sp-2));
+    min-width: var(--sp-6);
+    height: var(--sp-6);
+    font-size: var(--fs-small);
   }
 }
 @media (prefers-reduced-motion: reduce) {

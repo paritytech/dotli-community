@@ -1,0 +1,81 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* Fixed so the loading spinner, shown before the body's chunk is in, takes the menu's width. */
+.popover {
+  width: var(--w-pop-sm);
+}
+
+/* The Button scaled to the bar's control height. */
+.sign-in,
+.chip {
+  gap: var(--sp-1_5);
+  --button-h: var(--h-bar-control);
+  font-size: var(--fs-body);
+}
+.sign-in {
+  padding: 0 var(--sp-4) 0 var(--sp-3);
+}
+.sign-in-icon {
+  width: 14px;
+  height: 14px;
+}
+/* In the tone of a sign-in that needs attention. */
+.alert-icon {
+  color: var(--chrome-warn);
+}
+/* The avatar sits as far from the chip's left edge as from its top and bottom. */
+.chip {
+  max-width: 132px;
+  padding: 0 var(--sp-3) 0 calc((var(--h-bar-control) - 28px) / 2);
+  box-shadow: none;
+  font-weight: var(--fw-semibold);
+}
+.avatar-only {
+  justify-content: center;
+  width: var(--h-bar-control);
+  padding: 0;
+  background: transparent;
+}
+.avatar-only:hover {
+  background: var(--chrome-fill);
+}
+/* The ring hugs the avatar rather than the transparent box around it. */
+.chip.avatar-only:focus-visible {
+  outline-offset: -3px;
+}
+.chip[aria-expanded='true'] {
+  background: var(--chrome-fill-strong);
+  box-shadow: inset 0 0 0 1px var(--chrome-ring);
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Phones: the account control is an icon-sized circle, so the header keeps room for the actions. */
+@media (max-width: 560px) {
+  .chip,
+  .sign-in {
+    gap: var(--sp-2);
+    width: var(--h-control);
+    padding: 0;
+  }
+  .name,
+  .label {
+    display: none;
+  }
+  .sign-in-icon {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.75;
+  }
+  .chip {
+    background: transparent;
+  }
+  /* The phone avatar fills its button, so the ring sits outside it. */
+  .chip.avatar-only:focus-visible {
+    outline-offset: 2px;
+  }
+}

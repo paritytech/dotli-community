@@ -48,8 +48,7 @@ let requestCounter = 0;
 function frame(
   ids: { trait: number; method: number },
   value: Uint8Array,
-  messageType = MESSAGE_TYPE_REQUEST,
-  requestId = `guest-${String(requestCounter++)}`,
+  { messageType = MESSAGE_TYPE_REQUEST, requestId = `guest-${String(requestCounter++)}` } = {},
 ): Uint8Array<ArrayBuffer> {
   const encoded = encodeWireMessage({
     requestId,
@@ -61,17 +60,18 @@ function frame(
   return new Uint8Array(encoded.value);
 }
 
-const handshake = (): Uint8Array<ArrayBuffer> =>
-  frame(
+function handshake(): Uint8Array<ArrayBuffer> {
+  return frame(
     SYSTEM_HANDSHAKE,
     VersionedHostHandshakeRequest.enc({
       tag: 'V1',
       value: { codecVersion: TRUAPI_CODEC_VERSION },
     }),
   );
+}
 
-const dial = (genesis: `0x${string}`): Uint8Array<ArrayBuffer> =>
-  frame(
+function dial(genesis: `0x${string}`): Uint8Array<ArrayBuffer> {
+  return frame(
     JAM_PEER_TRANSPORT_DIAL,
     VersionedHostJamPeerTransportDialRequest.enc({
       tag: 'V1',
@@ -84,6 +84,7 @@ const dial = (genesis: `0x${string}`): Uint8Array<ArrayBuffer> =>
       },
     }),
   );
+}
 
 function fakeTransport(): WebTransportLike {
   return {
@@ -148,8 +149,7 @@ function execution(answer: (genesis: string) => boolean): {
             value: { granted: answer(permission.value.genesis) },
           },
         }),
-        MESSAGE_TYPE_RESPONSE,
-        requestId,
+        { messageType: MESSAGE_TYPE_RESPONSE, requestId },
       );
       queueMicrotask(() => {
         // The sandbox consumes its own reply; the guest never sees it.
@@ -173,19 +173,18 @@ function execution(answer: (genesis: string) => boolean): {
       // everything else is posted to the host synchronously.
       const { promise, resolve } = Promise.withResolvers<undefined>();
       pending.push(promise);
-      const routed = dispatchHostFrame(
-        request,
-        port,
-        session,
-        response => {
+      const routed = dispatchHostFrame(request, {
+        hostFramePort: port,
+        peerSession: session,
+        onPeerResponse(response) {
           guestResponses.push(response);
           resolve(undefined);
         },
-        error => {
+        onPeerError(error) {
           errors.push(error);
           resolve(undefined);
         },
-      );
+      });
       expect(routed).toBe(true);
       if (wireTrait(request) !== JAM_PEER_TRANSPORT_DIAL.trait) {
         resolve(undefined);
@@ -288,7 +287,7 @@ describe('PolkaVM JAM peer access as a runtime permission', () => {
         success: true,
         value: { tag: 'V1', value: { granted: true } },
       }),
-      MESSAGE_TYPE_RESPONSE,
+      { messageType: MESSAGE_TYPE_RESPONSE },
     );
     expect(requester.claim(guestReply)).toBe(false);
 
@@ -323,13 +322,12 @@ describe('PolkaVM JAM peer access as a runtime permission', () => {
       authorize: () => Promise.resolve(true),
     });
     expect(
-      dispatchHostFrame(
-        new Uint8Array(1024 * 1024 + 1),
-        port,
-        session,
-        () => undefined,
-        () => undefined,
-      ),
+      dispatchHostFrame(new Uint8Array(1024 * 1024 + 1), {
+        hostFramePort: port,
+        peerSession: session,
+        onPeerResponse: () => undefined,
+        onPeerError: () => undefined,
+      }),
     ).toBe(false);
     expect(port.postMessage).not.toHaveBeenCalled();
     session.close();

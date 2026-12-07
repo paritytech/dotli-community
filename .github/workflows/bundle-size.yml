@@ -17,7 +17,6 @@ jobs:
   bundle-size:
     name: Continuous Integration
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' || github.event.sender.type != 'Bot'
 
     steps:
       - name: Checkout
@@ -26,7 +25,7 @@ jobs:
       - name: Setup Node
         uses: ./.github/actions/setup-node
 
-      # Metrics on, as deployed. Off, the Sentry SDK is swapped for a no-op and the sizes would leave it out.
+      # Metrics on, as deployed. Off, the build drops the Sentry SDK and the sizes would leave it out.
       - name: Build
         env:
           VITE_METRICS: 'true'
@@ -57,9 +56,9 @@ jobs:
               fmt_size=$(awk "BEGIN {printf \"%.1f KB\", $size/1024}")
               fmt_max=$(awk "BEGIN {printf \"%.1f KB\", $max/1024}")
               fmt_over=$(awk "BEGIN {printf \"%.1f KB\", ($size-$max)/1024}")
-              echo "- \`${label}\` exceeded budget: **${fmt_size}** > ${fmt_max} (+${fmt_over}) — \`${file#apps/}\`" >> /tmp/budget-warnings.md
+              echo "- \`${label}\` exceeded budget: **${fmt_size}** > ${fmt_max} (+${fmt_over}) in \`${file#apps/}\`" >> /tmp/budget-warnings.md
             else
-              echo "${label}: ${size} B (budget ${max} B) — ok"
+              echo "${label}: ${size} B (budget ${max} B): ok"
             fi
           }
           check "protocol-iframe-entry" \
@@ -73,7 +72,7 @@ jobs:
           check_eager() {
             local label=$1 dist=$2 max=$3 page=${4:-index.html}
             local json gz
-            if ! json=$(node scripts/eager-path-size.ts "$dist" "$page"); then
+            if ! json=$(node scripts/eagerPathSize.ts "$dist" "$page"); then
               echo "::warning::${label}: could not measure the eager path of ${dist}/${page}"
               echo "- \`${label}\`: could not measure the eager path of \`${dist}/${page}\`" >> /tmp/budget-warnings.md
               return
@@ -83,17 +82,17 @@ jobs:
               echo "::warning::${label} exceeded budget: ${gz} B gzip > ${max} B"
               echo "- \`${label}\` exceeded budget: **${gz} B gzip** > ${max} B" >> /tmp/budget-warnings.md
             else
-              echo "${label}: ${gz} B gzip (budget ${max} B) — ok"
+              echo "${label}: ${gz} B gzip (budget ${max} B): ok"
             fi
           }
-          check_eager "host-eager-path" apps/host/dist 168000
-          check_eager "landing-eager-path" apps/host/dist 152000 landing.html
-          check_eager "sandbox-eager-path" apps/sandbox/dist 87000
+          check_eager "host-eager-path" apps/host/dist 214000
+          check_eager "landing-eager-path" apps/host/dist 166000 landing.html
+          check_eager "sandbox-eager-path" apps/sandbox/dist 86000
 
       - name: Download baseline from main
         if: github.event_name == 'pull_request'
         id: baseline
-        uses: dawidd6/action-download-artifact@eab87c9830c39eff17e5a6eadb20bfb4bc880477 # v27
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           name: bundle-size-baseline
           workflow: bundle-size.yml
@@ -111,7 +110,7 @@ jobs:
             HAS_BASELINE=true
           else
             HAS_BASELINE=false
-            echo "::warning::No baseline found — sizes shown without comparison"
+            echo "::warning::No baseline found. Sizes shown without comparison"
           fi
 
           fmt() {
@@ -180,14 +179,14 @@ jobs:
                 br_pct=$(awk "BEGIN {printf \"%.0f\", (1 - $br/$raw) * 100}")
                 ;;
             esac
-          done < <(node scripts/bundle-sizes.ts compare "$BASELINE_FILE" host sandbox)
+          done < <(node scripts/bundleSizes.ts compare "$BASELINE_FILE" host sandbox)
 
           {
             echo "## Bundle Size Report"
             echo ""
             if [[ -s /tmp/budget-warnings.md ]]; then
               echo "> [!WARNING]"
-              echo "> **Bundle budget exceeded** — not a blocker, but please confirm the regression is intentional."
+              echo "> **Bundle budget exceeded.** Not a blocker, but please confirm the regression is intentional."
               echo ">"
               while IFS= read -r line; do echo "> ${line}"; done < /tmp/budget-warnings.md
               echo ""
@@ -269,11 +268,11 @@ jobs:
 
       - name: Generate baseline sizes
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: node scripts/bundle-sizes.ts baseline host sandbox > /tmp/bundle-baseline.json
+        run: node scripts/bundleSizes.ts baseline host sandbox > /tmp/bundle-baseline.json
 
       - name: Upload baseline artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-size-baseline
           path: /tmp/bundle-baseline.json

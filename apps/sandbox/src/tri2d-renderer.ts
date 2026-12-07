@@ -21,22 +21,22 @@ const TEXTURE_DESTROY = 3;
 const DRAW = 4;
 const PRESENT = 5;
 
-interface TextureState {
+type TextureState = {
   width: number;
   height: number;
   bytes: number;
-}
+};
 
-interface TextureCreate {
+type TextureCreate = {
   kind: 'texture-create';
   handle: number;
   width: number;
   height: number;
   filter: number;
   pixels: Uint8Array;
-}
+};
 
-interface TextureUpdate {
+type TextureUpdate = {
   kind: 'texture-update';
   handle: number;
   x: number;
@@ -44,14 +44,14 @@ interface TextureUpdate {
   width: number;
   height: number;
   pixels: Uint8Array;
-}
+};
 
-interface TextureDestroy {
+type TextureDestroy = {
   kind: 'texture-destroy';
   handle: number;
-}
+};
 
-interface Draw {
+type Draw = {
   kind: 'draw';
   handle: number;
   clipX: number;
@@ -60,11 +60,11 @@ interface Draw {
   clipHeight: number;
   vertices: Uint8Array;
   indices: Uint32Array;
-}
+};
 
 type Tri2dOperation = TextureCreate | TextureUpdate | TextureDestroy | Draw;
 
-export interface ParsedTri2dFrame {
+export type ParsedTri2dFrame = {
   width: number;
   height: number;
   clearRgba: number;
@@ -74,7 +74,7 @@ export interface ParsedTri2dFrame {
   operations: Tri2dOperation[];
   textures: Map<number, TextureState>;
   textureBytes: number;
-}
+};
 
 class Reader {
   readonly #bytes: Uint8Array;
@@ -147,15 +147,7 @@ function validExtent(offset: number, length: number, limit: number): boolean {
   return length > 0 && offset <= limit && length <= limit - offset;
 }
 
-export function parseTri2dStream(
-  bytes: Uint8Array,
-  currentTextures: ReadonlyMap<number, TextureState> = new Map(),
-  currentTextureBytes = 0,
-): ParsedTri2dFrame {
-  if (bytes.byteLength < HEADER_BYTES || bytes.byteLength > MAX_STREAM_BYTES) {
-    throw new Error('Tri2D stream has invalid byte length');
-  }
-  const reader = new Reader(bytes);
+function readFrameHeader(reader: Reader): { width: number; height: number; commandCount: number; clearRgba: number } {
   if (new TextDecoder('ascii').decode(reader.bytes(4)) !== MAGIC) {
     throw new Error('Tri2D stream has invalid magic');
   }
@@ -171,15 +163,154 @@ export function parseTri2dStream(
   if (commandCount === 0 || commandCount > MAX_COMMANDS) {
     throw new Error('Tri2D stream has invalid command count');
   }
-  const clearRgba = reader.u32();
-  const textures = new Map(currentTextures);
-  let textureBytes = currentTextureBytes;
-  let drawCount = 0;
-  let vertexCount = 0;
-  let indexCount = 0;
-  let presented = false;
-  const operations: Tri2dOperation[] = [];
+  return { width, height, commandCount, clearRgba: reader.u32() };
+}
 
+function readTextureCreate(payload: Reader, frame: ParsedTri2dFrame): void {
+  const handle = nonzeroHandle(payload.u32());
+  const width = payload.u32();
+  const height = payload.u32();
+  const filter = payload.u32();
+  const byteLength = payload.u32();
+  if (width === 0 || height === 0 || width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE || filter > 1) {
+    throw new Error('Tri2D texture create has invalid properties');
+  }
+  if (byteLength !== multiply(width, height, 4) || payload.remaining !== byteLength) {
+    throw new Error('Tri2D texture create has invalid pixel length');
+  }
+  if (
+    frame.textures.has(handle) ||
+    frame.textures.size === MAX_TEXTURES ||
+    frame.textureBytes + byteLength > MAX_TEXTURE_BYTES
+  ) {
+    throw new Error('Tri2D texture limits exceeded');
+  }
+  const pixels = payload.bytes(byteLength).slice();
+  frame.textures.set(handle, { width, height, bytes: byteLength });
+  frame.textureBytes += byteLength;
+  frame.operations.push({ kind: 'texture-create', handle, width, height, filter, pixels });
+}
+
+function readTextureUpdate(payload: Reader, frame: ParsedTri2dFrame): void {
+  const handle = nonzeroHandle(payload.u32());
+  const x = payload.u32();
+  const y = payload.u32();
+  const width = payload.u32();
+  const height = payload.u32();
+  const byteLength = payload.u32();
+  const texture = frame.textures.get(handle);
+  if (texture === undefined) {
+    throw new Error('Tri2D texture update uses an unknown handle');
+  }
+  if (!validExtent(x, width, texture.width) || !validExtent(y, height, texture.height)) {
+    throw new Error('Tri2D texture update exceeds texture bounds');
+  }
+  if (byteLength !== multiply(width, height, 4) || payload.remaining !== byteLength) {
+    throw new Error('Tri2D texture update has invalid pixel length');
+  }
+  frame.operations.push({
+    kind: 'texture-update',
+    handle,
+    x,
+    y,
+    width,
+    height,
+    pixels: payload.bytes(byteLength).slice(),
+  });
+}
+
+function readTextureDestroy(payload: Reader, frame: ParsedTri2dFrame): void {
+  const handle = nonzeroHandle(payload.u32());
+  const texture = frame.textures.get(handle);
+  if (texture === undefined) {
+    throw new Error('Tri2D texture destroy uses an unknown handle');
+  }
+  frame.textures.delete(handle);
+  frame.textureBytes -= texture.bytes;
+  frame.operations.push({ kind: 'texture-destroy', handle });
+}
+
+function readDrawIndices(payload: Reader, indices: number, vertices: number): Uint32Array {
+  const indexData = new Uint32Array(indices);
+  for (let index = 0; index < indices; index++) {
+    const value = payload.u32();
+    if (value >= vertices) {
+      throw new Error('Tri2D draw index exceeds vertex count');
+    }
+    indexData[index] = value;
+  }
+  return indexData;
+}
+
+function readDraw(payload: Reader, frame: ParsedTri2dFrame): void {
+  const handle = nonzeroHandle(payload.u32());
+  if (!frame.textures.has(handle)) {
+    throw new Error('Tri2D draw uses an unknown texture handle');
+  }
+  const clipX = payload.u32();
+  const clipY = payload.u32();
+  const clipWidth = payload.u32();
+  const clipHeight = payload.u32();
+  if (!validExtent(clipX, clipWidth, frame.width) || !validExtent(clipY, clipHeight, frame.height)) {
+    throw new Error('Tri2D draw has an invalid clip rectangle');
+  }
+  const vertices = payload.u32();
+  const indices = payload.u32();
+  if (vertices === 0 || indices === 0 || indices % 3 !== 0) {
+    throw new Error('Tri2D draw has invalid element counts');
+  }
+  frame.drawCount++;
+  frame.vertexCount += vertices;
+  frame.indexCount += indices;
+  if (frame.drawCount > MAX_DRAWS || frame.vertexCount > MAX_VERTICES || frame.indexCount > MAX_INDICES) {
+    throw new Error('Tri2D draw limits exceeded');
+  }
+  const vertexBytes = multiply(vertices, VERTEX_BYTES);
+  if (payload.remaining !== vertexBytes + multiply(indices, 4)) {
+    throw new Error('Tri2D draw has invalid payload length');
+  }
+  frame.operations.push({
+    kind: 'draw',
+    handle,
+    clipX,
+    clipY,
+    clipWidth,
+    clipHeight,
+    vertices: payload.bytes(vertexBytes).slice(),
+    indices: readDrawIndices(payload, indices, vertices),
+  });
+}
+
+function assertFinalPresent(payloadLength: number, isFinal: boolean, remaining: number): void {
+  if (payloadLength !== 0 || !isFinal) {
+    throw new Error('Tri2D present must be the final empty command');
+  }
+  if (remaining !== 0) {
+    throw new Error('Tri2D stream has invalid presentation boundary');
+  }
+}
+
+export function parseTri2dStream(
+  bytes: Uint8Array,
+  currentTextures?: ReadonlyMap<number, TextureState>,
+  currentTextureBytes = 0,
+): ParsedTri2dFrame {
+  if (bytes.byteLength < HEADER_BYTES || bytes.byteLength > MAX_STREAM_BYTES) {
+    throw new Error('Tri2D stream has invalid byte length');
+  }
+  const reader = new Reader(bytes);
+  const { width, height, commandCount, clearRgba } = readFrameHeader(reader);
+  const frame: ParsedTri2dFrame = {
+    width,
+    height,
+    clearRgba,
+    drawCount: 0,
+    vertexCount: 0,
+    indexCount: 0,
+    operations: [],
+    textures: new Map(currentTextures),
+    textureBytes: currentTextureBytes,
+  };
   for (let commandIndex = 0; commandIndex < commandCount; commandIndex++) {
     const opcode = reader.u8();
     if (reader.u8() !== 0 || reader.u16() !== 0) {
@@ -187,162 +318,35 @@ export function parseTri2dStream(
     }
     const payloadLength = reader.u32();
     const payload = new Reader(reader.bytes(payloadLength));
-    if (presented) {
-      throw new Error('Tri2D command follows present');
-    }
-
-    if (opcode === TEXTURE_CREATE) {
-      const handle = nonzeroHandle(payload.u32());
-      const textureWidth = payload.u32();
-      const textureHeight = payload.u32();
-      const filter = payload.u32();
-      const byteLength = payload.u32();
-      if (
-        textureWidth === 0 ||
-        textureHeight === 0 ||
-        textureWidth > MAX_TEXTURE_SIZE ||
-        textureHeight > MAX_TEXTURE_SIZE ||
-        filter > 1
-      ) {
-        throw new Error('Tri2D texture create has invalid properties');
-      }
-      const expected = multiply(textureWidth, textureHeight, 4);
-      if (byteLength !== expected || payload.remaining !== byteLength) {
-        throw new Error('Tri2D texture create has invalid pixel length');
-      }
-      const pixels = payload.bytes(byteLength).slice();
-      if (textures.has(handle) || textures.size === MAX_TEXTURES || textureBytes + byteLength > MAX_TEXTURE_BYTES) {
-        throw new Error('Tri2D texture limits exceeded');
-      }
-      textures.set(handle, {
-        width: textureWidth,
-        height: textureHeight,
-        bytes: byteLength,
-      });
-      textureBytes += byteLength;
-      operations.push({
-        kind: 'texture-create',
-        handle,
-        width: textureWidth,
-        height: textureHeight,
-        filter,
-        pixels,
-      });
-    } else if (opcode === TEXTURE_UPDATE) {
-      const handle = nonzeroHandle(payload.u32());
-      const x = payload.u32();
-      const y = payload.u32();
-      const updateWidth = payload.u32();
-      const updateHeight = payload.u32();
-      const byteLength = payload.u32();
-      const texture = textures.get(handle);
-      if (texture === undefined) {
-        throw new Error('Tri2D texture update uses an unknown handle');
-      }
-      if (!validExtent(x, updateWidth, texture.width) || !validExtent(y, updateHeight, texture.height)) {
-        throw new Error('Tri2D texture update exceeds texture bounds');
-      }
-      const expected = multiply(updateWidth, updateHeight, 4);
-      if (byteLength !== expected || payload.remaining !== byteLength) {
-        throw new Error('Tri2D texture update has invalid pixel length');
-      }
-      operations.push({
-        kind: 'texture-update',
-        handle,
-        x,
-        y,
-        width: updateWidth,
-        height: updateHeight,
-        pixels: payload.bytes(byteLength).slice(),
-      });
-    } else if (opcode === TEXTURE_DESTROY) {
-      const handle = nonzeroHandle(payload.u32());
-      const texture = textures.get(handle);
-      if (texture === undefined) {
-        throw new Error('Tri2D texture destroy uses an unknown handle');
-      }
-      textures.delete(handle);
-      textureBytes -= texture.bytes;
-      operations.push({ kind: 'texture-destroy', handle });
-    } else if (opcode === DRAW) {
-      const handle = nonzeroHandle(payload.u32());
-      if (!textures.has(handle)) {
-        throw new Error('Tri2D draw uses an unknown texture handle');
-      }
-      const clipX = payload.u32();
-      const clipY = payload.u32();
-      const clipWidth = payload.u32();
-      const clipHeight = payload.u32();
-      if (!validExtent(clipX, clipWidth, width) || !validExtent(clipY, clipHeight, height)) {
-        throw new Error('Tri2D draw has an invalid clip rectangle');
-      }
-      const vertices = payload.u32();
-      const indices = payload.u32();
-      if (vertices === 0 || indices === 0 || indices % 3 !== 0) {
-        throw new Error('Tri2D draw has invalid element counts');
-      }
-      drawCount++;
-      vertexCount += vertices;
-      indexCount += indices;
-      if (drawCount > MAX_DRAWS || vertexCount > MAX_VERTICES || indexCount > MAX_INDICES) {
-        throw new Error('Tri2D draw limits exceeded');
-      }
-      const vertexBytes = multiply(vertices, VERTEX_BYTES);
-      const indexBytes = multiply(indices, 4);
-      if (payload.remaining !== vertexBytes + indexBytes) {
-        throw new Error('Tri2D draw has invalid payload length');
-      }
-      const vertexData = payload.bytes(vertexBytes).slice();
-      const indexData = new Uint32Array(indices);
-      for (let index = 0; index < indices; index++) {
-        const value = payload.u32();
-        if (value >= vertices) {
-          throw new Error('Tri2D draw index exceeds vertex count');
-        }
-        indexData[index] = value;
-      }
-      operations.push({
-        kind: 'draw',
-        handle,
-        clipX,
-        clipY,
-        clipWidth,
-        clipHeight,
-        vertices: vertexData,
-        indices: indexData,
-      });
-    } else if (opcode === PRESENT) {
-      if (payloadLength !== 0 || commandIndex + 1 !== commandCount) {
-        throw new Error('Tri2D present must be the final empty command');
-      }
-      presented = true;
-    } else {
-      throw new Error(`Tri2D stream has unknown opcode ${String(opcode)}`);
+    switch (opcode) {
+      case TEXTURE_CREATE:
+        readTextureCreate(payload, frame);
+        break;
+      case TEXTURE_UPDATE:
+        readTextureUpdate(payload, frame);
+        break;
+      case TEXTURE_DESTROY:
+        readTextureDestroy(payload, frame);
+        break;
+      case DRAW:
+        readDraw(payload, frame);
+        break;
+      case PRESENT:
+        assertFinalPresent(payloadLength, commandIndex + 1 === commandCount, reader.remaining);
+        return frame;
+      default:
+        throw new Error(`Tri2D stream has unknown opcode ${String(opcode)}`);
     }
     if (payload.remaining !== 0) {
       throw new Error('Tri2D command has trailing payload bytes');
     }
   }
-
-  if (!presented || reader.remaining !== 0) {
-    throw new Error('Tri2D stream has invalid presentation boundary');
-  }
-  return {
-    width,
-    height,
-    clearRgba,
-    drawCount,
-    vertexCount,
-    indexCount,
-    operations,
-    textures,
-    textureBytes,
-  };
+  throw new Error('Tri2D stream has invalid presentation boundary');
 }
 
-interface GpuTexture extends TextureState {
+type GpuTexture = {
   texture: WebGLTexture;
-}
+} & TextureState;
 
 function shader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const value = gl.createShader(type);
@@ -548,6 +552,14 @@ export class Tri2dRenderer {
     }
   }
 
+  #getTexture(handle: number): GpuTexture {
+    const texture = this.#textures.get(handle);
+    if (texture === undefined) {
+      throw new Error('Tri2D texture state diverged');
+    }
+    return texture;
+  }
+
   render(bytes: Uint8Array): ParsedTri2dFrame {
     const state = new Map<number, TextureState>();
     for (const [handle, texture] of this.#textures) {
@@ -618,10 +630,7 @@ export class Tri2dRenderer {
         });
         this.#textureBytes += operation.pixels.byteLength;
       } else if (operation.kind === 'texture-update') {
-        const texture = this.#textures.get(operation.handle);
-        if (texture === undefined) {
-          throw new Error('Tri2D texture state diverged');
-        }
+        const texture = this.#getTexture(operation.handle);
         gl.bindTexture(gl.TEXTURE_2D, texture.texture);
         gl.texSubImage2D(
           gl.TEXTURE_2D,
@@ -635,18 +644,12 @@ export class Tri2dRenderer {
           operation.pixels,
         );
       } else if (operation.kind === 'texture-destroy') {
-        const texture = this.#textures.get(operation.handle);
-        if (texture === undefined) {
-          throw new Error('Tri2D texture state diverged');
-        }
+        const texture = this.#getTexture(operation.handle);
         gl.deleteTexture(texture.texture);
         this.#textures.delete(operation.handle);
         this.#textureBytes -= texture.bytes;
       } else {
-        const texture = this.#textures.get(operation.handle);
-        if (texture === undefined) {
-          throw new Error('Tri2D texture state diverged');
-        }
+        const texture = this.#getTexture(operation.handle);
         gl.bindTexture(gl.TEXTURE_2D, texture.texture);
         gl.scissor(
           operation.clipX,

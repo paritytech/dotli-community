@@ -26,15 +26,15 @@ const REQUEST_ID_PREFIX = 'dotli-jam-peers:';
 const REQUEST_ID_BYTES = REQUEST_ID_PREFIX.length + 32;
 const textDecoder = new TextDecoder();
 
-export interface HostPermissionPort {
+export type HostPermissionPort = {
   postMessage(message: unknown, transfer: Transferable[]): void;
-}
+};
 
-export interface JamPeersPermissionRequesterOptions {
+export type JamPeersPermissionRequesterOptions = {
   /** Override only for deterministic tests; production probes the browser global. */
   webTransportAvailable?: boolean;
   onWebTransportUnavailable?: () => void;
-}
+};
 
 /**
  * Byte range of the SCALE `str` request id heading a wire frame, or `null`
