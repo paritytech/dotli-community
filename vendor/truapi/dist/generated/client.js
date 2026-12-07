@@ -7,7 +7,7 @@ import * as W from './wire-table.js';
 export { ResultAsync, SubscriptionError };
 export const TRUAPI_VERSION = 3;
 export const TRUAPI_CODEC_VERSION = 3;
-export const TRUAPI_WIRE_SCHEMA_HASH = "23cbc2eeec8fac84";
+export const TRUAPI_WIRE_SCHEMA_HASH = "8dd6e298e9ade59e";
 function toSubscriptionError(error) {
     if (error instanceof SubscriptionError)
         return error;
@@ -1548,12 +1548,26 @@ export class PaymentClient {
     topUp(request, options) {
         return this.#transport.request({
             ids: W.PAYMENT_TOP_UP,
-            payload: T.VersionedHostPaymentTopUpRequest.enc({ tag: "V1", value: request }),
+            payload: T.VersionedHostPaymentTopUpRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostPaymentTopUpResponse, S.CallError(T.VersionedHostPaymentTopUpError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
             },
+        });
+    }
+    /**
+     * Follow a top-up started with `top_up` under `id`, until it reaches a
+     * terminal status: `Claimed { finalized: true }`, `ClaimedPartially` or
+     * `NotClaimed`.
+     */
+    topUpStatusSubscribe({ request }) {
+        return createObservable({
+            transport: this.#transport,
+            ids: W.PAYMENT_TOP_UP_STATUS_SUBSCRIBE,
+            payload: T.VersionedHostPaymentTopUpStatusSubscribeRequest.enc({ tag: "V1", value: request }),
+            decodeItem: (payload) => T.VersionedHostPaymentTopUpStatusSubscribeItem.dec(payload).value,
+            decodeInterrupt: interruptDecoder(S.CallError(T.VersionedHostPaymentTopUpStatusSubscribeError)),
         });
     }
 }

@@ -1002,6 +1002,17 @@ export const services = [
                 requestType: "host-payment-status-subscribe-request",
                 responseType: "host-payment-status-subscribe-item",
             },
+            {
+                name: "top_up_status_subscribe",
+                type: "subscription",
+                signature: "topUpStatusSubscribe(request: HostPaymentTopUpStatusSubscribeRequest): ObservableLike<HostPaymentTopUpStatusSubscribeItem, S.CallErrorValue<VersionedHostPaymentTopUpStatusSubscribeError>>",
+                docUrl: "api/payment/trait.Payment.html#method.top_up_status_subscribe",
+                description: "Follow a top-up started with `top_up` under `id`, until it reaches a\nterminal status: `Claimed { finalized: true }`, `ClaimedPartially` or\n`NotClaimed`.",
+                requestDescription: "HostPaymentTopUpStatusSubscribeRequest",
+                exampleSource: 'import { firstValueFrom, from } from "rxjs";\n\nconst id = "0x0101010101010101010101010101010101010101010101010101010101010101";\nconst status = await firstValueFrom(\n  from(truapi.payment.topUpStatusSubscribe({ request: { id } })),\n).catch((error) => error);\nconsole.log("top-up status:", status);',
+                requestType: "host-payment-top-up-status-subscribe-request",
+                responseType: "host-payment-top-up-status-subscribe-item",
+            },
         ],
     },
     {

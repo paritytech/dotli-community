@@ -334,6 +334,11 @@ export const PAYMENT_STATUS_SUBSCRIBE = {
     method: 3,
     kind: "subscription",
 };
+export const PAYMENT_TOP_UP_STATUS_SUBSCRIBE = {
+    trait: 9,
+    method: 4,
+    kind: "subscription",
+};
 export const PERMISSIONS_REQUEST_DEVICE_PERMISSION = {
     trait: 10,
     method: 0,

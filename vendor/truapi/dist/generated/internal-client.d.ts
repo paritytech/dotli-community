@@ -7,7 +7,7 @@ export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
 export declare const TRUAPI_VERSION: 3;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "23cbc2eeec8fac84";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "8dd6e298e9ade59e";
 /** Permission request methods. */
 declare class PermissionsClient {
     #private;

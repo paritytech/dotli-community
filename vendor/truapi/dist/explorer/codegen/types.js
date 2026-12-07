@@ -4967,28 +4967,38 @@ export const types = [
         id: "host-payment-top-up-error",
         name: "HostPaymentTopUpError",
         category: "payment",
-        definition: 'export type HostPaymentTopUpError =\n  | { tag: "InsufficientFunds"; value?: undefined }\n  | { tag: "InvalidSource"; value?: undefined }\n  | { tag: "PartialPayment"; value: { credited: bigint } }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
-        description: "Error from [`crate::api::Payment::top_up`].\n\nSee [RFC 0006].\n\n[RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94",
+        definition: 'export type HostPaymentTopUpError =\n  | { tag: "InvalidSource"; value?: undefined }\n  | { tag: "SourceBusy"; value?: undefined }\n  | { tag: "InvalidAmount"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n  | { tag: "AlreadyExists"; value?: undefined }\n  | { tag: "FundingNotServed"; value?: undefined }\n;',
+        description: "Error from [`crate::api::Payment::top_up`].",
         variants: [
-            {
-                name: "InsufficientFunds",
-                type: '{ tag: "InsufficientFunds"; value?: undefined }',
-                description: "The source account does not hold sufficient funds.",
-            },
             {
                 name: "InvalidSource",
                 type: '{ tag: "InvalidSource"; value?: undefined }',
-                description: "The source account was not found or is invalid.",
+                description: "The source key is malformed, or the source was not found.",
             },
             {
-                name: "PartialPayment",
-                type: '{ tag: "PartialPayment"; value: { credited: bigint } }',
-                description: "Some coins were claimed but the total fell short of the requested amount.",
+                name: "SourceBusy",
+                type: '{ tag: "SourceBusy"; value?: undefined }',
+                description: "Another top-up from the same source is still running.",
+            },
+            {
+                name: "InvalidAmount",
+                type: '{ tag: "InvalidAmount"; value?: undefined }',
+                description: "The amount is zero.",
             },
             {
                 name: "Unknown",
                 type: '{ tag: "Unknown"; value: { reason: string } }',
                 description: "Catch-all.",
+            },
+            {
+                name: "AlreadyExists",
+                type: '{ tag: "AlreadyExists"; value?: undefined }',
+                description: "A top-up with this id already exists.",
+            },
+            {
+                name: "FundingNotServed",
+                type: '{ tag: "FundingNotServed"; value?: undefined }',
+                description: "The funding session named is not open and served by this worker for\ninbound funds.",
             },
         ],
     },
@@ -4996,7 +5006,7 @@ export const types = [
         id: "host-payment-top-up-request",
         name: "HostPaymentTopUpRequest",
         category: "payment",
-        definition: "export interface HostPaymentTopUpRequest {\n  into?: number;\n  amount: bigint;\n  source: PaymentTopUpSource;\n}",
+        definition: "export interface HostPaymentTopUpRequest {\n  into?: number;\n  amount: bigint;\n  source: PaymentTopUpSource;\n  id: HexString;\n  funding?: string;\n}",
         description: "Request to top up the product payment balance.",
         fields: [
             {
@@ -5013,6 +5023,83 @@ export const types = [
                 name: "source",
                 type: "PaymentTopUpSource",
                 description: "Funding source for the top-up.",
+            },
+            {
+                name: "id",
+                type: "HexString",
+                description: "Caller-chosen id the top-up's status is followed by. Reusing one is\nrefused with `AlreadyExists`, which makes a retried call safe.",
+            },
+            {
+                name: "funding",
+                type: "string | undefined",
+                description: "The funding session this top-up credits, when a funding provider's\nworker starts it for one it serves.",
+            },
+        ],
+    },
+    {
+        id: "host-payment-top-up-status-subscribe-error",
+        name: "HostPaymentTopUpStatusSubscribeError",
+        category: "payment",
+        definition: 'export type HostPaymentTopUpStatusSubscribeError =\n  | { tag: "TopUpNotFound"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        description: "Error from [`crate::api::Payment::top_up_status_subscribe`].",
+        variants: [
+            {
+                name: "TopUpNotFound",
+                type: '{ tag: "TopUpNotFound"; value?: undefined }',
+                description: "No top-up with this id for the calling product.",
+            },
+            {
+                name: "Unknown",
+                type: '{ tag: "Unknown"; value: { reason: string } }',
+                description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "host-payment-top-up-status-subscribe-item",
+        name: "HostPaymentTopUpStatusSubscribeItem",
+        category: "payment",
+        definition: 'export type HostPaymentTopUpStatusSubscribeItem =\n  | { tag: "Detecting"; value?: undefined }\n  | { tag: "Claiming"; value?: undefined }\n  | { tag: "Claimed"; value: { finalized: boolean } }\n  | { tag: "ClaimedPartially"; value: { actualClaimed: bigint } }\n  | { tag: "NotClaimed"; value?: undefined }\n;',
+        description: "Progress of a top-up. `Claimed { finalized: true }`, `ClaimedPartially` and\n`NotClaimed` are terminal, and stay readable after the top-up ends.",
+        variants: [
+            {
+                name: "Detecting",
+                type: '{ tag: "Detecting"; value?: undefined }',
+                description: "Waiting for the source's funds to be seen.",
+            },
+            {
+                name: "Claiming",
+                type: '{ tag: "Claiming"; value?: undefined }',
+                description: "Claiming the funds into the balance.",
+            },
+            {
+                name: "Claimed",
+                type: '{ tag: "Claimed"; value: { finalized: boolean } }',
+                description: "The full amount was claimed.",
+            },
+            {
+                name: "ClaimedPartially",
+                type: '{ tag: "ClaimedPartially"; value: { actualClaimed: bigint } }',
+                description: "Less than the requested amount was claimed, such as when an amount\nbelow the smallest coin denomination remains.",
+            },
+            {
+                name: "NotClaimed",
+                type: '{ tag: "NotClaimed"; value?: undefined }',
+                description: "Nothing was claimed.",
+            },
+        ],
+    },
+    {
+        id: "host-payment-top-up-status-subscribe-request",
+        name: "HostPaymentTopUpStatusSubscribeRequest",
+        category: "payment",
+        definition: "export interface HostPaymentTopUpStatusSubscribeRequest {\n  id: HexString;\n}",
+        description: "Request to follow one top-up.",
+        fields: [
+            {
+                name: "id",
+                type: "HexString",
+                description: "Id the top-up was started with.",
             },
         ],
     },
@@ -9987,6 +10074,59 @@ export const types = [
                 name: "language_tag",
                 type: "string",
                 description: "BCP 47 language tag, such as `en`, `pt-BR` or `zh-Hans`. The set is\nopen: a product that does not ship the tag chooses its own fallback.",
+            },
+        ],
+    },
+    {
+        id: "v-01-host-payment-top-up-error",
+        name: "V01HostPaymentTopUpError",
+        category: "payment",
+        definition: 'export type V01HostPaymentTopUpError =\n  | { tag: "InsufficientFunds"; value?: undefined }\n  | { tag: "InvalidSource"; value?: undefined }\n  | { tag: "PartialPayment"; value: { credited: bigint } }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        description: "Error from [`crate::api::Payment::top_up`].\n\nSee [RFC 0006].\n\n[RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94",
+        variants: [
+            {
+                name: "InsufficientFunds",
+                type: '{ tag: "InsufficientFunds"; value?: undefined }',
+                description: "The source account does not hold sufficient funds.",
+            },
+            {
+                name: "InvalidSource",
+                type: '{ tag: "InvalidSource"; value?: undefined }',
+                description: "The source account was not found or is invalid.",
+            },
+            {
+                name: "PartialPayment",
+                type: '{ tag: "PartialPayment"; value: { credited: bigint } }',
+                description: "Some coins were claimed but the total fell short of the requested amount.",
+            },
+            {
+                name: "Unknown",
+                type: '{ tag: "Unknown"; value: { reason: string } }',
+                description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "v-01-host-payment-top-up-request",
+        name: "V01HostPaymentTopUpRequest",
+        category: "payment",
+        definition: "export interface V01HostPaymentTopUpRequest {\n  into?: number;\n  amount: bigint;\n  source: PaymentTopUpSource;\n}",
+        description: "Request to top up the product payment balance.",
+        fields: [
+            {
+                name: "into",
+                type: "number | undefined",
+                description: "Optional purse selector. `None` means MAIN_PURSE.",
+            },
+            {
+                name: "amount",
+                type: "bigint",
+                description: "Amount to top up.",
+            },
+            {
+                name: "source",
+                type: "PaymentTopUpSource",
+                description: "Funding source for the top-up.",
             },
         ],
     },

@@ -2684,28 +2684,52 @@ export type VersionedHostPaymentStatusSubscribeRequest =
 export declare const VersionedHostPaymentStatusSubscribeRequest: S.Codec<VersionedHostPaymentStatusSubscribeRequest>;
 /** Versioned envelope for [`HostPaymentTopUpError`]. */
 export type VersionedHostPaymentTopUpError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostPaymentTopUpError;
 };
 export declare const VersionedHostPaymentTopUpError: S.Codec<VersionedHostPaymentTopUpError>;
 /** Versioned envelope for [`HostPaymentTopUpRequest`]. */
 export type VersionedHostPaymentTopUpRequest = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostPaymentTopUpRequest;
 };
 export declare const VersionedHostPaymentTopUpRequest: S.Codec<VersionedHostPaymentTopUpRequest>;
 /** Versioned envelope for [`HostPaymentTopUpResponse`]. */
 export type VersionedHostPaymentTopUpResponse = 
-/** Version 1 (no payload). */
+/** Version 2 (no payload). */
 {
-    tag: "V1";
+    tag: "V2";
     value?: undefined;
 };
 export declare const VersionedHostPaymentTopUpResponse: S.Codec<VersionedHostPaymentTopUpResponse>;
+/** Versioned envelope for [`HostPaymentTopUpStatusSubscribeError`]. */
+export type VersionedHostPaymentTopUpStatusSubscribeError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostPaymentTopUpStatusSubscribeError;
+};
+export declare const VersionedHostPaymentTopUpStatusSubscribeError: S.Codec<VersionedHostPaymentTopUpStatusSubscribeError>;
+/** Versioned envelope for [`HostPaymentTopUpStatusSubscribeItem`]. */
+export type VersionedHostPaymentTopUpStatusSubscribeItem = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostPaymentTopUpStatusSubscribeItem;
+};
+export declare const VersionedHostPaymentTopUpStatusSubscribeItem: S.Codec<VersionedHostPaymentTopUpStatusSubscribeItem>;
+/** Versioned envelope for [`HostPaymentTopUpStatusSubscribeRequest`]. */
+export type VersionedHostPaymentTopUpStatusSubscribeRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostPaymentTopUpStatusSubscribeRequest;
+};
+export declare const VersionedHostPaymentTopUpStatusSubscribeRequest: S.Codec<VersionedHostPaymentTopUpStatusSubscribeRequest>;
 /** Platform category a host runs on. */
 export type HostPlatform = "Web" | "Android" | "Ios" | "Desktop" | "Cli" | "Unknown";
 export declare const HostPlatform: S.Codec<HostPlatform>;
@@ -7221,7 +7245,7 @@ export declare const HostPaymentStatusSubscribeRequest: S.Codec<HostPaymentStatu
  *
  * [RFC 0006]: https://github.com/paritytech/triangle-js-sdks/pull/94
  */
-export type HostPaymentTopUpError = 
+export type V01HostPaymentTopUpError = 
 /** The source account does not hold sufficient funds. */
 {
     tag: "InsufficientFunds";
@@ -7246,9 +7270,9 @@ export type HostPaymentTopUpError =
         reason: string;
     };
 };
-export declare const HostPaymentTopUpError: S.Codec<HostPaymentTopUpError>;
+export declare const V01HostPaymentTopUpError: S.Codec<V01HostPaymentTopUpError>;
 /** Request to top up the product payment balance. */
-export interface HostPaymentTopUpRequest {
+export interface V01HostPaymentTopUpRequest {
     /** Optional purse selector. `None` means MAIN_PURSE. */
     into?: number;
     /** Amount to top up. */
@@ -7256,7 +7280,66 @@ export interface HostPaymentTopUpRequest {
     /** Funding source for the top-up. */
     source: PaymentTopUpSource;
 }
-export declare const HostPaymentTopUpRequest: S.Codec<HostPaymentTopUpRequest>;
+export declare const V01HostPaymentTopUpRequest: S.Codec<V01HostPaymentTopUpRequest>;
+/** Error from [`crate::api::Payment::top_up_status_subscribe`]. */
+export type HostPaymentTopUpStatusSubscribeError = 
+/** No top-up with this id for the calling product. */
+{
+    tag: "TopUpNotFound";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export declare const HostPaymentTopUpStatusSubscribeError: S.Codec<HostPaymentTopUpStatusSubscribeError>;
+/**
+ * Progress of a top-up. `Claimed { finalized: true }`, `ClaimedPartially` and
+ * `NotClaimed` are terminal, and stay readable after the top-up ends.
+ */
+export type HostPaymentTopUpStatusSubscribeItem = 
+/** Waiting for the source's funds to be seen. */
+{
+    tag: "Detecting";
+    value?: undefined;
+}
+/** Claiming the funds into the balance. */
+ | {
+    tag: "Claiming";
+    value?: undefined;
+}
+/** The full amount was claimed. */
+ | {
+    tag: "Claimed";
+    value: {
+        finalized: boolean;
+    };
+}
+/**
+ * Less than the requested amount was claimed, such as when an amount
+ * below the smallest coin denomination remains.
+ */
+ | {
+    tag: "ClaimedPartially";
+    value: {
+        actualClaimed: bigint;
+    };
+}
+/** Nothing was claimed. */
+ | {
+    tag: "NotClaimed";
+    value?: undefined;
+};
+export declare const HostPaymentTopUpStatusSubscribeItem: S.Codec<HostPaymentTopUpStatusSubscribeItem>;
+/** Request to follow one top-up. */
+export interface HostPaymentTopUpStatusSubscribeRequest {
+    /** Id the top-up was started with. */
+    id: HexString;
+}
+export declare const HostPaymentTopUpStatusSubscribeRequest: S.Codec<HostPaymentTopUpStatusSubscribeRequest>;
 /** The calling product's cards: the whole set on subscribe and after every change. */
 export interface HostPocketListSubscribeItem {
     /** Cards currently in Pocket for the calling product. */
@@ -8688,6 +8771,64 @@ export interface HostLocaleSubscribeItem {
     timeZone?: string;
 }
 export declare const HostLocaleSubscribeItem: S.Codec<HostLocaleSubscribeItem>;
+/** Error from [`crate::api::Payment::top_up`]. */
+export type HostPaymentTopUpError = 
+/** The source key is malformed, or the source was not found. */
+{
+    tag: "InvalidSource";
+    value?: undefined;
+}
+/** Another top-up from the same source is still running. */
+ | {
+    tag: "SourceBusy";
+    value?: undefined;
+}
+/** The amount is zero. */
+ | {
+    tag: "InvalidAmount";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+}
+/** A top-up with this id already exists. */
+ | {
+    tag: "AlreadyExists";
+    value?: undefined;
+}
+/**
+ * The funding session named is not open and served by this worker for
+ * inbound funds.
+ */
+ | {
+    tag: "FundingNotServed";
+    value?: undefined;
+};
+export declare const HostPaymentTopUpError: S.Codec<HostPaymentTopUpError>;
+/** Request to top up the product payment balance. */
+export interface HostPaymentTopUpRequest {
+    /** Optional purse selector. `None` means MAIN_PURSE. */
+    into?: number;
+    /** Amount to top up. */
+    amount: bigint;
+    /** Funding source for the top-up. */
+    source: PaymentTopUpSource;
+    /**
+     * Caller-chosen id the top-up's status is followed by. Reusing one is
+     * refused with `AlreadyExists`, which makes a retried call safe.
+     */
+    id: HexString;
+    /**
+     * The funding session this top-up credits, when a funding provider's
+     * worker starts it for one it serves.
+     */
+    funding?: string;
+}
+export declare const HostPaymentTopUpRequest: S.Codec<HostPaymentTopUpRequest>;
 /** Failure of a Host-owned Chat operation before a public update is available. */
 export type HostProductDeviceChatError = "NotConnected" | "AccessNotGranted" | "UserRejected" | "AllowanceRequired" | "PeerNotReady" | "OperationConflict" | "InvalidRequest" | "InvalidStatement" | "RecipientNotFound" | "InsufficientBalance" | "StorageUnavailable" | "NetworkUnavailable" | "OperationNotFound" | "AttachmentsUnavailable";
 export declare const HostProductDeviceChatError: S.Codec<HostProductDeviceChatError>;

@@ -323,6 +323,11 @@ export declare const PAYMENT_STATUS_SUBSCRIBE: {
     readonly method: 3;
     readonly kind: "subscription";
 };
+export declare const PAYMENT_TOP_UP_STATUS_SUBSCRIBE: {
+    readonly trait: 9;
+    readonly method: 4;
+    readonly kind: "subscription";
+};
 export declare const PERMISSIONS_REQUEST_DEVICE_PERMISSION: {
     readonly trait: 10;
     readonly method: 0;

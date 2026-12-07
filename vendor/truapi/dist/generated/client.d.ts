@@ -8,7 +8,7 @@ export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
 export declare const TRUAPI_VERSION: 3;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "23cbc2eeec8fac84";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "8dd6e298e9ade59e";
 /** Account lookup, aliasing, and proof generation. */
 export declare class AccountClient {
     #private;
@@ -553,6 +553,14 @@ export declare class PaymentClient {
     }): ObservableLike<T.HostPaymentStatusSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentStatusSubscribeError>>;
     /** Top up the user's payment balance. */
     topUp(request: T.HostPaymentTopUpRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostPaymentTopUpError>>;
+    /**
+     * Follow a top-up started with `top_up` under `id`, until it reaches a
+     * terminal status: `Claimed { finalized: true }`, `ClaimedPartially` or
+     * `NotClaimed`.
+     */
+    topUpStatusSubscribe({ request }: {
+        request: T.HostPaymentTopUpStatusSubscribeRequest;
+    }): ObservableLike<T.HostPaymentTopUpStatusSubscribeItem, S.CallErrorValue<T.VersionedHostPaymentTopUpStatusSubscribeError>>;
 }
 /** Permission request methods. */
 export declare class PermissionsClient {
