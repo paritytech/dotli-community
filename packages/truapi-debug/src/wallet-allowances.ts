@@ -5,21 +5,21 @@
 // decimal strings: they are never rounded through Number, and token decimals are never guessed.
 
 /** The finalized block one section was read at. Sections on different chains are not one atomic moment. */
-export interface AllowanceObservation {
+export type AllowanceObservation = {
   genesisHash: string;
   blockHash: string;
   blockNumber: number;
   specVersion: number;
   /** `Timestamp.Now` of the block, in Unix seconds, never the browser clock. */
   chainTimestamp: number;
-}
+};
 
 /** A section that could not be read is unknown, never zero. */
 export type AllowanceResult<T> =
   { status: 'available'; observation: AllowanceObservation; value: T } | { status: 'unavailable'; reason: string };
 
 /** Total PGAS balance of the product's default account, Index(0). Not a spendability promise. */
-export interface PgasBalanceSnapshot {
+export type PgasBalanceSnapshot = {
   /** `Pgas.PgasAssetId`, a decimal integer. */
   assetId: string;
   /** Null when the asset has no `Assets.Metadata`; the balance is then in base units only. */
@@ -29,7 +29,7 @@ export interface PgasBalanceSnapshot {
   derivationIndex: 0;
   /** Exact decimal base units. */
   balance: string;
-}
+};
 
 /** `TransactionStorage.Authorizations` of the product's dedicated Bulletin storage account. */
 export type BulletinQuota =
@@ -48,13 +48,13 @@ export type BulletinQuota =
       expiresAtBlock: number;
     };
 
-export interface WalletAllowanceSnapshot {
+export type WalletAllowanceSnapshot = {
   identityAccountId: string;
   networkSuffix: string;
   productId: string;
   pgasBalance: AllowanceResult<PgasBalanceSnapshot>;
   bulletinQuota: AllowanceResult<BulletinQuota>;
-}
+};
 
 /** A non-negative integer with digit grouping, or `Unavailable`. */
 export function formatInteger(value: string | number): string {

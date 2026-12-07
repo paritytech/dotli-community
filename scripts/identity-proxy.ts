@@ -32,17 +32,9 @@ function failure(status: number, message: string, allow?: string): Response {
 /** Only root and product shell origins may use this endpoint, never protocol (`host.`) or sandbox (`*.app.`) origins. */
 export async function handleIdentityProxy(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  if (url.hostname.startsWith('host.') || /(^|\.)app\./.test(url.hostname)) {
-    return failure(404, 'Not Found');
-  }
-  // Also reject sandbox callers targeting a shell origin. No CORS is exposed.
-  const origin = req.headers.get('Origin');
-  const site = req.headers.get('Sec-Fetch-Site');
-  if (
-    (origin !== null && origin !== `http://${url.host}` && origin !== `https://${url.host}`) ||
-    (site !== null && site !== 'same-origin' && site !== 'none')
-  ) {
-    return failure(403, 'Forbidden');
+  const refusal = checkIdentityOrigin(req, url);
+  if (refusal !== null) {
+    return refusal;
   }
   const route =
     /^\/__dotli-identity\/(paseo|testnet)\/(auth\/challenges|auth\/token|attester|usernames\/available|usernames)$/.exec(
@@ -65,49 +57,73 @@ export async function handleIdentityProxy(req: Request): Promise<Response> {
     return failure(413, 'Payload Too Large');
   }
 
-  let body: ArrayBuffer | undefined;
-  if (req.body !== null) {
-    const reader = (req.body as ReadableStream<Uint8Array>).getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    let timedOut = false;
-    // The timer can change this while a read is awaiting body bytes.
-    const hasTimedOut = (): boolean => timedOut;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      void reader.cancel().catch(() => undefined);
-    }, TIMEOUT_MS);
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (hasTimedOut()) {
-          return failure(408, 'Request Timeout');
-        }
-        if (done) {
-          break;
-        }
-        size += value.byteLength;
-        if (size > MAX_BODY_BYTES) {
-          void reader.cancel().catch(() => undefined);
-          return failure(413, 'Payload Too Large');
-        }
-        chunks.push(value);
-      }
-      const bytes = new Uint8Array(size);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      body = bytes.buffer;
-    } catch {
-      return failure(400, 'Invalid Request Body');
-    } finally {
-      clearTimeout(timer);
-      reader.releaseLock();
-    }
+  const body = await readIdentityBody(req);
+  if (body instanceof Response) {
+    return body;
   }
+  return forwardIdentityRequest(req, UPSTREAMS[network] + endpoint + url.search, body);
+}
 
+function checkIdentityOrigin(req: Request, url: URL): Response | null {
+  if (url.hostname.startsWith('host.') || /(^|\.)app\./.test(url.hostname)) {
+    return failure(404, 'Not Found');
+  }
+  // Also reject sandbox callers targeting a shell origin. No CORS is exposed.
+  const origin = req.headers.get('Origin');
+  const site = req.headers.get('Sec-Fetch-Site');
+  if (
+    (origin !== null && origin !== `http://${url.host}` && origin !== `https://${url.host}`) ||
+    (site !== null && site !== 'same-origin' && site !== 'none')
+  ) {
+    return failure(403, 'Forbidden');
+  }
+  return null;
+}
+
+async function readIdentityBody(req: Request): Promise<ArrayBuffer | Response | null> {
+  if (req.body === null) {
+    return null;
+  }
+  const reader = (req.body as ReadableStream<Uint8Array>).getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => {
+    timeout.abort();
+    void reader.cancel().catch(() => undefined);
+  }, TIMEOUT_MS);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (timeout.signal.aborted) {
+        return failure(408, 'Request Timeout');
+      }
+      if (done) {
+        break;
+      }
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        return failure(413, 'Payload Too Large');
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes.buffer;
+  } catch {
+    return failure(400, 'Invalid Request Body');
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
+  }
+}
+
+async function forwardIdentityRequest(req: Request, url: string, body: ArrayBuffer | null): Promise<Response> {
   const headers = new Headers();
   for (const name of REQUEST_HEADERS) {
     const value = req.headers.get(name);
@@ -117,10 +133,10 @@ export async function handleIdentityProxy(req: Request): Promise<Response> {
   }
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
-    const upstream = await fetch(UPSTREAMS[network] + endpoint + url.search, {
-      method,
+    const upstream = await fetch(url, {
+      method: req.method,
       headers,
-      body: method === 'POST' ? (body ?? null) : null,
+      body,
       redirect: 'manual',
       credentials: 'omit',
       cache: 'no-store',

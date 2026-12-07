@@ -7,16 +7,24 @@
           "P2PX3JU8FT.io.parity.polkadotapp.safety",
           "P2PX3JU8FT.io.parity.polkadotapp.develop"
         ],
-        "paths": ["*"],
-        "components": [{ "/": "/*" }]
+        "paths": ["NOT /p/*", "NOT /s/*", "*"],
+        "components": [
+          { "/": "/p/*", "exclude": true },
+          { "/": "/s/*", "exclude": true },
+          { "/": "/*" }
+        ]
       },
       {
         "appIDs": [
           "P2PX3JU8FT.io.parity.brevity",
           "P2PX3JU8FT.io.parity.brevity.dev"
         ],
-        "paths": ["*"],
-        "components": [{ "/": "/*" }]
+        "paths": ["NOT /p/*", "NOT /s/*", "*"],
+        "components": [
+          { "/": "/p/*", "exclude": true },
+          { "/": "/s/*", "exclude": true },
+          { "/": "/*" }
+        ]
       }
     ]
   }

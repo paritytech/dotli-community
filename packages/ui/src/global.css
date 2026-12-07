@@ -4,13 +4,17 @@
 /* Nothing here resets elements, each module resets its own. The chrome is dark only, data-theme is the
    product's preference. */
 
+/* Upright faces only. The few italic runs take the browser's slant, rather than a second set of files. */
+@import '@fontsource-variable/geist/wght.css';
+
 :root {
   --text-strong: #f4f4f5;
   --text: #dadbe0;
-  --text-secondary: #a9abb3;
-  --text-muted: #9ea1aa;
+  /* Secondary and muted text keep Lc 75 on the popover surface, so hierarchy comes from size and weight. */
+  --text-secondary: #d4d5db;
+  --text-muted: #d4d5db;
   --text-faint: #80838a;
-  --bg-page: #0b0c0f;
+  --bg-page: var(--chrome-bottom);
   --surface: #1a1b20;
   --fill-subtle: rgba(255, 255, 255, 0.04);
   --fill: rgba(255, 255, 255, 0.07);
@@ -22,11 +26,11 @@
   --inverse-bg-hover: #ffffff;
   --inverse-fg: #0b0c0f;
   --danger: var(--chrome-err-text);
-  --neutral-solid: #8c8f98;
+  --neutral-solid: #a9abb3; /* icons, Lc 45 or more */
 
-  /* Global because chat/custom-styles.ts writes them into a product's custom chat message inline styles. */
+  /* Global because an app writes them into a product's custom chat message inline styles. */
   --chat-fg-primary: #f4f4f5;
-  --chat-fg-secondary: #a9abb3;
+  --chat-fg-secondary: #d4d5db;
   --chat-fg-tertiary: #83868e;
   --chat-bg-surface-main: #1a1b20;
   --chat-bg-surface-container: rgba(255, 255, 255, 0.07);
@@ -34,6 +38,23 @@
   --chat-fg-success: var(--chrome-ok-text);
   --chat-fg-error: var(--chrome-err-text);
   --chat-fg-warning: var(--chrome-warn-text);
+  /* The host's own chat, which products never paint with. */
+  --chat-bg-panel: #0b0c0f;
+  --chat-bg-control: #404249;
+  --chat-fg-placeholder: #a9abb3; /* Lc 45 or more on --chat-bg-control */
+  --chat-line: #404249;
+  /* One pair for every contact that has no icon of its own. */
+  --chat-bg-avatar: #7c3aed;
+  --chat-fg-avatar: #ede9fe;
+  /* The user's own messages, light on the dark panel. */
+  --chat-bg-own: #ffffff;
+  --chat-fg-own: #0b0c0f;
+  --chat-fg-own-muted: #6b6e76;
+  /* The send button and the unread counts, dark marks on a light fill. */
+  --chat-bg-send: #e0e0e0;
+  --chat-bg-send-hover: #ffffff;
+  --chat-bg-unread: #ececec;
+  --chat-fg-inverted: #080808;
 
   /* `viewport-fit=cover` needs an inset per edge. Inline styles set from JS repeat the px fallback,
      because they do not ship with this file. */
@@ -73,6 +94,8 @@
   --chrome-top: rgba(44, 46, 52, 0.97);
   --chrome-bottom: rgba(18, 19, 23, 0.98);
   --chrome-glass: linear-gradient(180deg, var(--chrome-top) 0%, var(--chrome-bottom) 100%);
+  /* The glass at its 25% stop, flat, for floating surfaces and sheets. */
+  --chrome-surface: color-mix(in srgb, var(--chrome-top) 75%, var(--chrome-bottom));
   --chrome-blur: blur(32px) saturate(150%);
   --chrome-solid: #282a30;
   --chrome-well: rgba(0, 0, 0, 0.3);
@@ -110,6 +133,9 @@
   --chrome-danger-fill: color-mix(in srgb, var(--chrome-err) var(--chrome-tint), transparent);
   --chrome-danger-fill-strong: color-mix(in srgb, var(--chrome-err) var(--chrome-tint-strong), transparent);
   --chrome-danger-ring: color-mix(in srgb, var(--chrome-err) 45%, transparent);
+  --chrome-warn-fill: color-mix(in srgb, var(--chrome-warn) 12%, transparent);
+  --chrome-warn-ring: color-mix(in srgb, var(--chrome-warn) 30%, transparent);
+  --chrome-info-fill: color-mix(in srgb, var(--chrome-info) 12%, transparent);
   --chrome-danger-text: #ffdad7; /* Lc 75 on --chrome-danger-fill-strong */
 
   --chrome-shadow-pop:
@@ -167,28 +193,34 @@
 
 /* 44 px is the touch minimum. */
 :root {
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* From 16 px up, each size sits on a brand grid step, and the ratios are those steps' line heights. The
+     smaller sizes are the app's own. */
   --fs-label: 11px;
   --fs-caption: 12px;
   --fs-small: 13px;
   --fs-body: 14px;
-  --fs-title: 15px;
+  --fs-title: 16px;
+  /* The Beta tag's type. */
+  --fs-tag: 8px;
   /* A popover's or prompt's title, the title size on phones. */
   --fs-pop-title: 14px;
-  --fs-title-lg: 17px;
-  --fs-h2: 20px;
+  --fs-title-lg: 18px;
+  --fs-h2: 18px;
   --fs-h1: 24px;
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
-  --lh-tight: 1.3;
-  --lh-body: 1.5;
+  --lh-heading: 1.14;
+  --lh-tight: 1.29;
+  --lh-body: 1.44;
   --ls-caps: 0.08em;
   --ls-tight: -0.01em;
 
   --sp-hair: 2px;
   --sp-1: 4px;
+  --sp-1_5: 6px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
@@ -206,7 +238,7 @@
   --r-xl: 28px;
   --r-full: 999px;
 
-  --h-chip: 20px;
+  --h-chip: 18px;
   --h-row-xs: 24px;
   --h-row-sm: 32px;
   --h-control-sm: 36px;
@@ -229,7 +261,7 @@
   --r-pop: 20px;
   /* Phones' toasts are full width. */
   --w-toast: 340px;
-  --w-landing: 300px;
+  --w-landing: 400px;
 
   --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.08);
   --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
@@ -271,7 +303,7 @@ body {
   margin: 0;
   background: var(--bg-page);
   color: var(--text);
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
   /* macOS's default smoothing draws light text on the dark chrome a weight heavier than designed. */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

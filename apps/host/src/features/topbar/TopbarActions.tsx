@@ -1,0 +1,35 @@
+// Copyright 2026 Parity Technologies (UK) Ltd.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { JSX } from '@solidjs/web';
+import { ActionGroup, type ActionGroupMorph, type MoreIds } from '@dotli/ui';
+
+/** The topbar's More, which the page's tests and stories address. */
+export const TOPBAR_MORE: MoreIds = { buttonId: 'more-button', menuId: 'more-popover' };
+
+export type TopbarActionsProps = {
+  network: JSX.Element;
+  chat: JSX.Element;
+  permissions: JSX.Element;
+  settings: JSX.Element;
+  account: JSX.Element;
+  /** The group's room, or undefined to take the group's own width. The bar knows better on a content-sized pill. */
+  room: (group: HTMLElement, row: HTMLElement | null) => number | undefined;
+  /** The bar's own morph, during which the group waits and measures once it ends. */
+  morph: ActionGroupMorph;
+};
+
+/**
+ * The topbar's action group, led by `network`, the network button, then `chat`, `permissions` and `settings`, and
+ * ending with `account`, the account button, which never collapses into More.
+ */
+export function TopbarActions(props: TopbarActionsProps): JSX.Element {
+  return (
+    <ActionGroup id="topbar-actions" more={TOPBAR_MORE} room={props.room} morph={props.morph} end={props.account}>
+      {props.network}
+      {props.chat}
+      {props.permissions}
+      {props.settings}
+    </ActionGroup>
+  );
+}

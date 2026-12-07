@@ -6,7 +6,7 @@ import type { PlaywrightTestConfig } from '@playwright/test';
 const PORT = '5173';
 
 export const previewServer = {
-  command: 'node ../../../../scripts/preview-server.ts',
+  command: 'node ../../../../scripts/previewServer.ts',
   url: `http://localhost:${PORT}`,
   reuseExistingServer: true,
   timeout: 30_000,
@@ -17,7 +17,6 @@ export const baseConfig: PlaywrightTestConfig = {
     browserName: 'chromium',
     channel: process.env['CHANNEL'],
     headless: process.env['HEADED'] !== '1',
-    bypassCSP: true,
     launchOptions: {
       slowMo: process.env['SLOWMO'] !== undefined && process.env['SLOWMO'] !== '' ? Number(process.env['SLOWMO']) : 0,
     },

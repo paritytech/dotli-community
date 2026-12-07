@@ -1,0 +1,11 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* Leaves the pill's layout as if the shield were its own child. */
+.anchor {
+  display: contents;
+}
+
+.card {
+  width: var(--w-pop-md);
+}

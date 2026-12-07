@@ -4,7 +4,8 @@
 .layer {
   position: fixed;
   inset: 0;
-  z-index: 3000;
+  /* The stack sets the depth, so a layer opened later paints over one mounted later in the page. */
+  z-index: calc(3000 + var(--layer-depth, 0));
   box-sizing: border-box;
   /* Not `hidden`, which is still a scroll container: iOS Safari scrolls it to reveal focus in a sheet still below
      the frame, and the sheet then rests that far up. */
@@ -31,16 +32,26 @@
 .layer[data-layout='sheet'] .scrim {
   bottom: var(--content-bottom);
 }
-.layer[data-layout='topbar-end'] {
-  display: block;
+/* Beside the page on the right, with no scrim, under the floating layers and over the bar. It passes presses through
+   to the page around its frame. The frame insets itself, so its slide out can clear the inset. */
+.layer[data-layout='side'] {
+  left: auto;
+  z-index: 1100;
+  place-items: stretch end;
+  pointer-events: none;
 }
-.layer[data-layout='topbar-end']:not([data-open]) {
+.layer[data-layout='side'] .scrim {
   display: none;
 }
+.layer[data-layout='topbar-end'][data-open] {
+  display: block;
+}
 
+/* Under the layer's content, which then needs no position of its own to paint above it. */
 .scrim {
   position: fixed;
   inset: 0;
+  z-index: -1;
   background: var(--chrome-scrim);
   opacity: 0;
   transition: opacity var(--dur) var(--ease-out);
@@ -68,7 +79,7 @@
   }
 }
 /* A hand-off's leaving frame plays no exit, so it keeps no `display` through one. */
-.layer[data-handoff]:not([data-open]) {
+.layer[data-handoff] {
   transition: none;
 }
 

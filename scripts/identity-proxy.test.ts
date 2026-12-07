@@ -8,10 +8,10 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { handleIdentityProxy, handleNodeIdentityProxy, IDENTITY_PROXY_PREFIX } from './identity-proxy.ts';
 
-interface UpstreamCall {
+type UpstreamCall = {
   url: string;
   init: RequestInit;
-}
+};
 
 let calls: UpstreamCall[];
 let upstream: () => Response;
@@ -294,11 +294,11 @@ describe('identity proxy headers', () => {
   });
 });
 
-interface NodeRequest {
+type NodeRequest = {
   method: string;
   headers: Record<string, string>;
   body?: string;
-}
+};
 
 /** node:http rather than fetch, which these tests replace, and which would not let the Host header through. */
 function send(port: number, path: string, { method, headers, body }: NodeRequest): Promise<number> {
