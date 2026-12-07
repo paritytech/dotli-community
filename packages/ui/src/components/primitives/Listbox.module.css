@@ -1,0 +1,201 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The floating layer draws the surface, so this lays out only what is inside it. */
+.layer {
+  flex-direction: column;
+  width: max-content;
+  min-width: max(var(--layer-anchor-width, 0px), 200px);
+  max-width: var(--w-pop-md);
+  max-height: min(312px, var(--layer-room, 100dvh));
+  padding: var(--sp-1_5);
+}
+.layer[data-open] {
+  display: flex;
+}
+/* The options scroll on their own, so the status row stays in view below them. */
+.list {
+  --fade-size: 24px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* While the options overflow, the bottom row fades out, so a cut row reads as more to scroll to. The fade follows the
+   list's own scroll: it is gone at the end, and a list that fits has no scroll timeline, so it never fades. */
+@property --list-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@supports (animation-timeline: scroll()) {
+  .list {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--list-fade)), transparent);
+    animation: list-end linear both;
+    animation-timeline: scroll(self);
+    animation-range: calc(100% - var(--fade-size)) 100%;
+  }
+}
+/* Without scroll timelines the fade stays while the options overflow, and room after the last one lets it scroll
+   clear of the fade, by the arrow keys too. */
+@supports not (animation-timeline: scroll()) {
+  .list[data-overflows] {
+    padding-bottom: var(--fade-size);
+    scroll-padding-bottom: var(--fade-size);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-size)), transparent);
+  }
+}
+@keyframes list-end {
+  from {
+    --list-fade: var(--fade-size);
+  }
+  to {
+    --list-fade: 0px;
+  }
+}
+.status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 40px;
+  padding: 0 var(--sp-3);
+  color: var(--chrome-text-muted);
+  font: var(--fw-regular) var(--fs-body) / var(--lh-tight) var(--font-sans);
+}
+.status > .spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 40px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-sm);
+  color: inherit;
+  font: var(--fw-regular) var(--fs-body) / 1 var(--font-sans);
+  cursor: pointer;
+}
+/* The check alone marks the chosen option, so the fill only follows the arrow keys and the pointer. */
+.option[aria-selected='true'] {
+  background: var(--chrome-fill);
+}
+@media (hover: hover) {
+  .option:hover {
+    background: var(--chrome-fill);
+  }
+  .option:hover .detail {
+    color: var(--chrome-text);
+  }
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  /* Taller than the glyphs, or the overflow the ellipsis needs cuts off their descenders. */
+  line-height: var(--lh-tight);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.detail {
+  color: var(--chrome-text-muted);
+}
+/* The fill lowers the muted text's contrast, so a filled row, active or under the pointer, reads its detail at full
+   strength. */
+.option[aria-selected='true'] .detail {
+  color: var(--chrome-text);
+}
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--chrome-text-muted);
+}
+.end svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--chrome-text-muted);
+}
+.check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--chrome-text);
+}
+.heading {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1_5);
+  font-family: var(--font-sans);
+}
+.group {
+  margin: 0;
+  padding: 0;
+}
+/* Shown on every row that has it, since a touch screen has no hover to reveal it. */
+.remove {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-full);
+  color: var(--chrome-text-muted);
+  cursor: pointer;
+}
+/* Stronger than the row's own fill, which shows under it while the row is active or hovered. */
+.remove:active {
+  background: var(--chrome-fill-strong);
+}
+@media (hover: hover) {
+  .remove:hover {
+    background: var(--chrome-fill-strong);
+    color: var(--chrome-text);
+  }
+}
+.removeIcon {
+  width: 14px;
+  height: 14px;
+}
+/* On a phone --w-pop-md is wider than a narrow screen, so the list keeps to its anchor's width
+   and the text ellipsizes. */
+@media (max-width: 560px) {
+  .layer {
+    width: max(var(--layer-anchor-width, 0px), 200px);
+    min-width: 0;
+    max-width: none;
+    max-height: min(342px, var(--layer-room, 100dvh));
+  }
+  .status,
+  .option {
+    font-size: var(--fs-title);
+  }
+  .option {
+    height: var(--h-control);
+  }
+  .icon,
+  .end svg {
+    width: 20px;
+    height: 20px;
+  }
+  .remove {
+    width: var(--h-control-sm);
+    height: var(--h-control-sm);
+  }
+  .removeIcon {
+    width: 16px;
+    height: 16px;
+  }
+}

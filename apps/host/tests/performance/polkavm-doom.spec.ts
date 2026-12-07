@@ -4,13 +4,14 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { seedBackend, type Backend } from '../functional/fixtures/settings.js';
+import { assertPolkaVmContract, observeSandboxContract } from '../functional/helpers/polkavm-contract.js';
 
 const PORT = process.env['PERF_PORT'] ?? '5173';
 const DOOM_URL = `http://doom.localhost:${PORT}/`;
 const QUAKE_URL = `http://quake.localhost:${PORT}/`;
 const DUKE_URL = `http://duke.localhost:${PORT}/`;
 
-interface DoomMetrics {
+type DoomMetrics = {
   backend: string | null;
   cacheHit: boolean;
   translationMs: number;
@@ -25,7 +26,7 @@ interface DoomMetrics {
   updateMaxMs: number;
   audioChunks: number;
   audioSamples: number;
-}
+};
 
 async function readMetrics(canvas: Locator): Promise<DoomMetrics> {
   const number = async (name: string): Promise<number> => Number((await canvas.getAttribute(name)) ?? 0);
@@ -54,14 +55,17 @@ async function launchDoom(page: Page, backend: Backend = 'rpc-gateway'): Promise
 
 test('doom.paseo receives its required App v2 manifest over smoldot', async ({ page }) => {
   test.setTimeout(180_000);
+  await observeSandboxContract(page, DOOM_URL);
   await launchDoom(page, 'smoldot-direct');
 
   const productFrame = page.locator('iframe[src*="doom.app.localhost"]');
-  await expect(productFrame).toHaveAttribute('src', /[?&]executableManifest=/, {
+  await assertPolkaVmContract(productFrame, {
+    label: 'doom.paseo',
     timeout: 120_000,
+    chainBackend: 'smoldot-direct',
   });
 
-  const canvas = page.frameLocator('iframe[src*="doom.app.localhost"]').locator('#dotli-polkavm-canvas');
+  const canvas = productFrame.contentFrame().locator('#dotli-polkavm-canvas');
   await expect(canvas).toHaveAttribute('data-polkavm-ready', 'true', {
     timeout: 60_000,
   });

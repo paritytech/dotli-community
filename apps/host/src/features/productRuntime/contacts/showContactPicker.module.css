@@ -1,0 +1,47 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.choices {
+  display: grid;
+  gap: var(--sp-2);
+  max-block-size: min(40dvh, 20rem);
+  overflow-y: auto;
+}
+
+.choices button {
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--h-control);
+  padding-block: var(--sp-2);
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: var(--h-control);
+  padding-inline: var(--sp-2);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.choice[hidden] {
+  display: none;
+}
+
+.search {
+  min-block-size: var(--h-control);
+  border-radius: var(--r-full);
+  padding-inline: var(--sp-4);
+  color: var(--chrome-text);
+  background: var(--chrome-well);
+}
+
+.selection {
+  margin: 0;
+  color: var(--chrome-text-muted);
+  font-size: var(--fs-caption);
+}

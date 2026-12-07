@@ -4,9 +4,11 @@
 /// <reference types="node" />
 
 import { defineConfig } from 'eslint/config';
-import { config } from '@config/eslint/vite';
+import { config, importBans, onlyAllowedScopes } from '@config/eslint/vite';
 
 export default defineConfig([
+  // `trinity-stack` writes its own module there, which the stacks are not read through.
+  { ignores: ['.trinity/'] },
   ...config,
   {
     languageOptions: {
@@ -15,4 +17,10 @@ export default defineConfig([
       },
     },
   },
+  ...importBans([
+    onlyAllowedScopes(
+      ['@dotli/shared', '@config/eslint', '@config/vite'],
+      'config is configuration only, and takes nothing but the shared primitives and test helpers.',
+    ),
+  ]),
 ]);

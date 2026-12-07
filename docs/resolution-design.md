@@ -12,13 +12,9 @@
 
 ### Seity profile resolution
 
-Seity profile reads use `resolveSeitySlot` through the canonical iframe engine
-(`apps/protocol/src/engine.ts`) or the SharedWorker request handler. Both preserve
-the resolver sync deadline and serialize the slot's bigint version as a decimal
-string. Gateway mode instead calls `resolveSeitySlotViaRpc` directly. All three
-paths use the same pinned `withContract` registry reader; an unconfigured registry
-returns `null`. Profile resolution shares the canonical chain-pool lifecycle and
-stopped-chain recovery rather than maintaining a separate engine or RPC retry loop.
+Seity uses the page's selected resolver. The protocol frame and SharedWorker use the light-client engine.
+Gateway mode uses the host's Asset Hub connection. All three paths use the same registry reader
+and preserve the full 64-bit version. A network without a registry returns no slot.
 
 ## Appendix
 

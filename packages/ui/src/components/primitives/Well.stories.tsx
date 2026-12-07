@@ -3,10 +3,12 @@
 
 import { createSignal, For } from 'solid-js';
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
-import { expect, fn } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Field } from './Field.js';
 import { Switch } from './Switch.js';
-import { Callout, InfoIcon, KeyValue, Row, Well } from './Well.js';
+import { BanIcon } from '../icons/BanIcon.js';
+import { InfoIcon } from '../icons/InfoIcon.js';
+import { Callout, Row, RowNote, Well } from './Well.js';
 
 const meta = {
   title: 'Primitives/Well',
@@ -14,12 +16,13 @@ const meta = {
   component: Well,
   // Per story, since one node in the args would move between every well that shows it.
   args: { children: <></> },
-  argTypes: { layout: { control: 'inline-radio', options: ['plain', 'list', 'controls', 'kv', 'flush'] } },
+  argTypes: { layout: { control: 'inline-radio', options: ['plain', 'list', 'controls', 'flush'] } },
 } satisfies Meta<typeof Well>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** As a dotli user, I see plain content in a well. */
 export const Plain: Story = {
   render: args => (
     <Well {...args}>
@@ -28,11 +31,12 @@ export const Plain: Story = {
   ),
 };
 
+/** As a dotli user, I read labelled fields stacked in a list well. */
 export const List: Story = {
   args: { layout: 'list' },
   render: args => (
     <Well {...args}>
-      <Field label="Application" value="playground.dot" />
+      <Field label="App" value="playground.dot" />
       <Field label="Permission" value="Use your camera" />
     </Well>
   ),
@@ -40,6 +44,7 @@ export const List: Story = {
 
 const onCacheChange = fn<(enabled: boolean) => void>().mockName('onCacheChange');
 
+/** As a dotli user, I read each row label beside its control in a controls well. */
 export const Controls: Story = {
   args: { layout: 'controls' },
   render: args => (
@@ -55,34 +60,24 @@ export const Controls: Story = {
   ),
 };
 
-// The row only reports the press, so the owner copies and announces it.
-export const KeyValues: Story = {
-  render: () => {
-    const [status, setStatus] = createSignal('');
-    return (
-      <Well layout="kv">
-        <KeyValue k="Transport" v="Light client per tab" />
-        <KeyValue k="Version" v="0.6.0" />
-        <KeyValue
-          k="Commit"
-          v="4a879e54"
-          copyable
-          status={status()}
-          testId="kv-commit"
-          onClick={() => setStatus('Copied')}
-        />
-      </Well>
-    );
-  },
-  play: async ({ canvas, userEvent, step }) => {
-    await step('When I copy the commit with the keyboard', async () => {
-      canvas.getByRole('button', { name: 'Copy Commit 4a879e54' }).focus();
-      await userEvent.keyboard('{Enter}');
-    });
-    await step('Then the row announces it', async () => {
-      await expect(canvas.getByRole('status')).toHaveTextContent('Copied');
-    });
-  },
+/** As a dotli user, I read a warning about a row in a strip under it, and the last strip keeps the well round. */
+export const RowNotes: Story = {
+  args: { layout: 'controls' },
+  render: args => (
+    <Well {...args}>
+      <Row label="dotNS cache">
+        <Switch label="dotNS cache" checked onChange={onCacheChange} />
+      </Row>
+      <RowNote icon={BanIcon}>Turned off by the browser</RowNote>
+      <Row label="Archive cache">
+        <Switch label="Archive cache" checked onChange={onCacheChange} />
+      </Row>
+      <Row label="Worker cache">
+        <Switch label="Worker cache" checked={false} onChange={onCacheChange} />
+      </Row>
+      <RowNote icon={BanIcon}>Turned off by the browser</RowNote>
+    </Well>
+  ),
 };
 
 const PACKAGES = [
@@ -92,6 +87,7 @@ const PACKAGES = [
 ] as const;
 
 // Flush content brings its own padding, which the shell's stylesheet gives it and this story inlines.
+/** As a dotli user, I open and close a flush well section from its header button. */
 export const Flush: Story = {
   args: { layout: 'flush' },
   render: args => {
@@ -125,16 +121,24 @@ export const Flush: Story = {
           hidden={!open()}
           style={{ padding: '0 12px 10px', 'border-top': '1px solid var(--chrome-line)' }}
         >
-          <For each={PACKAGES}>{([name, version]) => <KeyValue k={name} v={version} dense />}</For>
+          <For each={PACKAGES}>
+            {([name, version]) => (
+              <div style={{ display: 'flex', 'justify-content': 'space-between' }}>
+                <span>{name}</span>
+                <code>{version}</code>
+              </div>
+            )}
+          </For>
         </div>
       </Well>
     );
   },
 };
 
+/** As a dotli user, I read a callout with an icon about what trusted providers see. */
 export const Callouts: Story = {
   render: () => (
-    <Callout icon={<InfoIcon />}>
+    <Callout icon={InfoIcon} testId="callout">
       Trusted providers see which chains you read. Light clients verify everything locally.
     </Callout>
   ),

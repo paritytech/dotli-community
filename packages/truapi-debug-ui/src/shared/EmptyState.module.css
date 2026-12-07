@@ -1,0 +1,18 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.empty {
+  padding: 32px 16px;
+  color: var(--td-fg-dim);
+  font-family: var(--td-font);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+/* A narrow panel stacks its panes, each short enough at the panel's least height to cut a deeper inset. */
+@container td-panel (max-width: 560px) {
+  .empty {
+    padding-block: 16px;
+  }
+}

@@ -12,7 +12,7 @@
 [![Polkadot](https://img.shields.io/badge/polkadot-ecosystem-E6007A?style=flat-square&logo=polkadot)](https://polkadot.com)
 
 A decentralized web browser that runs in your browser. Visit any Polkadot application with fully trustless, client-side
-resolution — no servers in the loop.
+resolution, with no servers in the loop.
 
 [Website](https://paseo.li) | [Report an Issue](https://github.com/paritytech/dotli-community/issues)
 
@@ -20,829 +20,287 @@ resolution — no servers in the loop.
 
 ---
 
-## How to access apps
+## How it works
 
-dotli resolves apps by **subdomain** — the `.dot` name is the host:
+The `.dot` name is the subdomain: `host-playground.paseo.li` opens `host-playground.dot`. The root `paseo.li` is a
+landing page with search and recent apps. You also log in there.
 
-| Format        | Example                            |
-| ------------- | ---------------------------------- |
-| **Subdomain** | `https://host-playground.paseo.li` |
-
-### Landing page
-
-When visiting the root (`paseo.li`), a landing page is shown with:
-
-- A **search bar** where users type an app name (a `.dot` suffix label is shown next to the input) and navigate
-- **Recently visited** apps shown as pill-shaped shortcuts (persisted in localStorage)
-- A **login** button in the top-right corner
-
-It is its own page (`landing.html`), with no topbar and no service worker. The topbar and the offline shell belong to
-the app pages (`index.html`) on each app's subdomain.
-
-## Architecture
-
-dotli uses a **two-build, per-product subdomain architecture** that separates concerns between the host shell and the
-app content layer:
-
-```
-name.paseo.li            Host build (topbar, dotns resolution, smoldot, bridge)
-                          Resolves name -> CID, iframes name.app.paseo.li with the CID
-                          threaded through the URL contract
-
-name.app.paseo.li        App build (CID from URL contract, content fetch, render)
-                          Reads CID from URL, fetches via bitswap/gateway, renders
+```mermaid
+flowchart LR
+  host["name.paseo.li: host build<br/>topbar, dotNS resolution, smoldot, bridge"]
+  app["name.app.paseo.li: app build<br/>content fetch, render"]
+  content["bitswap or IPFS gateway"]
+  host -- "sends the verified app contract to the sandbox after it authenticates the parent" --> app
+  app -- fetches --> content
 ```
 
-| URL                            | Role         | What happens                                                                            |
-| ------------------------------ | ------------ | --------------------------------------------------------------------------------------- |
-| `host-playground.paseo.li`     | Host shell   | Resolves `host-playground` via dotns, iframes `host-playground.app.paseo.li?cid=bafy..` |
-| `host-playground.app.paseo.li` | App content  | Reads CID from URL contract, fetches content, renders                                   |
-| `paseo.li`                     | Landing page | Search bar, recent apps                                                                 |
+1. **Resolve:** an in-browser [smoldot](https://github.com/paritytech/smoldot) light client reads the name's CID from
+   the dotNS contracts on Asset Hub Paseo.
+2. **Fetch:** the app origin loads the content from the
+   [Bulletin Chain](https://github.com/paritytech/polkadot-bulletin-chain) by bitswap or an IPFS gateway.
+3. **Render:** the app runs in a sandboxed iframe. The TrUAPI bridge gives it accounts and signing. It also gives it
+   chain connections and scoped storage.
 
-Each product gets its own `<label>.app.paseo.li` origin, so versions of the same product share an origin while different
-products stay isolated for SW/storage/security purposes.
-
-The iframe bridge deduplicates TrUAPI readiness retries by the SDK's public `connectionId`. Replacing an already-adopted
-port on a queued retry disconnects the product, so only a new connection identifier triggers reconnection. A genuine
-document reload supplies a new identifier. The existing source-window and origin checks still apply; the identifier is
-not an authority token. The PolkaVM sandbox creates a fresh identifier whenever it needs a new Host port, including
-in-page restarts. This reconnects even when the previous guest never used its port, rather than mistaking the new
-request for an ID-less legacy retry.
-
-### What it does
-
-1. **Resolves** `.dot` names via an in-browser [smoldot](https://github.com/paritytech/smoldot) light client connected
-   to Asset Hub Paseo, querying dotNS contracts.
-2. **Fetches** content from the [Bulletin Chain](https://github.com/paritytech/polkadot-bulletin-chain) via smoldot
-   `bitswap_v1_get` JSON-RPC or an IPFS gateway.
-3. **Renders** the content in a sandboxed iframe with the Rust-backed TrUAPI bridge, so loaded SPAs can request
-   accounts, sign transactions, connect to chains, and use scoped storage.
-4. **Runs** verified framebuffer PolkaVM products by translating `app.polkavm` to WebAssembly at load time inside a
-   worker, with a bounded interpreter fallback.
-
-```
-host-playground.paseo.li
-    -> Host: smoldot resolves dotNS -> IPFS CID
-    -> Host: iframes <label>.app.paseo.li with cid in URL contract
-    -> App:  fetches content via smoldot bitswap_v1_get or IPFS gateway
-    -> App:  renders dApp in sandboxed iframe with container bridge
+```mermaid
+sequenceDiagram
+  participant Host as host-playground.paseo.li
+  participant App as host-playground.app.paseo.li
+  Host->>Host: smoldot resolves dotNS to an IPFS CID
+  Host->>App: answers the sandbox's request for the app contract
+  App->>App: fetches content via smoldot bitswap_v1_get or an IPFS gateway
+  App->>App: renders the dApp in a sandboxed iframe with the container bridge
 ```
 
-Single-file apps are served as blob URLs. Multi-file SPAs (directories) are fetched as CAR archives, parsed, and served
-through a Service Worker that acts as a virtual file system.
+Key decisions:
 
-### What it doesn't do
+- **One origin per product** (`<label>.app.paseo.li`), so products are isolated from each other.
+- **Multi-file apps** are CAR archives, served by a Service Worker as a virtual file system.
+- **One TrUAPI bridge per product frame.** The app context replaces its own document with the dApp, so there is no extra
+  iframe level. Iframes the dApp nests are opaque to the host and share the product's core.
+- **Repeat web visits** render from the IndexedDB cache and re-resolve in the background. A changed CID shows **New
+  version available**. App v2 rechecks the executable record before selecting a runtime.
+- **The topbar shield** is green when the light client verified the page, orange when an RPC provider or gateway served
+  it.
 
-- It is **not** a wallet or key custodian. Per-app keys are derived on demand via HDKD soft derivation, and signing is
-  delegated to the connected Polkadot App session.
-- It does **not** run its own RPC servers or backends. Chain access is through an in-browser smoldot light client, and
-  dotNS records are read directly from the contract storage.
-- It does **not** pin or host content. Content is fetched from the Bulletin Chain or an IPFS gateway and served locally
-  per session.
-- It is **not** a production-hardened product. Treat it as a reference blueprint (see [Security](#security)).
+What it is not:
 
-## How resolution works
+- **Not a wallet.** Per-app keys are derived on demand. Polkadot App signs.
+- **No backends.** No RPC servers. No pinning or hosting.
+- **Not production-hardened.** See [Security](#security).
 
-1. Parse the label from the subdomain (`host-playground.paseo.li` -> `host-playground`)
-2. Compute the ENS-style namehash (`node`) of the name — the resolver tries `app.<label>.dot` first and falls back to
-   `<label>.dot`
-3. Read the `contenthash` bytes for `node` directly from the dotNS ContentResolver contract storage
-4. Decode the contenthash bytes to an IPFS CID (using `@ensdomains/content-hash`)
-5. Create an iframe to `<label>.app.paseo.li?cid=<cid>` which fetches and renders the content
+## PolkaVM apps
 
-All chain access is read-only storage reads through the smoldot light client — no RPC server needed. (An optional
-gateway backend reads the same storage over a public RPC node instead.)
+A verified App v2 record can declare either an HTML entrypoint or a PolkaVM application using runtime ABI 1. The host
+sends the verified executable manifest and matching content reference over the authenticated sandbox handshake, not in
+the URL. The sandbox verifies the archive and launches its declared runtime. A native launch never executes the
+package's HTML. It translates the program to WebAssembly in a worker, with a bounded interpreter fallback. Native apps
+are opt-in on `dot.li` and on by default on test sites. The **Native apps** switch applies the next time an app opens.
 
-The protocol client retries a resolver request once when its chainHead follow stopped, and both resolution backends
-rebuild their client after a stop rather than reading through a dead follow.
+The runtime supports framebuffer, Tri2D and WebGPU, along with keyboard, pointer, touch, motion, audio and file input.
+Supported games expose virtual controls on touch devices. Interrupted contacts release their controls without disturbing
+live keyboard, mouse or pen input. The host relays safe-area and keyboard insets to the current frame. Clipboard and
+camera operations stay on the host. The guest receives a scanned item, not the camera feed. Neither the guest ABI nor
+the sandbox contract replaces the matched TrUAPI wire SDK.
 
-## How multi-file SPAs work
+Apps register their file handlers at runtime. **Open file** and drag-and-drop appear only when an active registration
+accepts a file. Approved files stay on the device. A restart requested by the runtime keeps the selected file within the
+iframe. A fresh TrUAPI port gets its own execution without replacing the iframe or carrying over temporary grants.
+**Return to launcher** reopens the original archive. Imported files and app bytes are not attached to error reports.
 
-When a CID points to an IPFS directory (not a single file):
+`scripts/polkavm-runtime.lock.json` records the pinned distribution and checksums. Runtime files served under
+`/polkavm-runtime/` match `@parity/polkavm-browser-runtime` 0.3.2-rc.9, including the distribution's license and
+notices. Worker and Wasm URLs carry the asset hashes, and translation cache keys include the translator revision. The
+TrUAPI client and host are pinned separately in `vendor/truapi-host.lock.json`.
 
-1. The gateway returns a CAR (Content-Addressable aRchive) containing all files
-2. `archive.ts` parses the CAR using `@ipld/car` + `@ipld/dag-pb` + `ipfs-unixfs` to extract a file map
-3. The file map is sent to the app Service Worker via `postMessage`
-4. The iframe loads from `/dotli-app/index.html` — the SW intercepts all requests and serves files from the in-memory
-   archive
-5. Relative imports (`<script src="main.js">`, `<link href="styles.css">`) just work
+For local qualification, first install Playwright's Chromium and the pinned Rust/LLVM toolchain, then run:
 
-## How PolkaVM apps work
+```bash
+npm run prepare:polkavm-qualification
+VITE_NETWORKS=paseo-next-v2,previewnet VITE_APP_DEBUG=true npm run build
+npm run test:polkavm-qualification
+```
 
-An archive whose `manifest.json` declares `runtime.kind: "polkavm"` never executes package-owned HTML. The sandbox
-instead creates a host-owned canvas, loads the verified `app.polkavm` and immutable package assets, and translates the
-program to WebAssembly inside a worker. Keyboard, pointer, framebuffer, PCM-audio, asset, save, and UI integration
-traffic stays on the bounded PolkaVM runtime ABI 1. Guest Host requests use the neutral
-`host_frame_send`/`host_frame_poll` ABI; the browser worker exposes the same transport as
-`host-frame-request`/`host-frame-response` messages.
+Preparation builds the exact guest source pinned by
+`apps/host/tests/functional/fixtures/polkavm/qualification.lock.json`. Use `-- --source <clean-checkout>` to point it at
+a local copy of the same revision. The headed suite exercises the real SDK handshake and storage, rendering and audio,
+file consent, restart, foreground recovery and teardown. It does not qualify cartridge-save isolation or native hosts.
+The Doom performance gate samples presented frames over 30 seconds against the guest's 35-tic cadence rather than the
+debug panel's instantaneous FPS.
 
-Host-frame bytes use the canonical TrUAPI wire codec, currently version 3. Build guest clients against the SDK recorded
-in `vendor/truapi-host.lock.json`; runtime ABI 1 compatibility alone does not imply TrUAPI wire compatibility.
+More:
 
-App manifest v2 uses runtime ABI 1 with framebuffer, Tri2D, WebGPU Raster, and bounded capability negotiation; TrUAPI,
-MotionSample v1, text, IME, focus, and wheel input use the same pinned browser runtime as native Hosts. UI output v1
-applies cursor and IME-agent state in the sandbox. Clipboard text and HTTP(S) navigation cross an origin-checked parent
-channel; the Host consumes at most one command per trusted input while browser transient activation remains live, with a
-five-second upper bound to accommodate cold guest execution. It does not grant the app iframe clipboard permission.
-Guests request relative-pointer capture through the runtime; desktop Pointer Lock begins on the next primary click.
-
-Host-mediated camera input keeps the camera outside the guest iframe and does not reload the app when approved. Unlike a
-Rust permission callback, this host-side request explicitly commits **Always allow** and **Deny** to the canonical
-permission store. **Allow once** applies only to the current capture request; dismissing or cancelling a pending review
-stores no decision. Core permission callbacks remain return-only, so their own approval cannot invalidate the pending
-Rust prompt.
-
-The host relays safe-area and keyboard insets in physical pixels over an authenticated parent channel. Safe-area insets
-reserve only the titlebar and OS edges still inside the actual app frame: desktop apps retain their full-size canvas
-under the floating titlebar, while already-offset tablet/phone frames do not receive the same spacing twice. The
-host-owned Menu button, app menu and status text use that boundary in CSS pixels. The expanded titlebar band remains
-reserved while the bar folds or reveals, so controls do not jump during its animation.
-
-On coarse-pointer (touch) devices, a guest that declares keyboard and pointer input and requests capture gets host-owned
-FPS controls instead of requiring Pointer Lock. The left stick sends WASD movement/strafe keys; the right stick
-continuously sends relative look input. Buttons provide Fire (left mouse), Grapple (Q), Jump (Space), Reload (R),
-Start/Continue (Enter), and Run (Shift). These are standard key/button mappings, not new guest actions or a new ABI;
-their meaning remains guest-defined. Skyhook also uses R to restart.
-
-Contacts are independent, so movement, aiming, and firing can overlap. Cancelling one contact releases only its input;
-focus loss, backgrounding, resizing, and disabling controls release all held virtual input and stop aiming. Physical
-keyboard/mouse input remains independent of virtual holds. The default overlay respects safe-area insets and is absent
-on desktop-only devices and apps that do not request capture; ordinary apps continue receiving raw multi-touch records.
-Capture loss also releases contacts when the browser targets the document instead of the control. If the overlay is
-detached, all holds are released, including pending capture on stationary buttons. An empty native touch list recovers
-touch-owned controls when terminal PointerEvents are missing, without releasing mouse/pen holds or newer contacts.
-
-Halo (`halo.app.<host>`, WebGPU Raster) uses its own host-owned compatibility layout, following the same HID
-keyboard/pointer approach as Epoca's iOS SNES controls. **Controls** opens an Xbox-to-keyboard/pointer reference and an
-**On-screen buttons** toggle. Buttons start enabled on coarse-pointer devices, and can be enabled on mouse/pen devices
-without pretending they have touch hardware. The choice lasts for the current execution. This is not direct Gamepad API
-support: Steam Input users can map their controllers to the keys and mouse actions in the reference.
-
-Halo's left pad sends WASD and the right pad sends relative aim; its action buttons cover fire, grenade, jump, melee,
-use/reload, weapon change, crouch, zoom, the original White/Black buttons, Start and Back. When the guest releases
-capture for its menus, gameplay buttons give way to arrow-key navigation, Accept (Enter) and Back (Backspace). Mode
-changes release held input before changing bindings. The host app menu pauses and hides virtual controls. Halo's
-controls respect both the host-relayed safe area and browser safe-area insets; other games retain their existing layout.
-
-Apps register file handlers at runtime through `host_file_register`; manifest declarations do not authorize file
-delivery. The sandbox follows the current execution's `file-registrations` and exposes **Open file** and drag/drop only
-when ready. Packaged content starts normally without selecting a file. A guest `file-input-request` opens the app menu;
-the user clicks **Open file** to supply the browser activation required for the native picker. The host asks for
-explicit consent and routes the file to that execution's current registration, not to another product or a stale
-handler.
-
-After file approval, a host-owned loading overlay names the selected file. Once delivery is ready, the paused menu
-offers **Resume and load**. While waiting for Resume, the overlay explicitly reports paused loading, hides its spinner
-and removes the busy state; resuming restores the activity indicator. Reopening the menu during loading pauses that
-indicator again. The overlay clears when the guest presents new content after delivery. Restoring an old WebGPU/Tri2D
-surface on Resume does not finish loading. Guests that decode before switching levels must defer gameplay frames during
-preparation. Delivery rejection clears the overlay and keeps the recovery menu available. This is an activity indicator,
-not a percentage estimate of guest-side decoding.
-
-Inline and relaunch handlers receive bounded bytes. Stream handlers receive the original browser `Blob`, without a
-whole-file read or upload by the host; the runtime manages bounded reads and private OPFS caches. Cache creation and
-cleanup errors are recoverable and reported separately from fatal runtime errors. Stopping cancels pending selection,
-waits for the runtime's cleanup acknowledgement, and only then terminates its worker; an unresponsive worker is forcibly
-terminated after one second with an explicit warning that cache cleanup could not be confirmed. Browser process death or
-abrupt document destruction cannot guarantee a cleanup acknowledgement.
-
-Only a runtime `file-input-delivery` with outcome `relaunch` authorizes restarting with its session-only mount. Retry
-preserves that selection; **Return to launcher** restores the original package. Save storage remains isolated by product
-origin and, for mounted/relaunch content, the file digest, so different cartridges do not share save data. Stream/inline
-selection does not change the save namespace. Picker cancellation and released file streams do not cancel or invalidate
-an unrelated camera request.
-
-While a guest text field is active, native paste shortcuts (`Cmd+V`, `Ctrl+V`, `Ctrl+Shift+V`, or `Shift+Insert`, where
-supported by the browser) deliver plain text through bounded text-input records. They do not also invoke the guest's
-internal clipboard paste action. Copy shortcuts remain guest-defined and use the origin- and activation-checked
-UI-output channel above.
-
-The browser artifacts are byte-for-byte copies of the `@parity/polkavm-browser-runtime` package pinned in
-`scripts/polkavm-runtime.lock.json`. The package already uses the `polkavm-` paths this Host serves, so synchronization
-verifies and copies them without renaming. Wasm and worker URLs include their pinned asset SHA-256, preventing an old
-force-cached Wasm binary from being reused with an updated worker. The translation cache identity is derived from the
-same lockfile. Translated Wasm bytes are cached in product-origin IndexedDB by the SHA-256 of the PolkaVM program and
-the pinned translator revision. The credentialless sandbox's translation cache and cartridge saves belong to the current
-top-level document's ephemeral storage partition; they are not durable across host-page reloads. In-page restarts can
-reuse the translation cache and the bounded compiled-module cache. WebAssembly compilation remains browser-owned. If
-translation or Wasm compilation fails, the same worker retries through the bounded interpreter.
-
-The current pin is the GitHub-only `0.3.2-rc.9` release candidate. It combines bounded WebGPU recovery,
-replacement-device resize limits, foreground wake scheduling and 32/64-bit clocks with rc.8's register caching and
-forward dispatch. Exact binary32 intrinsics, direct translated float continuation, heap-backed fiber stacks, resize-safe
-offscreen resources, streamed file input, private caches and gas-sliced updates remain intact. The TrUAPI host SDK stays
-separately pinned; these runtime changes do not replace its Chat, profile, transport or Media APIs. Synchronization
-verifies the package's complete checksum inventory, including its session API and type declarations, but serves only the
-host's selected runtime artifacts. Preserve `LICENSE-MPL-2.0`, `THIRD_PARTY_NOTICES.md`, and `THIRD_PARTY_LICENSES.txt`
-alongside those artifacts; the consolidated attribution bundle replaces the older standalone PolkaVM license files.
-
-The Doom performance gate measures presented frames over 30 seconds against the guest's 35-tic/second cadence, with one
-frame of sampling-boundary tolerance. The displayed short-window FPS remains unrounded and is not the acceptance sample.
-Update p95 must remain below 28.6ms; cold/warm first-frame limits remain 3,000/1,000ms, with audio and translation cache
-checks unchanged. This replaces the instantaneous `FPS >= 35` gate explicitly; earlier failures remain recorded.
-
-Runtime failures are reported from the sandbox to Sentry with the resolved CID, program SHA-256, pinned browser-runtime
-revision, active backend, startup stage, graphics profile, and trap program counter when present. The existing
-resolution ID correlates the failure with the host and protocol events for the same load; app bytes and imported file
-contents are never attached.
-
-## Caching and verification
-
-dotli uses three cache layers:
-
-1. **Installed executable cache** (host IndexedDB) — stores the contenthash and exact root/executable manifests
-   together, keyed by network, modality, and label. The host revalidates the record before selecting the runtime; a
-   changed contenthash never runs with the previous contenthash's manifest. Entries predating root-manifest storage
-   resolve again. Unknown manifest versions, invalid records, and apps without their root manifest are rejected before
-   content downloads; supported App v1 and web/PolkaVM App v2 retain their runtime-specific validation.
-2. **Block cache** (host IndexedDB) — keeps the content blocks the host relays to the sandbox, hash-checked against
-   their CIDs. The credentialless sandbox retains its archive in partitioned IndexedDB across service-worker restarts,
-   but not across top-level host-page reloads.
-3. **PolkaVM translation cache** (sandbox IndexedDB) — stores translated Wasm bytes keyed by translator version and
-   program digest for the current top-level document's lifetime.
-
-Warm visits reuse a validated installed executable and locally cached content blocks. The topbar shield shows how the
-current page was loaded:
-
-| Shield           | Meaning                                                                       |
-| ---------------- | ----------------------------------------------------------------------------- |
-| Green (Verified) | Checked by your in-browser light client (the default smoldot backend)         |
-| Orange (Trusted) | Served by an external RPC provider or IPFS gateway, not light-client verified |
-
-If a background re-resolution finds the on-chain CID has changed, dotli shows a **New version available** notification
-with a **Reload** action rather than swapping content silently.
-
-The host PWA caches its shell separately from the cross-origin sandbox. On a worker update, open host pages report their
-sandbox-contract version. Matching hosts keep the normal update prompt. Legacy, incompatible, or nonresponsive hosts are
-reloaded at the same URL after the new shell finishes installing, without clearing wallet/app storage or product caches.
-This lets an already cached host recover even when it cannot understand the newer sandbox's update request; the
-sandbox's strict contract validation remains unchanged. As with any host reload, in-memory app state and credentialless
-iframe storage restart; persistent host storage is retained.
-
-Astro builds the release-specific classic upgrade worker after its static pages and before Workbox emits `host-sw.js`.
-Browser validation and Node-loaded build configuration share the version in
-`packages/config/src/host-sandbox-version.ts`; the build does not import browser network configuration.
-
-Failed host-worker update checks are handled and logged as warnings, leaving the active worker, current page, and
-persistent storage intact. The existing 15-minute and visible-tab checks can retry later; failures do not start an
-additional retry loop or bypass reload consent. A required sandbox-contract update remains pending after a failed check
-and still activates automatically once a compatible replacement finishes installing.
+- [resolution design](docs/resolution-design.md)
+- [chain connections](docs/chain-connections.md)
+- the README in each app and package
 
 ## TrUAPI bridge
 
-Loaded SPAs communicate with dotli through a postMessage-based protocol. The bridge exposes:
+Apps talk to dotli over postMessage. Handlers:
 
-| Handler                        | What it does                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------------- |
-| `accountGet`                   | Derives a per-app public key via HDKD soft derivation                                 |
-| `getLegacyAccounts`            | Returns non-derived (imported) accounts — always empty on the web host                |
-| `signPayload` / `signRaw`      | Shows signing modals and routes signing through the active session                    |
-| `chainConnection`              | Returns an isolated broker connection over the selected chain backend                 |
-| `localStorageRead/Write/Clear` | Scoped `localStorage` per `.dot` domain                                               |
-| `navigateTo`                   | Moves the current tab to another dotNS product; external URLs open in a new tab       |
-| `featureSupported`             | Reports whether a feature is supported (e.g. a chain's genesis hash)                  |
-| `connectionStatus`             | Streams auth state changes to the SPA                                                 |
-| `chat.*`                       | Product chat: rooms and messages persisted locally, rendered in the topbar chat panel |
+- `accountGet`
+- `getLegacyAccounts`
+- `signPayload`
+- `signRaw`
+- `chainConnection`
+- `localStorageRead/Write/Clear`
+- `navigateTo`
+- `featureSupported`
+- `connectionStatus`
+- `chat.*`
 
-A fresh product-document handshake retires the previous native execution before attaching its replacement. Pending
-permission prompts and execution-local grants cannot cross that boundary; repeated readiness messages with the same
-connection identifier remain idempotent. Connection creation is single-flight, and a superseded result is closed rather
-than attached to a newer document. The host keeps its wallet lease while replacing the product execution, so this does
-not sign the user out or discard lasting grants.
+**Product chat:** a product that declares `includes.chat` in its `worker.<label>.<tld>` manifest gets a chat panel in
+the topbar. Chat needs a login. Messages stay on the device.
 
-### Ordinary notification activation
+### Native Chat
 
-Ordinary notification clicks do not require background receiver enrollment or a relay. The host retains each click in
-host-owned IndexedDB, scoped to the product execution, authenticated account, network and executable artifact. OS
-notifications carry only an opaque token; the existing host service worker records activation before focusing or opening
-the host entry page. It does not navigate the product's route.
+Native Chat runs with the local signer. When Polkadot App holds the session, the phone holds its Chat data and contacts.
+The browser stores its own private Chat records in the protocol frame's database, not the app's storage. Records are
+encrypted. Attachment source blobs are private to the host but are not encrypted at rest.
 
-The vendored TrUAPI host serves `notifications.send` and `notifications.cancel` only; it carries no product-facing
-activation feed, which belongs to the separate generic notification feature. The retained activation records stay scoped
-to the product execution, authenticated account, network and artifact, and another product, account, network or artifact
-cannot read them.
+One tab can hold Chat custody at a time. If another tab already holds it, Chat is unavailable there without interrupting
+the other app features. Closing an app connection closes its picker and prompts but leaves receiving active while the
+page's core remains open. The picker shares only the chosen contact. Each payment needs a separate review, even if the
+app already has access to the Chat identity.
 
-Direct-iframe products, including localhost previews, use the same permission and account gates. Because their mutable
-URLs do not identify verified executable content, each execution receives a fresh artifact identity. Reloading or
-replacing a direct iframe cannot inherit an earlier execution's notification activations.
+The signed-out `echat` smoke cancels a host prompt, retries, and checks the guest redraws and resizes. A demand-driven
+guest can redraw before the host response is observed and does not need to publish frames while idle.
 
-Destinations may be local absolute paths or existing HTTP(S)/`polkadot:` deep links. They are returned unchanged as
-opaque product data; neither toast nor service worker follows the supplied URL. Retention expires after seven days and
-is bounded to 256 records; a full queue never evicts an unacknowledged clicked event to accept a new notification.
-In-page toasts remain actionable when OS permission or service-worker notification delivery is unavailable. OS focus and
-window opening remain browser-controlled. Native hosts need their own activation adapter; this browser change does not
-supply one.
+This layer's matched Chat artifacts are recorded in `vendor/truapi-host.lock.json`. See the
+[Chat qualification guide](DEPLOYMENT.md#qualify-and-deploy-chat-on-paseofy) before publishing.
 
-### Product chat
+### Seity profiles
 
-Products that declare `includes.chat` in their `worker.<label>.<tld>` executable manifest get a Worker-kind TrUAPI
-execution and a chat button in the topbar. The product drives the conversation over the core's chat surface
-(`chat.create_room`, `chat.register_bot`, `chat.post_message`, `chat.list_subscribe`, `chat.action_subscribe`); the user
-replies from the docked chat panel, and each reply reaches the product as a `MessagePosted` action. Rooms and messages
-persist in IndexedDB on the product origin and never leave the device. The core denies chat calls without an active
-session, so chat requires being logged in. The localhost debug paths enable chat unconditionally so local products can
-be tested without publishing a manifest. Products may select a room's footer with `chat.set_room_footer`: `Empty` hides
-the reply composer, while `TextInput` retains it. Recreating an existing room updates its name and icon without
-resetting that preference.
+Apps ask before sharing a profile. This permission does not grant access to the user's identity, payments, or other
+account actions. Closing the prompt does not record a decision. A user can choose several contacts without revealing the
+rest of their list to the app.
 
-Custom messages (`ChatMessageContent::Custom`) render live: when a custom message cell scrolls into view, the panel asks
-the product to draw it through the Renderer service (`renderer.render`, with a `ChatMessage` render context) and renders
-the streamed tree with the host's Solid components (`packages/ui/src/components/chat/CustomMessage.tsx` and
-`CustomNode.tsx`). The tree is a closed vocabulary of layouts and design tokens, so a product can never inject markup,
-styles, or URLs. Button taps and text-field edits inside a rendered tree flow back on `renderer.action_subscribe`; taps
-on `Actions`-content buttons flow back as `ActionTriggered` chat actions. Replacing a streamed tree aborts its image
-loads and revokes its object URLs; scrolling a message out of view or closing the panel releases its render subscription
-and tree resources.
+The host reads the Seity registry on the active network and opens the shared profile outside the app. The app cannot
+tell whether a contact has shared a profile. A contact without a received profile still opens the same drawer, with a
+verified name if available. The host identifies who shared the profile, not who appears in its photo.
 
-### Native Chat with the local wallet
+Contact names, avatars and mood rings are drawn by the host over the app. A mood ring disappears when its time is up.
+Closing or replacing the app or changing the active account removes the previous session's content.
 
-Native Chat (the method-12 `account.deviceChat` actor, its main purse and payments) runs only while the debug panel's
-local wallet is the active signer. With a Polkadot App session the phone holds Chat, so the browser serves none of its
-private slots and offers no contacts.
-
-The local wallet core keeps Chat's main purse, device records, attachment chunks and product index in the protocol
-origin's IndexedDB (`dotli-native-core-custody`), not in host `localStorage`. Each Chat app's Chat access grant is kept
-there too, under the wallet and People network, because the core checks it before any product page's contact picker
-lists that app's contacts. Every other grant stays in the host `localStorage` of the product page that asked for it. The
-profile disclosure, the received profile references and the host channel's peer keys sit in custody as well: a profile
-is shared from one product page and relayed, posted or shown from another. Records are authenticated-encrypted with a
-non-extractable key; immutable attachment source Blobs are host-private but not encrypted at rest. They never enter
-product storage or the product RPC interface. Each core takes a custody lease for the wallet it booted, named by a
-domain-separated hash of the wallet's entropy, and every operation rechecks the stored wallet, so forgetting or
-replacing it ends the lease's authority. A Web Lock admits one holder per browser profile: a replacement core of the
-same page waits for its predecessor to release, and a core in another tab is refused after a bounded wait, so its Chat
-operations fail while the tab's other products keep working. There is no handover between tabs at this layer. Closing a
-product connection does not stop receiving while the page core remains alive.
-
-On upgrade, the first read of a root-and-network-bound profile disclosure or received-reference slot copies the existing
-product-origin bytes through the session storage adapter into custody. A newer custody value wins. The source is cleared
-only after the value and a durable migration marker are saved; that marker prevents a later clear from resurrecting a
-stale copy on another product origin. Operations on the same custody slot are serialized, including migration. Legacy
-Chat permission records have no wallet or network provenance. Their bytes remain untouched in the original storage, but
-they cannot authorize the current or a replacement identity: Chat asks for fresh consent. New decisions are shared
-across product pages only for their own product, wallet and People network.
-
-Each payment requires a new host review of the authenticated product and recipient, exact amount, maximum debit
-including fees, selected chain and Coinage asset, and payment operation. Chat or automatic-signing grants never approve
-spending. Contacts are read from the active native wallet and People-chain binding, never from a product-provided
-roster. The picker shows verified contact names, with a generic label for unnamed contacts, cancels when its connection
-closes or the session, roster or network changes, and revalidates a selection before returning a contact handle.
-
-### App iframe model
-
-The host creates one TrUAPI bridge for the rendered product iframe. dApp-in-dApp iframes are opaque to the host and must
-use the top-level product's shared Rust core/provider context rather than separate host-created bridges.
-
-The app context uses `document.write()` to eliminate extra iframe nesting: when loaded inside a host iframe, the app
-replaces its own document with the dApp content so the dApp occupies the iframe directly.
+Profile uses prototype trait 69. The 0.33 Contacts wire keeps `pick` (0) and `usernames` (1) and adds `pick_many` (2)
+and `place_labels` (3). Rebuild Seity and echat before switching to this host. See [MIGRATION.md](MIGRATION.md) for how
+existing profile records are kept.
 
 ## Development
 
 ### Prerequisites
 
-- Node 26 (see `.nvmrc`) and npm 12+ to build locally.
-- **No funded account is required** to browse and resolve `.dot` names - resolution is trustless, client-side, and
-  read-only.
-- The Polkadot App is only needed to log in and sign transactions inside a loaded dApp.
-- The app targets **Paseo testnet** out of the box (see [Network configuration](#network-configuration)); point it at
-  another chain by editing `packages/config`.
+- **Node 26** (see `.nvmrc`, 26.3+ or 24.16+) and **npm 11.16+**.
+- **No funded account** is needed to browse. Polkadot App is needed only to log in and sign.
+- **Network:** Paseo testnet by default. Edit `packages/config` for another chain.
+- **Tooling:** npm workspaces and [Turborepo](https://turbo.build).
 
-The project uses npm workspaces and [Turborepo](https://turbo.build).
+### Run it
 
 ```bash
 nvm use                  # or any Node 26 install
 npm install -g npm@latest
 npm install
 export VITE_NETWORKS=paseo-next-v2,previewnet
-npm run dev              # Dev servers with hot reload on localhost:4321
+npm run dev              # Dev servers with hot reload on https://localhost:4001
 npm run preview          # Production build served on localhost:5173, as the Playwright suites use it
+HOST=0.0.0.0 npm run preview   # The same, reachable from a phone on the LAN
 ```
 
-`npm run dev` starts one dev server per origin: the shell on 4321, the sandbox (`*.app.localhost`) on 4322 and the
-protocol iframe (`host.localhost`) on 4323. Use `npm run preview` for anything that depends on the production build,
-such as the shell's offline service worker.
-
-This branch vendors the Profile TrUAPI 0.25.0 SDK from source `d164d8e96ded05ea039c3b7927e645bdc65a4c89`, recorded in
-`vendor/truapi-host.lock.json`. Both Wasm bundles come from upstream's standard `build-wasm.mjs`: `wasm/web` is the
-pairing-only production host, and `wasm/testing` backs the local wallet's signing worker. The recorded archive hashes
-precede the local `@parity/truapi=file:../truapi` dependency override. Chat authority and custody sit above the generic
-PolkaVM runtime. Profile disclosure, contacts and presentation fences are added here; contact names and avatars read the
-native Chat contacts beside the local wallet. Jam remains a separate feature layer. Replacing a product document retires
-its execution and clears its avatars and labels immediately; the new execution receives fresh Profile callbacks. Install
-the tree in `package-lock.json` with `npm ci`. To iterate against a matching local truapi checkout instead, run:
-
-```bash
-npm run link:truapi
-```
-
-When dotli is not checked out under `truapi/hosts/dotli`, point the script at the truapi repo:
-
-```bash
-TRUAPI_REPO=/path/to/truapi npm run link:truapi
-```
-
-Return to the package versions recorded in `package-lock.json` with:
-
-```bash
-npm run unlink:truapi
-```
-
-UI test fixtures await `overlaysReady()` before interacting with lazy permission dialogs. Rate-limit cases use a
-controlled clock so module loading and machine load do not consume the permission window. Retention behavior uses a
-small explicit capacity; large timeline workloads have separate work-bound tests.
-
-Permission callbacks return `AllowOnce`, `AllowAlways`, or `Deny`; the core records that answer against the active
-prompt. They must not call the administrative permission setter: settings writes deliberately retire pending consent, so
-doing both would invalidate the user's own answer. E2E tests select a specific review title and decision only during the
-operation under test, with no worker-wide auto-approval. Lasting remote and notification grants remain explicit
-`Always allow` interactions; preimage upload review is separate from the remote permission and resource-allocation
-review. Raw-message signing also drives the wallet connection's `Identity Disclosure` (`Allow once`) and
-`Product Account` (`Allow`) reviews and the signing `Permission Request` (`Allow once`), so it does not depend on
-permissions left by earlier tests or a previous worker.
-
-Settings browser checks await address-bar canonicalization with Playwright's URL assertions: persisted settings can be
-ready before boot finishes rewriting the URL. Backend, cache flags and URL are read as one snapshot; the assertion waits
-through an intentional settings reload within the existing ten-second deadline.
-
-Local development uses wildcard subdomains:
-
-- `host-playground.localhost:4321` (dev) or `host-playground.localhost:5173` (preview) resolves `host-playground.dot`
-  via the host
-
-### Product locale and local time
-
-The host reports the browser's language and IANA time zone through Locale, including changes detected on focus,
-visibility, language changes, and a visible-tab minute timer. Locale's timestamp batch API formats each instant using
-that zone's historical offset and daylight-saving rules; its canonical Gregorian local date is independent of the
-display language. Products should use that date for day grouping rather than slicing a UTC timestamp.
-
-The SDK provenance in `vendor/truapi-host.lock.json` pins the native source revision, original package archives, client
-bundle, and both browser and testing WASM digests. Each browser stack layer vendors its matching native feature layer.
-
-Rebuild the vendored SDK with one command. By default it builds the recorded `upstreamRevision` from the recorded
-`upstreamRepository`:
-
-```bash
-scripts/build-vendored-truapi-host.sh                                  # reproduce the recorded revision
-scripts/build-vendored-truapi-host.sh --revision <sha> --branch <name> --pr <number>
-scripts/build-vendored-truapi-host.sh --repo ../host-rust-core --revision <sha>  # objects from a local checkout
-```
-
-The script exports the revision with `git archive`, runs upstream's standard release steps (`npm ci --ignore-scripts`,
-`scripts/codegen.sh`, both package builds, `build:wasm`, `npm pack`), replaces `vendor/truapi` and `vendor/truapi-host`
-with the packed archives, applies the `@parity/truapi=file:../truapi` dependency override, and rewrites the lock's
-revision, archive, client and WASM hashes and the WASM features `build-wasm.mjs` reports. wasm-bindgen must match the
-revision's `Cargo.lock` and wasm-opt the Binaryen release its `install-wasm-artifact-tools.sh` pins; the script stops
-with the install command when either is missing. Cargo steps run with `RUSTC_WRAPPER=` and, when installed, under
-`dev-maintenance run` for the per-revision target in `~/.cache/dotli-truapi-host/<revision>/target`. Rebuilding the
-recorded revision leaves `git diff vendor` empty; anything else in the diff is a real SDK change to review. Run
-`npx npm@12.2.0 install --allow-remote=root` afterwards when the packages' dependencies change.
-
-### Running the functional browser suite locally
-
-Use the same instrumentation as CI. Metrics enable the light-client ownership checks, and the loopback Sentry DSN lets
-the preview server collect their same-origin `/t` envelopes without contacting an external collector.
-
-```bash
-VITE_NETWORKS=paseo-next-v2,previewnet VITE_APP_DEBUG=true VITE_METRICS=true \
-VITE_SENTRY_DSN=http://publickey@127.0.0.1:5173/1 npm run build
-VITE_METRICS=true npm run --workspace apps/host test:functional
-```
-
-Both metric settings are required: without them the transport ownership cases either skip or collect no samples.
-
-Functional CI retains JSON results and failure screenshots/traces in `functional-results-<attempt>` for three days. Open
-a failed test's `trace.zip` with `npx playwright show-trace` to distinguish RPC/manifest resolution, gateway delivery,
-and sandbox startup failures. The suite still resolves and loads the real published playground.
-
-Gateway CAR requests select their representation with `?format=car`, leaving the browser's default Accept header intact.
-A media-specific Accept header bypasses the Paseo gateway's immutable-content cache despite returning the same archive.
-URL-based format selection follows [IPIP-0523](https://specs.ipfs.tech/ipips/ipip-0523/); requested-CID and CAR-block
-verification remain unchanged.
-
-### Qualifying a PolkaVM runtime update locally
-
-Keep `vendor/truapi-host.lock.json` and the vendored host SDK unchanged when qualifying a runtime-only update. The
-qualification suite uses the real host bridge and SDK; only name resolution and content-addressed CAR delivery are local
-fixtures. Nothing is published, signed, or deployed.
-
-```bash
-npm ci
-npx playwright install chromium
-npm run prepare:polkavm-qualification
-VITE_NETWORKS=paseo-next-v2,previewnet VITE_APP_DEBUG=true npm run build
-npm run test:polkavm-qualification
-```
-
-Preparation archives the exact app-kit commit in `apps/host/tests/functional/fixtures/polkavm/qualification.lock.json`
-into an isolated build directory under ignored `dist/polkavm-qualification/`. It does not use an arbitrary existing app
-bundle. Install the recorded Rust nightlies with `rust-src`, `polkatool`, Clang, and LLVM tools first; the lock records
-the producer's Node/npm/compiler versions. `PVM_CLANG`, `PVM_LLVM_AR`, and `PVM_LLVM_RANLIB` can select the
-corresponding executables. `--source <clean-checkout>` avoids fetching app-kit, but still requires the exact pinned
-revision and copies it into the isolated build. Dependencies remain locked and sccache is disabled.
-
-The source pin uses the migrated `host_frame_*` guest SDK. Each fixture records the guest SDK revision, CAR CID, and
-CAR/manifest/program SHA-256 hashes. Freedoom Phase 1 mounts only `game/freedoom1.wad`; Phase 2 mounts only
-`game/freedoom2.wad`. The same engine selects its campaign by filename, not by examining replacement WAD bytes. Both
-CARs include the campaign's licenses.
-
-An intentional source/toolchain refresh uses `npm run prepare:polkavm-qualification -- --record-artifacts`. Review the
-changed lock, then rerun preparation without that flag: ordinary preparation fails on toolchain or artifact mismatches.
-This verifies repeat builds with the recorded toolchain, not cross-platform reproducibility; the pinned Doom build
-enumerates C sources in filesystem order. Verified prepared fixtures can be copied to another browser test machine
-without rebuilding them.
-
-The suite covers handshake and private-storage write/read/clear through the unchanged SDK, both campaigns'
-rendering/input/audio, file-consent cancellation and approval, warm compiler-cache restart, real tab background/resume,
-and worker teardown. It runs headed to exercise actual visibility changes; use
-`xvfb-run -a npm run test:polkavm-qualification` on a display-less Linux runner. Playwright results attach
-fixture/runtime/SDK provenance, screenshots, passive worker observations, browser logs, and teardown evidence. Each
-story gets a fresh Chromium profile, connected with Playwright's `noDefaults: true` so its usual focus emulation cannot
-force background tabs to remain visible. Visibility is observed from the browser, never synthesized. Guest input waits
-for the host loading overlay to disappear and uses canvas-relative, actionability-checked clicks. Use Playwright's
-matching Chromium build; a system-browser override is not equivalent qualification evidence.
-
-These fixtures do **not** qualify cartridge-save isolation: that needs a save-capable cartridge guest and two distinct
-cartridge contents. Wallet signing and native hosts are also outside this suite.
-
-### Running the host-playground E2E locally
-
-The product E2E suite loads the source checkout through dotli's localhost proxy. CI pins
-[host-playground](https://github.com/paritytech/host-playground) to `f32da97c39310853f5c927f2c242a88f1f7b306c`, installs
-its frozen dependency lock, and links its TrUAPI consumers to this repository's installed `@parity/truapi` with
-`node scripts/link-truapi-local.ts --product-vendor`. This runs the existing product behavior checks against the pinned
-SDK rather than the independently deployed `host-playground.dot`. The deployed smoke suite below checks that separate
-boundary. The product still calls the real host; no SDK responses are mocked. The pinned fixture requests bare host
-patterns for `Remote` permissions; scheme-bearing URLs are intentionally rejected by the core before prompting. The
-fixture uses its per-card finalized-write budgets for allowance allocation rather than the default read-only deadline.
-`NEXT_PUBLIC_SKIP_HOST_BRIDGE=1` disables its standalone CLI development bridge: the embedded product must exercise
-dotli's host transport.
-
-CI and local Playwright runs use Node.js 26 and npm 12.
-
-Local runs expect the product at `../../../host-playground` relative to this repository by default. The signing host
-must match `upstreamRevision` in `vendor/truapi-host.lock.json`, not the latest released CLI. CI checks out that exact
-[host-rust-core](https://github.com/paritytech/host-rust-core) commit, installs its `nightly-toolchain` pin with
-`rustfmt` (or `nightly` for older feature SDK sources), generates its sources, and builds `truapi-host` locally.
-
-To build the matching binary in a fresh sibling checkout, install Rust stable and Node.js 26/npm 12, then run from this
-repository:
-
-```bash
-revision="$(jq -er '.upstreamRevision' vendor/truapi-host.lock.json)"
-git clone --no-checkout https://github.com/paritytech/host-rust-core ../host-rust-core-e2e
-git -C ../host-rust-core-e2e fetch --depth=1 origin "$revision"
-git -C ../host-rust-core-e2e checkout --detach "$revision"
-(
-  cd ../host-rust-core-e2e
-  toolchain=nightly
-  if [[ -f nightly-toolchain ]]; then
-    read -r toolchain < nightly-toolchain
-  fi
-  rustup toolchain install "$toolchain" --profile minimal --component rustfmt
-  npm ci --ignore-scripts
-  RUSTUP_TOOLCHAIN=stable TRUAPI_SKIP_PACKAGE_BUILD=1 ./scripts/codegen.sh
-  cargo +stable build --locked -p truapi-host-cli --bin truapi-host
-)
-export SIGNING_HOST_BIN="$(pwd)/../host-rust-core-e2e/target/debug/truapi-host"
-export TRUAPI_HOST_NO_UPDATE=1
-echo "Signing-host source: https://github.com/paritytech/host-rust-core/commit/$revision"
-"$SIGNING_HOST_BIN" --version
-```
-
-Set `SIGNING_HOST_BIN` to the source-matched binary. Build dotli without linking a different SDK checkout, then run the
-host workspace suite with the product paths:
-
-```bash
-VITE_NETWORKS=paseo-next-v2,previewnet VITE_APP_DEBUG=true npm run build
-E2E_PRODUCT_REPO=/path/to/host-playground \
-E2E_PRODUCT_URL=http://localhost:5199 \
-SIGNING_HOST_NETWORK=paseo-next-v2 \
-NEXT_PUBLIC_NETWORK_GENESIS_HASH=0x4349b00e54897e21196fd331015fc5be0f14e118beb0375ed2bb1793737bb57a \
-npm run --workspace apps/host test:e2e:local
-```
-
-```bash
-npm run test:e2e:local
-```
-
-The product's `NEXT_PUBLIC_NETWORK_GENESIS_HASH` must select the same Asset Hub as the host and `SIGNING_HOST_NETWORK`;
-the fixture otherwise defaults to Previewnet and its chain queries are rejected by a Paseo host.
-
-The suite defaults to `rpc-gateway`. Set `E2E_CHAIN_BACKEND` to run the same flow through either light-client backend:
-
-```bash
-E2E_CHAIN_BACKEND=smoldot-shared-worker npm run --workspace apps/host test:e2e:local
-```
-
-`SIGNING_HOST_BIN` also accepts an existing locally built binary; use an absolute path because the E2E command runs from
-`apps/host`. Without it the suite looks up `truapi-host` on `PATH`; ensure that binary was built from the same lock
-revision and disable self-updates with `TRUAPI_HOST_NO_UPDATE=1`. Rebuild when the lock revision changes, including when
-switching between generic and Chat branches. Set `SIGNING_HOST_NETWORK` when testing against a non-default network. The
-CLI keeps its account state under `apps/host/tests/e2e/.auth/signing-host`. Each pairing attempt uses `--session` with a
-fresh lowercase username base: an unsuccessful attempt may already have claimed its name. Account provisioning and ring
-inclusion can take a few minutes. With `HOST_CLI_SIGNER_MNEMONIC`, no session flag is passed. Captured CLI diagnostics
-redact pairing deeplinks, the configured mnemonic, and labeled recovery phrases; never attach the CLI's private
-account/session files to reports.
-
-```bash
-E2E_PRODUCT_REPO=/path/to/host-playground \
-E2E_PRODUCT_URL=http://localhost:5199 \
-npm run test:e2e:local
-```
-
-The suite defaults to `rpc-gateway`. Set `E2E_CHAIN_BACKEND` to run the same flow through either light-client backend:
-
-```bash
-E2E_CHAIN_BACKEND=smoldot-shared-worker npm run test:e2e:local
-```
-
-Set `SIGNING_HOST_BIN` to a locally built binary (e.g. `../host-rust-core/target/debug/truapi-host`) instead of
-installing, and `SIGNING_HOST_NETWORK` when testing against a non-default network. The CLI keeps its account state under
-`apps/host/tests/e2e/.auth/signing-host`, so repeat runs reuse one test account; the first run registers a fresh lite
-username on-chain and can take a few minutes.
-
-The command builds dotli with its debug-only localhost proxy enabled, starts both preview servers through Playwright,
-extracts the login QR deeplink, pairs a headless `truapi-host signing-host` process that auto-signs for the rest of the
-run, and runs the same host-product suite used in CI.
-
-### Checking a deployed host
-
-The deployment smoke suites load published products through the deployed host, not the localhost fixture. The TrUAPI
-suite exercises 19 wallet-free capabilities without pairing a signer or writing to the chain; it does not replace paired
-E2E.
-
-The deployment workflow runs both suites against each deployed environment: `paseoli.dev` for `main`, the selected
-development environment for a deployment-labelled PR, and both `paseo.li` and `testnet.li` for a published release.
-
-The PolkaVM playground smoke passively verifies a canonical handshake request and its correlated `Result::Ok` reply, not
-merely increasing request/response counters. Input waits for a rendered frame and host loader dismissal, then uses an
-actionability-checked canvas click. Wire/provenance attachments retain raw and decoded frames and executed-program
-hashes on success and failure. A passing local fixture does not qualify a different published guest binary.
-
-The Duke and Quake gameplay checks require actual browser Pointer Lock, not just a capture request. Duke starts directly
-in a level, so its smoke does not send menu-navigation keys. The initial canvas click may already capture the pointer
-and clear the armed flag; otherwise the check waits for arming and clicks to acquire capture.
-
-PolkaVM execution is opt-in on `dot.li` and on by default on every other shell (`paseo.fyi`, `paseo.li`, previews,
-localhost); **Settings → Experimental → PolkaVM apps** overrides the site default either way. Testnet product smoke
-scenarios exercise a fresh visit without opting in. On production `dot.li`, the smoke explicitly enables the toggle with
-**Save & Apply** first. An existing saved choice, including an opt-out on a testnet, remains authoritative. The site
-default applies only when no valid preference has been saved.
-
-The `echat` smoke stays signed out: it cancels the initial sign-in request, uses the guest's Retry button to open a
-fresh host prompt, cancels again, and checks redraw and resize. Each cancellation checks for a redraw relative to the
-pre-click frame count: a demand-driven UI may finish that redraw before its host response is observed and need not
-publish another frame while idle. The game scenarios retain their continuous rendering, audio, and input checks.
-
-```bash
-cd apps/host
-DOTLI_SMOKE_ROOT=paseo.fyi DOTLI_WEBGPU=1 npm run test:smoke:products -- --output=test-results/products
-DOTLI_SMOKE_ROOT=paseo.fyi npm run test:smoke:truapi -- --output=test-results/truapi
-```
-
-The deployment workflow keeps the two suites' output directories separate and uploads failure screenshots, error
-contexts, and Playwright traces as `deployed-product-smoke-<environment>-<attempt>`, retained for three days. Inspect
-that artifact when a published product fails to load or a capability fails; a green localhost E2E run does not qualify
-the deployed bundle.
-
-### Running an approved build
-
-Releases are published as GitHub Releases tagged `vX.Y.Z` (the latest published tag is what the hosted dotli deployment
-runs). To reproduce a specific approved version from a fresh checkout:
-
-```bash
-git checkout v0.5.0       # any published release tag
-npm ci
-npm run build:prod        # production build of both apps
-```
-
-The published tag on the [Releases page](https://github.com/paritytech/dotli/releases) is the source of truth for what
-is deployed; rebuild from that tag to verify a deployment.
-
-## Debug panel
-
-dot.li ships a TrUAPI debug panel that aggregates host-side activity (boot/resolve/render/bridge events, TrUAPI
-host↔product messages, SSO/session events) into one time-aligned inspector. The panel chunk is dynamically imported, so
-users who never see it pay no download cost.
-
-In builds compiled with `VITE_APP_DEBUG=true` (local `npm run preview:debug`, and the staging dev deploy at
-`paseoli.dev`) the panel auto-mounts collapsed. In staging/production it's off until you click **Open in debug mode** in
-the host Settings menu (or append `?debug=true` to any URL). The choice is sessionStorage-scoped — closing the tab
-clears it. Use `?debug=off` to silence it explicitly within the same session.
-
-See [packages/truapi-debug/DEBUG_PANEL.md](packages/truapi-debug/DEBUG_PANEL.md) for the full reference — event sources,
-views, filters, correlation keys, and how to add a new instrumentation hook.
-
-### Seity profiles
-
-Profile sharing uses the native core's separate **Profile Disclosure** consent. It does not authorize identity
-disclosure, transaction signing, spending, or statement submission. Dismissing a disclosure prompt leaves it undecided;
-an explicit denial is persisted by the core.
-
-The host resolves Seity contact references through the active network's registry and decrypts Bulletin content outside
-the product frame. Profile references are bearer capabilities: they are stored authenticated-encrypted at rest under
-wallet/network-scoped keys. A network without a configured registry has no contact profile to display.
-
-Profiles and contact-avatar layers are Solid host surfaces attached to the product's connection to the shared page core.
-Closing or retiring the connection aborts pending loads, removes its drawer and avatars, and releases decrypted image
-URLs. Sign-out, account replacement and paired-session storage changes also retire that session's profile UI without
-preventing a later session from presenting on the same connection. Mood rings disappear when their lifetime expires,
-including in an already-open drawer. Profile content is self-described; verified Chat attribution confirms who shared a
-reference, not who an image depicts.
-
-Opening a contact without a received, live profile reference still opens the host drawer. It shows the host-verified
-contact name and **No information shared with you yet**, without an error style or an indefinite spinner. It does not
-claim the contact has never shared: information may not have reached this host yet. Availability stays private from the
-requesting product, whose completion reply is the same for shared and empty profiles. When a product-specific Chat name
-is unavailable, the drawer resolves it from the same wallet- and People-network-bound verified directory used by contact
-labels, which exists only beside the local wallet's native Chat. This lookup never delays opening the drawer or returns
-the name to the requesting product. Missing or unavailable directory names retain generic attribution.
-
-Contact names and account identities remain host-private. Products receive opaque contact handles and can reserve
-clipped label boxes on their surface; the host draws verified contact usernames, or account identifiers when no username
-is available, above the product frame. These labels do not require a shared profile or photo, and are independent of
-Profile avatar placement. Same-wallet contact-directory changes clear stale names and refresh the latest placement
-without waiting for the product to redraw. Product restart, navigation, wallet/session replacement, an empty placement,
-and frame teardown cancel pending refreshes and remove labels.
-
-## Sandbox API Checker
-
-dApps rendered in dotli's sandboxed iframe should communicate exclusively through the container bridge (postMessage),
-not use web APIs directly. The sandbox checker detects restricted API usage and reports violations in a UI panel.
-
-The checker is activated by defining `VITE_SANDBOX_CHECKER` at build time (e.g. `=true`). When the env var is unset, the
-gated import is statically eliminated, so the checker is tree-shaken out of production builds entirely.
-
-### Monitored APIs
-
-| Category | APIs                                                                                     |
-| -------- | ---------------------------------------------------------------------------------------- |
-| Network  | `fetch`, `XMLHttpRequest`, `WebSocket`, `RTCPeerConnection`, `EventSource`, `sendBeacon` |
-| Workers  | `Worker`, `SharedWorker`, `ServiceWorker.register`                                       |
-| Storage  | `localStorage`, `sessionStorage`, `IndexedDB`, `CacheStorage`, `document.cookie`         |
-| DOM      | `document.createElement('iframe')`                                                       |
-| Wallet   | `window.injectedWeb3`, `window.polkadot`, `window.ethereum`                              |
-
-Same-origin requests (static dApp files served by the Service Worker) are excluded from reporting for `fetch` and
-`XMLHttpRequest`. Violations are logged, but calls still proceed (log-and-forward pattern).
-
-The violation panel appears at the bottom of the viewport when the first violation is detected, showing the API name,
-details, and timestamp for each call.
+| Port | Server (`npm run dev`)                         |
+| ---- | ---------------------------------------------- |
+| 4001 | Shell                                          |
+| 4002 | Sandbox (`*.app.localhost`)                    |
+| 4003 | Protocol iframe, proxied by the shell at `/p/` |
+
+- **Local apps:** `host-playground.localhost:4001` (dev) or `:5173` (preview) opens `host-playground.dot`.
+- **Production behaviour:** test it with `npm run preview`.
+- **HTTPS:** the first `npm run dev` installs an [mkcert](https://github.com/FiloSottile/mkcert) certificate for
+  `*.localhost` and `*.local.host`. It asks for your password once. Preview stays on http.
+- **Safari sign-in:** use `https://browse.local.host:4001`. Safari needs https for it. Only dev builds trust
+  `local.host`.
+
+### Scripts
+
+| Command                                  | Purpose                                                                           |
+| ---------------------------------------- | --------------------------------------------------------------------------------- |
+| `npm run link:truapi`                    | Use a local truapi checkout (set `TRUAPI_REPO` if not under `truapi/hosts/dotli`) |
+| `npm run unlink:truapi`                  | Back to the versions in `package-lock.json`                                       |
+| `npm run preview:debug`                  | Preview with `VITE_APP_DEBUG=true`                                                |
+| `npm run build:prod`                     | Production build of both apps                                                     |
+| `npm run test:functional`                | Build with the test env, then run the host functional suite                       |
+| `npm run check:polkavm-runtime`          | Verify the pinned runtime assets                                                  |
+| `npm run sync:polkavm-runtime`           | Synchronize the checked-in runtime assets from the pinned distribution            |
+| `node scripts/updatePublicSuffixList.ts` | Refresh the Public Suffix List shipped with each release                          |
+
+### Host-playground E2E
+
+`npm run test:e2e:local` runs the CI host-product suite against a local product checkout. It pairs a headless signer
+that auto-signs.
+
+It needs the product at `../host-playground` and `SIGNING_HOST_BIN` pointing to a `truapi-host` CLI built from the
+`upstreamRevision` in `vendor/truapi-host.lock.json`, so the product, browser host and CLI use the same wire.
+
+| Env var                | Purpose                                                                                       |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `E2E_ORIGIN`           | A deployed dot.li to test instead of a local build, such as `https://paseo.li`                |
+| `E2E_PRODUCT_REPO`     | Product checkout path                                                                         |
+| `E2E_PRODUCT_URL`      | Product server URL (default `http://localhost:5199`)                                          |
+| `E2E_CHAIN_BACKEND`    | Chain backend (default `rpc-gateway`)                                                         |
+| `SIGNING_HOST_BIN`     | A local `truapi-host` binary instead of the installed one                                     |
+| `SIGNING_HOST_NETWORK` | The network the signer attests on, the host's default (`test:e2e:local` sets `paseo-next-v2`) |
+
+The first run registers a test account on the network and can take a few minutes. Later runs reuse it from
+`apps/host/tests/e2e/.auth/signing-host`.
+
+With `E2E_ORIGIN` set, `npm run test:e2e` from `apps/host` needs no build and starts no server.
+
+### Releases
+
+- **Deploy:** pushing a `vX.Y.Z` tag runs the Tests suite on it, then deploys to `paseo.li` and `testnet.li`. The GitHub
+  Release is published once both deploys succeed.
+- **Live check:** after every deploy except to `paseo.fyi`, Live E2E runs the host-playground suite against the deployed
+  site. Live E2E daily runs it at 06:00 UTC on `paseo.li` and `testnet.li` from the latest release and on `paseoli.dev`
+  from `main`. A failure opens a `live-e2e` issue for that site, or comments on the open one, and the next pass closes
+  it. Run it by hand from the Actions tab, from the ref the site deploys from.
+- **Verify:** check out the tag from the [Releases page](https://github.com/paritytech/dotli-community/releases), then
+  run `npm ci && npm run build:prod`.
+
+## Debug tools
+
+| Tool                | Turn on                                                             | Shows                                 |
+| ------------------- | ------------------------------------------------------------------- | ------------------------------------- |
+| TrUAPI debug panel  | `?debug=true` or Settings menu. On in `VITE_APP_DEBUG=true` builds. | Host events and host-product messages |
+| Sandbox API checker | `VITE_SANDBOX_CHECKER=true` at build time                           | Web APIs a dApp calls past the bridge |
+
+- **Debug panel:** auto-mounts collapsed on `paseoli.dev` and `npm run preview:debug`. The choice lasts for the tab.
+  `?debug=off` ends it. See [the panel's README](packages/truapi-debug-ui/README.md). The **Runtime** tab appears while
+  a PolkaVM app reports startup, frame timing and audio diagnostics.
+- **Sandbox checker:** logs network, worker, storage, iframe and wallet API calls, and lets them through. It is not in
+  production builds.
 
 ## Network configuration
 
-A build offers the networks listed in the required `VITE_NETWORKS` env var, set at deploy time (see
-`packages/config/src/network.ts`). The first entry is the default returned by `defaultNetwork()`.
+`VITE_NETWORKS` (required, set at deploy time) lists the networks a build offers. The first is the default. All
+addresses and endpoints live in `packages/config/src/networkServices.ts`.
 
-- **dotNS Registry**: `0xa1b2b939E82b2ecE55Bd8a0E283818BfC1CA6CDc`
-- **dotNS ContentResolver**: `0x8A26480b0B5Df3d4D9b95adc24a5Ecb33A5b8F64`
-- **Bulletin Chain RPC**: `wss://paseo-bulletin-next-rpc.polkadot.io` (WebSocket)
-- **IPFS gateway**: `https://paseo-bulletin-next-ipfs.polkadot.io`
-
-All addresses, endpoints, and selector labels live in `packages/config/src/network.ts`
-(`NETWORK_NAME_TO_SERVICES_CONFIG`).
+| Service               | Value                                          |
+| --------------------- | ---------------------------------------------- |
+| dotNS Registry        | `0xf34054fd76BbF85f216cf9908226D5f0A72E50CA`   |
+| dotNS ContentResolver | `0x7F74D7CD50f5a834270E2ad395a01b01891AB37d`   |
+| Bulletin Chain RPC    | `wss://paseo-bulletin-next-rpc.polkadot.io`    |
+| IPFS gateway          | `https://paseo-bulletin-next-ipfs.polkadot.io` |
 
 ### Prebuilt bundles
 
-Each release also publishes two prebuilt artifacts, so a forked dev chain can be browsed without building anything. Both
-take the same network override at **run time**, so one artifact works against any chain:
+Each release ships a container and a tarball. Both take `DOTLI_NETWORK` at run time to point at any chain:
 
 ```bash
 # container
 docker run -p 5173:5173 -e DOTLI_NETWORK='{…}' ghcr.io/paritytech/dotli-community:0.7.4
 
-# tarball — needs only node >= 22 or bun
+# tarball: needs only node >= 22 or bun
 DOTLI_NETWORK='{…}' node serve.mjs
 ```
 
-Overrides patch the tables above and reach endpoints only — `label`, `rpcs` and `ipfsGateways`. Genesis hashes and
-contract addresses stay fixed at build time, because they are the trust root for name resolution. See
+The override changes endpoints only. Genesis hashes and contract addresses stay fixed, as the trust root. See
 [docs/docker.md](docs/docker.md).
 
 ## Security
 
-Before deploying it for real use cases, **you are responsible** for:
+Before you deploy it for real use, **you are responsible** for:
 
-- **Reviewing** the code yourself, we publish a reference, not a hardened production build
-- **Checking** that the dependencies are up to date and free of known vulnerabilities
-- **Securing** your own fork or deployment environment (keys, secrets, network configuration)
-- **Tracking** the latest tagged release/commits for security fixes; older releases are not backported (exceptions might
-  apply)
+- **Reviewing** the code. This is a reference, not a hardened build.
+- **Checking** dependencies for known vulnerabilities.
+- **Securing** your fork or deployment:
+  - keys
+  - secrets
+  - network configuration
+- **Tracking** the latest release for security fixes. Older releases get no backports.
 
-Secret Scan covers all fetched branch history. `.gitleaks.toml` documents the public chain data and throwaway test
-vectors excluded from credential checks.
-
-For Parity's security disclosure process, and **Bug Bounty** program, feel free to visit: https://parity.io/bug-bounty
-
-### Reporting a vulnerability
-
-This repository inherits the organization-wide security policy. **Do not** open a public issue for security reports.
-Follow the Parity security policy at [SECURITY](./SECURITY.md).
+See Parity's [Bug Bounty](https://parity.io/bug-bounty). **Do not** open a public issue for a security report. Follow
+[SECURITY](./SECURITY.md).
 
 ## License
 
-dotli is licensed under the **GNU Affero General Public License v3.0** (`AGPL-3.0-only`). See [LICENSE](./LICENSE).
-
-Third-party dependencies are distributed under their own licenses; see
+**AGPL-3.0-only.** See [LICENSE](./LICENSE). Third-party licenses are in
 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
