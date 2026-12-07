@@ -1,0 +1,116 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.row {
+  display: flex;
+  align-items: stretch;
+  min-width: 100%;
+}
+
+/* Never narrower than its boxes or its header, so the timeline scrolls as one rather than lane by lane, and no wider
+   unless the row has room to spare, so a narrow panel shows as much of the next lane as it can. */
+.col {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  border-right: 1px solid var(--td-bg-chip);
+}
+.col:last-child {
+  border-right: none;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--td-bg-raised);
+  border-bottom: 1px solid var(--td-line);
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--td-fg);
+  box-shadow: inset 3px 0 0 var(--lane-accent);
+}
+
+.label {
+  display: inline-block;
+}
+
+.body {
+  flex: 1 1 auto;
+}
+
+.svg {
+  display: block;
+}
+
+.divider {
+  stroke: var(--td-bg-chip);
+  stroke-width: 1;
+}
+
+.rail {
+  stroke-width: 3;
+  opacity: 0.8;
+  cursor: pointer;
+}
+.rail:hover {
+  opacity: 1;
+}
+
+.tick {
+  cursor: pointer;
+  opacity: 0.85;
+}
+.tick:hover {
+  opacity: 1;
+  r: 4;
+}
+
+/* Filled and outlined in its own colour, so a small box still reads as its call. The selected one takes the list's
+   selection fill with a bright outline, so a selection reads the same in both views. */
+.segment {
+  cursor: pointer;
+  fill: var(--box-color);
+  fill-opacity: 0.35;
+  stroke: var(--box-color);
+  stroke-width: 1;
+  transition: fill-opacity 0.1s;
+}
+.segment:hover {
+  fill-opacity: 0.5;
+}
+.segment[data-pending] {
+  fill-opacity: 0.22;
+}
+.segment[data-selected] {
+  fill: var(--td-selected);
+  fill-opacity: 1;
+  stroke: var(--td-focus);
+  stroke-width: 2;
+}
+
+/* On the box's first row, and click-through, so the box under it takes the click. */
+.boxLabel {
+  fill: var(--td-fg-bright);
+  font-size: 10px;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.pendingEdge {
+  stroke: var(--td-fg-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.connector {
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0.5;
+  pointer-events: none;
+}

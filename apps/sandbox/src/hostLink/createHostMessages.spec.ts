@@ -1,0 +1,55 @@
+// Copyright 2026 Parity Technologies (UK) Ltd.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it } from 'vitest';
+import { createManualTimers } from '@dotli/shared/testing';
+
+import { createHostMessages } from './createHostMessages.js';
+
+/** The host page, keeping each message posted to it and the origin it was posted for. */
+function createRecordingParent() {
+  const posted: { message: unknown; targetOrigin: unknown }[] = [];
+  return {
+    posted,
+    postMessage: (message: unknown, targetOrigin?: unknown) => {
+      posted.push({ message, targetOrigin });
+    },
+  };
+}
+
+describe('host messages', () => {
+  it("As the sandbox's integrator, I report a load's progress and its end, and the host's loading screen gets each in order", () => {
+    // Given
+    const parent = createRecordingParent();
+    const hostMessages = createHostMessages({ parent, timers: createManualTimers() });
+
+    // When
+    hostMessages.showStatus('Fetching via bitswap...');
+    hostMessages.dismissLoading();
+    hostMessages.notifyLoadingDone({ outcome: 'failed', failedStep: 'content_fetch' });
+    hostMessages.notifyLoadingDone({ outcome: 'loaded' });
+
+    // Then
+    expect(parent.posted).toEqual([
+      { message: { type: 'dotli:loading-status', message: 'Fetching via bitswap...' }, targetOrigin: '*' },
+      { message: { type: 'dotli:loading-status', done: true }, targetOrigin: '*' },
+      {
+        message: { type: 'dotli:loading-status', done: true, outcome: 'failed', failedStep: 'content_fetch' },
+        targetOrigin: '*',
+      },
+      { message: { type: 'dotli:loading-status', done: true, outcome: 'loaded' }, targetOrigin: '*' },
+    ]);
+  });
+
+  it('As a visitor on an error page, I pick its action and the sandbox asks the host to open the landing', () => {
+    // Given
+    const parent = createRecordingParent();
+    const hostMessages = createHostMessages({ parent, timers: createManualTimers() });
+
+    // When
+    hostMessages.askNavigate('landing');
+
+    // Then
+    expect(parent.posted).toEqual([{ message: { type: 'dotli:sandbox-navigate', to: 'landing' }, targetOrigin: '*' }]);
+  });
+});

@@ -1,0 +1,70 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.archive {
+  display: grid;
+  grid-template-columns: minmax(160px, 30%) 1fr;
+  min-height: 0;
+  overflow: hidden;
+}
+.archive[hidden] {
+  display: none;
+}
+/* A message in place of the archive spans both columns. */
+.whole {
+  grid-column: 1 / -1;
+}
+/* Where an empty state's text sits, so every message of the tab shows in one place. */
+.message {
+  align-self: start;
+  justify-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 64ch;
+  padding: 24px 16px;
+}
+/* As wide as the tab's other callouts, whatever the length of the reason. */
+.failure {
+  align-self: stretch;
+}
+
+.sidebar {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+  border-right: 1px solid var(--td-line);
+}
+
+/* Too narrow for two columns, so the file list sits above the file and shows whole paths. */
+@media (max-width: 560px) {
+  .archive {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  /* About five files, so the file itself keeps most of a phone's short panel. */
+  .sidebar {
+    max-height: 144px;
+    border-right: none;
+    border-bottom: 1px solid var(--td-line);
+  }
+  /* The preview starts where the file names above it start. Two classes, so it wins over the pane's own padding. */
+  .archive .content {
+    padding-inline: 10px;
+  }
+  /* As wide as the callout above it, as every action of the panel is on a phone. */
+  .retry {
+    align-self: stretch;
+  }
+}
+.caption {
+  overflow: hidden;
+  color: var(--td-fg-dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image {
+  display: block;
+  max-width: 100%;
+  background: repeating-conic-gradient(var(--td-line) 0% 25%, var(--td-line-strong) 0% 50%) 0 0 / 16px 16px;
+}

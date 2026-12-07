@@ -1,0 +1,84 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.filters {
+  grid-area: filters;
+}
+
+/* The filters never wrap at random. By the panel's width they take three lines, two rows or one. Three lines: kind and
+   direction, then the products, then the two fields side by side. */
+.layout {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+.show,
+.dir {
+  flex: none;
+}
+/* Only chips wider than the whole line give way, and scroll. */
+.product {
+  flex: 1 1 auto;
+}
+.layout .include,
+.layout .exclude {
+  flex: 1 1 0;
+  max-width: none;
+}
+/* Under the fields, while one of them is invalid. */
+.hints {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Two rows: what to show, then the fields. */
+@container td-panel (min-width: 760px) {
+  .layout {
+    flex-flow: row wrap;
+    align-items: center;
+    /* Half the gap, as the row break below is a line of its own with a gap on each side. */
+    gap: 4px 12px;
+  }
+  .line {
+    display: contents;
+  }
+  .layout::after {
+    content: '';
+    flex-basis: 100%;
+    order: 1;
+  }
+  .layout .include,
+  .layout .exclude {
+    order: 2;
+    flex: 1 1 200px;
+    min-width: 180px;
+  }
+  .hints {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+/* One row once all of it fits. */
+@container td-panel (min-width: 1400px) {
+  .layout::after {
+    content: none;
+  }
+  .product {
+    flex: 0 1 auto;
+  }
+  .layout .include,
+  .layout .exclude {
+    max-width: 260px;
+  }
+}

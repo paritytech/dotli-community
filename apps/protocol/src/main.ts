@@ -5,374 +5,181 @@
 // RPC for gateway mode.
 
 import {
+  createReporter,
+  defineCount,
   initSentry,
   installGlobalErrorHandlers,
-  captureException,
+  countMetric,
   getResolutionId,
   m,
   setResolutionId,
-  spans as S,
 } from '@dotli/metrics';
+import { byteMeter, loadProvider, SMOLDOT_DB_NAME, type ChainPool } from '@dotli/chains';
+import { loadResolve } from '@dotli/resolver';
+
+import { deleteIdb, getErrorMessage, log, serializeError } from '@dotli/shared';
 import {
-  chainBytesReceived,
-  installByteMeter,
-  createCoreRpcChainProvider,
-  isCoreRpcChainSupported,
-  loadProvider,
-  loadResolve,
-} from '@dotli/resolver';
-
-// Before anything opens a socket. Smoldot traffic is invisible to resource timing, so the speed readout needs this.
-installByteMeter();
-
-// No reload here. The hidden iframe hands the failure to the parent, which shows and reports it, so no capture either.
-window.addEventListener('vite:preloadError', event => {
-  const evt = event as unknown as { payload?: unknown };
-  log.error('[dot.li protocol] Asset failed to load', evt.payload);
-  if (window.parent !== window) {
-    // The browser's message names the chunk. Only Safari omits it.
-    const msg = evt.payload === undefined ? 'no detail from the loader' : serializeError(evt.payload);
-    window.parent.postMessage(
-      {
-        namespace: 'dotli:protocol',
-        kind: 'fatal',
-        message: `Protocol iframe asset failed to load: ${msg}`,
-      } as const,
-      '*',
-    );
-  }
-});
-
-import { log, serializeError } from '@dotli/shared';
-import {
-  SITE_ID,
   TIMEOUTS,
-  type SiteId,
   getActiveServicesConfig,
-  isValidNetwork,
-  setNetworkOverride,
+  isLocalhost,
+  parseSettingsFromSearch,
+  setActiveNetwork,
+  type Backend,
   type Network,
 } from '@dotli/config';
 
 import {
-  requireBrokerLocalProvider,
-  buildSharedAuthStorageKey,
-  buildSharedModeStorageKey,
+  getBackendOfFrameMode,
+  createWireReport,
   isSharedAuthOriginAllowed,
-  isSharedAuthRequestMethod,
-  isSharedAuthSiteId,
-  isSharedModeRequestMethod,
-  isSharedWalletRequestMethod,
-  isValidSharedAuthKey,
-  isValidSharedModeKey,
-  isProtocolEnvelope,
-  type ProtocolEnvelope,
-  type ProtocolRequestEnvelope,
-  type ProtocolRequestMap,
+  ProtocolFatalError,
+  ProtocolInitFailedError,
+  protocolSchema,
 } from '@dotli/protocol';
+import { createStackOfferReader } from '@dotli/storage';
+import { createTransport, createWindowProvider, ok } from '@dotli/transport';
 
-import type { SWRelayRequest, SWOutbound } from './protocol-shared-worker.js';
-import { PROTOCOL_APP_ERRORS } from './errors.js';
-import { observeChains } from './observe-chains.js';
-import { createEngine, type ProtocolEngine, type ResponseCallback } from './engine.js';
-import { errorResponse } from './error-response.js';
-import { CORE_CUSTODY_DB_NAME } from './core-custody.js';
-import { handleLocalWalletRequest } from './local-wallet-handler.js';
+import { connectSharedWorker } from './frame/connectSharedWorker.js';
+import { createEngine, type ProtocolEngine } from './engine/createEngine.js';
+import { createFrameBoot } from './frame/createFrameBoot.js';
+import { createRefusalReporter } from './sharedStore/createRefusalReporter.js';
+import { createSharedStoreHandler } from './sharedStore/createSharedStoreHandler.js';
+import { createTelemetryHandler } from './telemetry/createTelemetryHandler.js';
+import { disposeOnPageHide } from './frame/disposeOnPageHide.js';
+import { FRAME_LOG_TAG } from './kit/frameLogTag.js';
+import { loadGatewayChains, loadLightClientService } from './frame/lazy.js';
+import { toWorkerName } from './sharedWorker/parseWorkerNetwork.js';
+import { readResolveBudgetCap } from './frame/readResolveBudgetCap.js';
+import { readSessionTuning } from './frame/readSessionTuning.js';
+import { registerWorkerRelay } from './frame/registerWorkerRelay.js';
+import { serveEngineScope } from './engine/serveEngineMethods.js';
+import { serveCoreCustody } from './sharedStore/serveCoreCustody.js';
+import { serveLocalWallet } from './sharedStore/serveLocalWallet.js';
+import { servePoolControl } from './engine/servePoolControl.js';
+import { shareNetBytes } from './telemetry/shareNetBytes.js';
+import { SHARED_WORKER_MODE } from './kit/sharedWorkerMode.js';
+import { toLightClientDb } from './lightClient/toLightClientDb.js';
+import { withRefusalReports } from './kit/withRefusalReports.js';
+
+const report = createReporter({ flow: 'protocol' });
+
+/** The start of the mode, from after the chain database purge. */
+const PROTOCOL_INIT = 'protocol.init';
+
+const protocolModeMetric = defineCount('protocol.mode');
+
+// Runs before `init()` loads the light client on demand, so its sockets are counted from the first. Smoldot's traffic
+// is invisible to resource timing, so only this meter counts it.
+byteMeter.install();
+
+// What the host hears of this frame's boot, on subscribe, so a failure before the host asks is not lost.
+const boot = createFrameBoot();
+
+// No reload here. The failure reaches the host as the frame status's end, not as a capture.
+window.addEventListener('vite:preloadError', event => {
+  // Typed as an Error, but the loader hands on whatever the import rejected with.
+  const payload: unknown = event.payload;
+  log.error(`${FRAME_LOG_TAG} Asset failed to load`, payload);
+  // The browser's message names the chunk. Only Safari omits it.
+  const message = payload === undefined ? 'no detail from the loader' : serializeError(payload);
+  boot.fail(new ProtocolFatalError(`Protocol iframe asset failed to load: ${message}`, { cause: payload }));
+});
 
 initSentry('protocol');
 installGlobalErrorHandlers('protocol');
 
+// Read once, since the frame's URL does not change.
+const frameSearch = new URLSearchParams(window.location.search);
+
 // At module scope because auth-only and invalid-mode boots return early from init() yet belong to the resolution.
-adoptResolutionId();
-
-function adoptResolutionId(): void {
-  try {
-    const id = new URLSearchParams(window.location.search).get('resolutionId');
-    if (id !== null && id !== '') {
-      setResolutionId(id);
-    }
-    // eslint-disable-next-line no-restricted-syntax -- telemetry correlation is never a reason to fail a boot. An untagged iframe is the acceptable outcome.
-  } catch {
-    /* URL unparseable, carry on untagged */
-  }
+const resolutionId = frameSearch.get('resolutionId');
+if (resolutionId !== null && resolutionId !== '') {
+  setResolutionId(resolutionId);
 }
 
-// Same allowlist as shared auth, so sandboxed apps never drive the chain bridge directly.
-function isAllowedOrigin(origin: string): boolean {
-  return isSharedAuthOriginAllowed(origin);
-}
+// What this frame's provider and transport drop, each counted once, whichever of them drops it.
+const wire = createWireReport({ side: 'frame', count: countMetric });
 
-function postToSource(source: MessageEventSource | null, origin: string, message: ProtocolEnvelope): void {
-  if (!source) {
-    return;
-  }
-  (source as Window).postMessage(message, origin);
-}
+// The one channel to the host page. It answers the handshake at once, so it is bound before anything loads, and it
+// speaks only when spoken to. This frame reads its page load from its URL, never from a hello.
+const serving = createTransport({
+  schema: protocolSchema,
+  provider: createWindowProvider({
+    listen: window,
+    peer: () => window.parent,
+    // The shared-auth allowlist guards every method served here, the shared stores and the wallet included, so sandboxed
+    // apps never drive them or the chain bridge directly.
+    origin: isSharedAuthOriginAllowed,
+    onRefusedOrigin: wire.onRefusedOrigin,
+  }),
+  handshake: 'respond',
+  hello: { resolutionId: null },
+  onIssue: wire.onIssue,
+});
+serving.handleSubscription(protocolSchema.sections.frame.status, boot.handleStatus);
+serving.handleSubscription(protocolSchema.sections.frame.telemetry, boot.handleTelemetry);
+// Answered at once, so the host can tell a frame that still answers from one that went silent. The frame answers as
+// long as its page, so the stop goes unused.
+serving.handleRequest(protocolSchema.sections.frame.heartbeat, () => ok());
 
-// Each tab's iframe relays other tabs' shared-auth writes to its parent. BroadcastChannel skips the sender, whose
-// adapter emits locally, so nothing is dispatched twice.
-const SHARED_AUTH_BROADCAST_CHANNEL = 'dotli:shared-auth';
+// What the stores, the wallet and the engine refuse is logged and counted, as well as answered.
+const served = withRefusalReports(serving, createRefusalReporter({ warn: log.warn, count: countMetric }));
+const sharedStores = createSharedStoreHandler({
+  serving: served,
+  readStorage: () => localStorage,
+});
+// The frame serves the wallet as long as its page, so the stop goes unused.
+serveLocalWallet({
+  serving: served,
+  onChange: siteId => {
+    sharedStores.broadcastWalletChange(siteId);
+  },
+});
+serveCoreCustody(serving);
 
-interface SharedAuthBroadcastMessage {
-  siteId: SiteId;
-  key: string;
-  value: string | null;
-}
-
-const sharedAuthChannel: BroadcastChannel | null =
-  typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(SHARED_AUTH_BROADCAST_CHANNEL) : null;
-
-// Broadcasts go only to a known parent origin, so unrelated embedders never hear them. The referrer may be blank
-// under strict referrer policies.
-let parentOrigin: string | null = initialParentOriginFromReferrer();
-
-function initialParentOriginFromReferrer(): string | null {
-  try {
-    const ref = document.referrer;
-    if (ref === '') {
-      return null;
-    }
-    const origin = new URL(ref).origin;
-    return isAllowedOrigin(origin) ? origin : null;
-  } catch {
-    return null;
-  }
-}
-
-function broadcastSharedAuthChange(siteId: SiteId, key: string, value: string | null): void {
-  if (sharedAuthChannel === null) {
-    return;
-  }
-  try {
-    const msg: SharedAuthBroadcastMessage = { siteId, key, value };
-    sharedAuthChannel.postMessage(msg);
-  } catch (error: unknown) {
-    // The write was already answered, so the host never hears other tabs missed it.
-    captureException(error, { flow: 'storage', step: 'shared_auth_broadcast' });
-  }
-}
-
-function isSharedAuthBroadcastMessage(value: unknown): value is SharedAuthBroadcastMessage {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const obj = value as {
-    siteId?: unknown;
-    key?: unknown;
-    value?: unknown;
-  };
-  return (
-    typeof obj.siteId === 'string' &&
-    typeof obj.key === 'string' &&
-    (obj.value === null || typeof obj.value === 'string')
-  );
-}
-
-function bindSharedAuthBroadcastRelay(): void {
-  if (sharedAuthChannel === null) {
-    return;
-  }
-  sharedAuthChannel.addEventListener('message', (event: MessageEvent) => {
-    const data: unknown = event.data;
-    if (!isSharedAuthBroadcastMessage(data)) {
-      return;
-    }
-    // Defensive, the channel is already origin-scoped.
-    if (data.siteId !== SITE_ID) {
-      return;
-    }
-    if (parentOrigin === null || window.parent === window) {
-      return;
-    }
-    try {
-      window.parent.postMessage(
-        {
-          namespace: 'dotli:protocol',
-          kind: 'auth-storage-changed',
-          siteId: data.siteId,
-          key: data.key,
-          value: data.value,
-        } as const,
-        parentOrigin,
-      );
-    } catch (error: unknown) {
-      // Nothing waits on this notification, so the host never hears it was lost.
-      captureException(error, { flow: 'storage', step: 'shared_auth_forward' });
-    }
-  });
-}
-
-type SharedStore = 'auth' | 'mode' | 'wallet';
-type SharedRejectReason = 'origin' | 'validation';
-
-function countSharedReject(store: SharedStore, reason: SharedRejectReason): void {
-  m.count(S.SHARED_STORAGE_REJECTED, { store, reason });
-}
-
-function bindSharedAuthListener(): void {
-  window.addEventListener('message', (event: MessageEvent) => {
-    const data: unknown = event.data;
-    if (!isProtocolEnvelope(data) || data.kind !== 'request' || !isSharedAuthRequestMethod(data.method)) {
-      return;
-    }
-    if (!isAllowedOrigin(event.origin)) {
-      log.warn(`[dot.li protocol] Rejected shared-auth request from disallowed origin: ${event.origin}`);
-      countSharedReject('auth', 'origin');
-      return;
-    }
-    // On every request, in case the parent navigated.
-    parentOrigin = event.origin;
-
-    try {
-      handleSharedAuthRequest(data, event.origin, response => {
-        postToSource(event.source, event.origin, response);
-      });
-    } catch (error: unknown) {
-      countSharedReject('auth', 'validation');
-      postToSource(event.source, event.origin, errorResponse(data.id, error));
-    }
-  });
-}
-
-function signalParent(kind: 'ready' | 'listening'): void {
-  if (window.parent !== window) {
-    window.parent.postMessage({ namespace: 'dotli:protocol', kind } as const, '*');
-  }
-}
-
-type RequestedMode = 'shared-worker' | 'direct' | 'rpc' | null;
-
-/** No mode means an auth-only iframe. An unknown mode is `invalid` so it errors instead of silently going auth-only. */
-function getRequestedMode(): RequestedMode | 'invalid' {
-  let raw: string | null;
-  try {
-    raw = new URLSearchParams(window.location.search).get('mode');
-  } catch {
-    return 'invalid';
-  }
-  if (raw === null) {
-    return null;
-  }
-  if (raw === 'shared-worker' || raw === 'direct' || raw === 'rpc') {
-    return raw;
-  }
-  return 'invalid';
-}
-
-function getSkipWorkerCache(): boolean {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('skipWorkerCache') === '1';
-  } catch {
-    return false;
-  }
-}
-
-type RequestedNetwork = { kind: 'ok'; network: Network } | { kind: 'missing' } | { kind: 'invalid'; raw: string };
-
-/** Read from the URL because this origin cannot see the host's `dotli:network` in `localStorage`. */
-function getRequestedNetwork(): RequestedNetwork {
-  let raw: string | null;
-  try {
-    raw = new URLSearchParams(window.location.search).get('network');
-  } catch {
-    return { kind: 'invalid', raw: '<unparseable>' };
-  }
-  if (raw === null) {
-    return { kind: 'missing' };
-  }
-  if (isValidNetwork(raw)) {
-    return { kind: 'ok', network: raw };
-  }
-  return { kind: 'invalid', raw };
-}
-
-/** Deletes every IndexedDB that could warm-start the chains, keeping dotli's own stores of user state. */
-async function purgeWorkerCaches(): Promise<void> {
-  // Throws rather than continuing, which would boot smoldot against the stale DB.
-  const KEEP = new Set(['dotli', 'dotli-sw', CORE_CUSTODY_DB_NAME]);
-  if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') {
-    throw new Error(
-      'Browser does not expose indexedDB.databases() — cannot fully purge worker caches. ' +
-        'Please clear site data manually before retrying.',
-    );
-  }
-  const dbs = await indexedDB.databases();
-  const targets = dbs
-    .map(db => db.name)
-    .filter((name): name is string => name !== undefined && name !== '' && !KEEP.has(name));
-  await Promise.all(
-    targets.map(
-      name =>
-        new Promise<void>((resolve, reject) => {
-          const req = indexedDB.deleteDatabase(name);
-          req.onsuccess = () => {
-            resolve();
-          };
-          req.onerror = () => {
-            reject(
-              new Error(
-                `Failed to delete IDB ${name}: ${req.error?.name ?? 'unknown'}`,
-                req.error ? { cause: req.error } : undefined,
-              ),
-            );
-          };
-          req.onblocked = () => {
-            reject(new Error(`Delete of IDB ${name} blocked by another connection`));
-          };
-        }),
-    ),
-  );
-  log.event('Worker caches purged', { flow: 'protocol', databases: targets.length });
+/**
+ * Logs `message` and fails the boot for good, so this frame never serves the chains. The frame keeps serving the shared
+ * store and the wallet after its init failed. Never throws.
+ */
+function failInit(message: string, options?: ErrorOptions): void {
+  const error = new ProtocolInitFailedError(message, options);
+  log.error(`${FRAME_LOG_TAG} Init failed:`, error);
+  boot.fail(error);
 }
 
 async function init(): Promise<void> {
-  const mode = getRequestedMode();
-
-  if (mode === 'invalid') {
-    let raw: string | null = null;
-    try {
-      raw = new URLSearchParams(window.location.search).get('mode');
-      // eslint-disable-next-line no-restricted-syntax -- best-effort extraction of the mode value for the message, the error is signalled below regardless.
-    } catch {
-      /* URL parse failed, fall through with raw=null */
-    }
-    const message = `Unknown protocol mode: ${raw === null ? '<unparseable>' : `"${raw}"`}`;
-    log.error(`[dot.li protocol] ${message}`);
-    signalError(message);
-    return;
-  }
-
+  const mode = frameSearch.get('mode');
+  // No mode means an auth-only iframe.
   if (mode === null) {
-    log.event('Protocol mode', { flow: 'protocol', mode: 'auth-only' });
-    signalParent('ready');
+    report.log.event('Protocol mode', { mode: 'auth-only' });
+    boot.markReady();
     return;
   }
-  const requestedNetwork = getRequestedNetwork();
-  if (requestedNetwork.kind === 'invalid') {
-    const message = `Unknown protocol network: "${requestedNetwork.raw}"`;
-    log.error(`[dot.li protocol] ${message}`);
-    signalError(message);
+  // An unknown mode errors instead of silently going auth-only.
+  const backend = getBackendOfFrameMode(mode);
+  if (backend === null) {
+    failInit(`Unknown protocol mode: "${mode}"`);
     return;
   }
-  if (requestedNetwork.kind === 'missing') {
-    const message = 'Missing required `network` URL param — host shell did not propagate the active network.';
-    log.error(`[dot.li protocol] ${message}`);
-    signalError(message);
+  // From the URL, because this origin cannot see the host's network in its `localStorage`.
+  const { network, skipWorkerCache } = parseSettingsFromSearch(frameSearch);
+  if (network === null) {
+    failInit(`Missing or unknown protocol network: "${frameSearch.get('network') ?? ''}"`);
     return;
   }
-  setNetworkOverride(requestedNetwork.network);
-  m.setDefaults({ network: requestedNetwork.network });
-  log.event('Protocol mode', { flow: 'protocol', mode, network: requestedNetwork.network });
+  setActiveNetwork(network);
+  m.setDefaults({ network });
+  report.log.event('Protocol mode', { mode, network });
 
   // Before any smoldot init. A failed purge aborts, since a stale DB would silently ignore the user's setting.
-  if (getSkipWorkerCache()) {
+  if (skipWorkerCache === true) {
     try {
-      await purgeWorkerCaches();
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      log.error('[dot.li protocol] purgeWorkerCaches failed:', err);
-      signalError(`Failed to reset chain DB: ${message}`);
+      // The frame shares its origin with the landing page, so it deletes its own chain database by name and nothing
+      // else.
+      await deleteIdb(indexedDB, SMOLDOT_DB_NAME);
+      report.log.event('Worker caches purged', { database: SMOLDOT_DB_NAME });
+    } catch (error: unknown) {
+      failInit(`Failed to reset chain DB: ${getErrorMessage(error)}`, { cause: error });
       return;
     }
   }
@@ -380,551 +187,147 @@ async function init(): Promise<void> {
   const initStart = performance.now();
   let initOutcome: 'ok' | 'error' = 'error';
   try {
-    if (mode === 'shared-worker') {
-      if (typeof SharedWorker === 'undefined') {
-        const msg = 'SharedWorker is not available in this browser';
-        log.error(`[dot.li protocol] ${msg}`);
-        signalError(msg);
-        return;
-      }
-      // Before any further metrics, so every one carries the mode.
-      m.setDefaults({ protocol_mode: 'shared-worker' });
-      await initSharedWorkerMode(requestedNetwork.network);
-      m.count(S.PROTOCOL_MODE, { mode: 'shared-worker' });
-    } else if (mode === 'rpc') {
-      m.setDefaults({ protocol_mode: 'rpc' });
-      initRpcMode();
-      m.count(S.PROTOCOL_MODE, { mode: 'rpc' });
-    } else {
-      m.setDefaults({ protocol_mode: 'direct' });
-      await initDirectMode();
-      m.count(S.PROTOCOL_MODE, { mode: 'direct' });
+    if (await startMode(backend, network)) {
+      initOutcome = 'ok';
     }
-    initOutcome = 'ok';
   } finally {
     const initMs = performance.now() - initStart;
     // A failed init is only a point in the distribution.
     if (initOutcome === 'ok') {
-      m.measure(S.PROTOCOL_INIT, initMs);
+      m.measure(PROTOCOL_INIT, initMs);
     }
-    m.distribution(S.PROTOCOL_INIT, initMs, 'millisecond', { outcome: initOutcome });
+    m.distribution(PROTOCOL_INIT, initMs, { unit: 'millisecond', attributes: { outcome: initOutcome } });
   }
 }
 
-function signalError(message: string): void {
-  // No `id`, since no request was in flight. The client rejects everything pending and blocks until reload.
-  if (window.parent !== window) {
-    window.parent.postMessage(
-      {
-        namespace: 'dotli:protocol',
-        kind: 'init-failed',
-        message,
-      } as const,
-      '*',
-    );
+/**
+ * Starts the mode `backend` names, tagging every later metric with it, and resolves whether it started. A browser
+ * without `SharedWorker` fails the boot and resolves `false`. Rejects with what the mode's start rejects with.
+ */
+async function startMode(backend: Backend, network: Network): Promise<boolean> {
+  switch (backend) {
+    case 'smoldot-shared-worker':
+      if (typeof SharedWorker === 'undefined') {
+        failInit('SharedWorker is not available in this browser');
+        return false;
+      }
+      // Before any further metrics, so every one carries the mode.
+      m.setDefaults({ protocol_mode: SHARED_WORKER_MODE });
+      await initSharedWorkerMode(network);
+      protocolModeMetric.count({ mode: SHARED_WORKER_MODE });
+      return true;
+    case 'rpc-gateway':
+      m.setDefaults({ protocol_mode: 'rpc' });
+      await initRpcMode();
+      protocolModeMetric.count({ mode: 'rpc' });
+      return true;
+    case 'smoldot-direct':
+      m.setDefaults({ protocol_mode: 'direct' });
+      await initDirectMode(network);
+      protocolModeMetric.count({ mode: 'direct' });
+      return true;
   }
 }
 
 async function initSharedWorkerMode(network: Network): Promise<void> {
-  const swStartTime = performance.now();
-
   // Vite only rewrites a literal `new URL` argument, so the network travels in the worker name, not a query param.
-  const worker = new SharedWorker(new URL('./protocol-shared-worker.ts', import.meta.url), {
+  const worker = new SharedWorker(new URL('./sharedWorker/protocolSharedWorker.ts', import.meta.url), {
     type: 'module',
-    name: `dotli-protocol-${network}`,
+    name: toWorkerName(network),
   });
-  const port = worker.port;
-
-  let failReadyWait: ((error: Error) => void) | null = null;
-
-  // Fires only when the worker script cannot be fetched or evaluated.
-  worker.addEventListener('error', event => {
-    const detail = event instanceof ErrorEvent && event.message !== '' ? `: ${event.message}` : '';
-    const error = new Error(`SharedWorker failed to start${detail}`);
-    log.error('[dot.li protocol] SharedWorker error event', error);
-    if (failReadyWait !== null) {
-      // Fails now with the cause instead of at the ready timeout. The host reports the resulting `init-failed`.
-      failReadyWait(error);
-      return;
-    }
-    // After ready nothing waits on the worker's start, so the host would never hear of it.
-    captureException(error, { flow: 'protocol', step: 'shared_worker_error' });
+  const link = connectSharedWorker({
+    worker,
+    page: window,
+    resolutionId: getResolutionId(),
+    readyTimeoutMs: TIMEOUTS.SHARED_WORKER_READY,
+    onIssue: wire.onIssue,
   });
-
-  // Before the ready wait, because `smoldot-db` arrives during pre-sync and MessagePort events are not replayed.
-  port.addEventListener('message', (event: MessageEvent) => {
-    const data = event.data as SWOutbound | null;
-    if (data?.type === 'relay-response' && window.parent !== window) {
-      window.parent.postMessage(data.envelope, '*');
-    }
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    function settle(outcome: 'ok' | 'error' | 'timeout', error?: Error, reason?: string): void {
-      clearTimeout(timer);
-      port.removeEventListener('message', onMessage);
-      failReadyWait = null;
-      const waitMs = performance.now() - swStartTime;
-      m.distribution(S.PROTOCOL_SW_READY, waitMs, 'millisecond', {
-        outcome,
-        ...(reason !== undefined ? { reason } : {}),
-      });
-      if (error !== undefined) {
-        reject(error);
-        return;
-      }
-      m.measure(S.PROTOCOL_SW_READY, waitMs);
-      resolve();
-    }
-
-    function onMessage(event: MessageEvent): void {
-      const data = event.data as SWOutbound | null;
-      if (data?.type === 'ready') {
-        settle('ok');
-      } else if (data?.type === 'error') {
-        settle('error', new Error(`SharedWorker error: ${data.message}`), 'worker_reported');
-      }
-    }
-
-    const timer = setTimeout(() => {
-      settle('timeout', new Error(PROTOCOL_APP_ERRORS.SHARED_WORKER_READY_TIMEOUT));
-    }, TIMEOUTS.SHARED_WORKER_READY);
-    failReadyWait = error => {
-      settle('error', error, 'load_failed');
-    };
-    port.addEventListener('message', onMessage);
-    port.start();
-  });
-
-  window.addEventListener('message', (event: MessageEvent) => {
-    const data: unknown = event.data;
-    if (!isProtocolEnvelope(data) || data.kind !== 'request') {
-      return;
-    }
-    if (
-      isSharedAuthRequestMethod(data.method) ||
-      isSharedModeRequestMethod(data.method) ||
-      isSharedWalletRequestMethod(data.method)
-    ) {
-      return;
-    }
-    if (!isAllowedOrigin(event.origin)) {
-      log.warn(`[dot.li protocol] Rejected request from disallowed origin: ${event.origin}`);
-      return;
-    }
-
-    // Per request, since the worker serves every tab.
-    const resolutionId = getResolutionId();
-    const msg: SWRelayRequest = {
-      type: 'relay-request',
-      envelope: data,
-      origin: event.origin,
-      ...(resolutionId !== null ? { resolutionId } : {}),
-    };
-    port.postMessage(msg);
-  });
-
-  signalParent('ready');
-
-  window.addEventListener('beforeunload', () => {
-    try {
-      port.postMessage({ type: 'disconnect' });
-      // eslint-disable-next-line no-restricted-syntax -- best-effort unload signal, the port may already be closed.
-    } catch {
-      /* port already closed on unload, safe */
-    }
-    port.close();
-  });
+  // The link and the relay live as long as the frame's page, so their stops go unused.
+  // Relayed calls skip this frame's refusal report, since the refusals they carry are not this frame's own.
+  registerWorkerRelay({ serving, worker: link.transport, workerStatus: link.status, boot });
+  await link.ready;
+  boot.markReady();
 }
 
-async function initDirectMode(): Promise<void> {
-  // Dynamic so the other modes do not pay for the smoldot bundle.
-  const [provider, resolve] = await Promise.all([loadProvider(), loadResolve()]);
-  const { createChainProvider, isChainSupported, onProviderFatal, onSmoldotDbOutcome } = provider;
-  const {
-    resolveDotName,
-    resolveExecutableManifest,
-    resolveOwner,
-    resolveRootManifest,
-    setResolverAssetHubProvider,
-    setResolverPeopleProvider,
-    waitForPeopleFinalized,
-  } = resolve;
-  // Before the first `createChainProvider` call, or that connection carries no lifecycle watch.
-  resolve.enableSyncReporting([
-    // The chains the load waits on, in that order.
-    'relay',
-    'asset-hub',
-    'bulletin',
-    // Off the loading path, but the network panel lists its peer count.
-    'people',
+/**
+ * Serves `engine` and the pause of `pool`, reports the frame ready, and disposes `engine` once the page is hidden for
+ * good. The iframe serves its one parent, so one scope holds every connection.
+ */
+function serveEngine(engine: ProtocolEngine, pool: ChainPool): void {
+  // The frame serves its engine and its pause as long as its page, so the stops go unused.
+  serveEngineScope(served, engine);
+  servePoolControl({ serving: served, control: pool });
+  disposeOnPageHide({ target: window, dispose: engine.dispose });
+  boot.markReady();
+}
+
+async function initDirectMode(network: Network): Promise<void> {
+  // Dynamic so the other modes pay for neither smoldot nor the chain pool.
+  const [provider, resolve, lightClientService] = await Promise.all([
+    loadProvider(),
+    loadResolve(),
+    loadLightClientService(),
   ]);
-  const { onChainSync } = resolve;
+  const session = readSessionTuning(() => sessionStorage);
+  const stackReader = createStackOfferReader();
+  const lightClient = provider.createLightClient(
+    provider.createLightClientDeps(session, isLocalhost, () => stackReader.read(network)),
+  );
+  const service = lightClientService.startLightClientService({
+    lightClient,
+    resolver: {
+      createDotnsResolver: resolve.createDotnsResolver,
+      enableSyncReporting: provider.chainSync.enableSyncReporting,
+    },
+    services: getActiveServicesConfig(),
+  });
+  // The service lives as long as the frame's page, so the stop goes unused.
+  disposeOnPageHide({ target: window, dispose: service.dispose });
 
-  const services = getActiveServicesConfig();
-
-  onProviderFatal(message => {
-    log.error(`[dot.li protocol] Light client died, signaling fatal: ${message}`);
-    if (window.parent !== window) {
-      window.parent.postMessage(
-        {
-          namespace: 'dotli:protocol',
-          kind: 'fatal',
-          message,
-        },
-        '*',
-      );
+  lightClient.subscribe(change => {
+    if (change.kind === 'fatal') {
+      log.error(`${FRAME_LOG_TAG} Light client died, signaling fatal: ${change.message}`);
+      boot.fail(new ProtocolFatalError(change.message));
     }
   });
 
-  onChainSync(event => {
-    if (window.parent === window) {
-      return;
-    }
-    const { chain, kind, ...rest } = event;
-    window.parent.postMessage(
-      {
-        namespace: 'dotli:protocol',
-        kind: 'chain-sync',
-        chain,
-        syncKind: kind,
-        ...rest,
-      },
-      '*',
-    );
-  });
-
-  // Telemetry only, attached by the host to the resolution it is tracing.
-  resolve.onChainDetail(detail => {
-    if (window.parent === window) {
-      return;
-    }
-    window.parent.postMessage({ namespace: 'dotli:protocol', kind: 'chain-detail', ...detail }, '*');
-  });
-
-  // Cumulative totals, so the host owns the averaging and a dropped message only widens one window.
-  if (window.parent !== window) {
-    const postBytes = (): void => {
-      window.parent.postMessage(
-        {
-          namespace: 'dotli:protocol',
-          kind: 'net-bytes',
-          received: chainBytesReceived(),
-        },
-        '*',
-      );
-    };
-    // A baseline now, since a rate needs two readings.
-    postBytes();
-    const reportBytes = setInterval(postBytes, 500);
-    window.addEventListener('pagehide', () => {
-      clearInterval(reportBytes);
-    });
-  }
-
-  onSmoldotDbOutcome((chain, outcome) => {
-    if (window.parent !== window) {
-      window.parent.postMessage(
-        {
-          namespace: 'dotli:protocol',
-          kind: 'smoldot-db',
-          chain,
-          outcome,
-        },
-        '*',
-      );
-    }
-  });
+  boot.serveTelemetry(
+    createTelemetryHandler({
+      onChainSync: provider.chainSync.onChainSync,
+      // Telemetry only.
+      onChainDetail: provider.chainSync.onChainDetail,
+      ...toLightClientDb(lightClient),
+      onNetBytes: shareNetBytes({ read: byteMeter.readBytesReceived }),
+      // This frame's light client is its own, so each database read is this tab's.
+      hasJoinedSynced: () => false,
+    }),
+  );
 
   const engine = createEngine({
-    createChainProvider,
-    isChainSupported,
-    // Releasing a smoldot chain makes the light client drop it and re-sync later.
-    destroyDelay: Infinity,
-    onBrokerReady: broker => {
-      // The relay carries the warp progress but papi never dials it. Bulletin opened lazily by the first
-      // `bitswap_v1_get` has no peers yet and fails it, so it finds peers while the name resolves.
-      const stopWatching = observeChains(broker, [services.relay.genesis, services.bulletin.genesis]);
-      window.addEventListener('pagehide', stopWatching);
-      // One follow per chain, shared with the broker (see protocol-shared-worker).
-      setResolverAssetHubProvider(() =>
-        requireBrokerLocalProvider(broker, getActiveServicesConfig().assethub.genesis, 'Asset Hub'),
-      );
-      setResolverPeopleProvider(() =>
-        requireBrokerLocalProvider(broker, getActiveServicesConfig().people.genesis, 'People'),
-      );
-    },
-    onWarmup: () => {
-      // Legacy-account auth reads People, which would race a cold warp sync. Resolution does not need it.
-      void waitForPeopleFinalized().catch((err: unknown) => {
-        log.warn('[dot.li protocol] People chain warm failed (retried on demand)', err);
-      });
+    pool: service.pool,
+    isChainSupported: lightClient.isChainSupported,
+    onWarmup() {
+      // Warmed in the background, so a later People read does not wait on a cold warp sync. The warmup call never
+      // waits on it.
+      service.warmPeople(FRAME_LOG_TAG);
       return Promise.resolve();
     },
-    resolveDotName,
-    resolveOwner,
-    resolveExecutableManifest,
-    resolveRootManifest,
+    resolver: service.dotns,
+    syncBudgetCapMs: readResolveBudgetCap(session),
   });
 
-  bindEngineToMessages(engine);
-  signalParent('ready');
-
-  window.addEventListener('beforeunload', () => {
-    engine.cleanup();
-  });
+  serveEngine(engine, service.pool);
 }
 
-// Gateway mode resolves names in the host process, so no resolver is wired here.
-function initRpcMode(): void {
-  const engine = createEngine({
-    // The core set, so the network panel can watch Bulletin. Advertisement to dApps is curated in
-    // `isRemoteChainSupported`.
-    createChainProvider: createCoreRpcChainProvider,
-    isChainSupported: isCoreRpcChainSupported,
-    // An unused RPC chain's socket closes a minute after its last connection.
-    destroyDelay: 60_000,
-  });
+// Gateway mode serves chain connections only, so no resolver is wired here.
+async function initRpcMode(): Promise<void> {
+  const { openGatewayChains } = await loadGatewayChains();
+  const chains = openGatewayChains();
+  const engine = createEngine(chains);
 
-  bindEngineToMessages(engine);
-  signalParent('ready');
-
-  window.addEventListener('beforeunload', () => {
-    engine.cleanup();
-  });
+  serveEngine(engine, chains.pool);
 }
 
-function bindEngineToMessages(engine: ProtocolEngine): void {
-  window.addEventListener('message', (event: MessageEvent) => {
-    const data: unknown = event.data;
-    if (!isProtocolEnvelope(data) || data.kind !== 'request') {
-      return;
-    }
-    if (
-      isSharedAuthRequestMethod(data.method) ||
-      isSharedModeRequestMethod(data.method) ||
-      isSharedWalletRequestMethod(data.method)
-    ) {
-      return;
-    }
-    if (!isAllowedOrigin(event.origin)) {
-      log.warn(`[dot.li protocol] Rejected request from disallowed origin: ${event.origin}`);
-      return;
-    }
-
-    void engine
-      .handleRequest(data, event.origin, response => {
-        postToSource(event.source, event.origin, response);
-      })
-      .catch((error: unknown) => {
-        // The host rebuilds this failure from the response and reports it.
-        log.warn(`[dot.li protocol] ${data.method} failed`, error);
-        postToSource(event.source, event.origin, errorResponse(data.id, error));
-      });
-  });
-}
-
-function assertSharedAuthSiteId(value: unknown): asserts value is SiteId {
-  if (typeof value !== 'string' || !isSharedAuthSiteId(value)) {
-    throw new Error(`Invalid siteId: ${String(value)}`);
-  }
-}
-
-function assertSharedAuthKey(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !isValidSharedAuthKey(value)) {
-    throw new Error(`Invalid shared auth key: ${String(value)}`);
-  }
-}
-
-function assertSharedAuthOrigin(origin: string): void {
-  if (!isSharedAuthOriginAllowed(origin)) {
-    throw new Error(`Shared auth request denied from origin: ${origin}`);
-  }
-}
-
-function assertSharedModeKey(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !isValidSharedModeKey(value)) {
-    throw new Error(`Invalid shared mode key: ${String(value)}`);
-  }
-}
-
-/** Reuses the shared-auth checks so both stores keep one trust boundary. */
-function handleSharedModeRequest(request: ProtocolRequestEnvelope, origin: string, respond: ResponseCallback): void {
-  if (!isSharedModeRequestMethod(request.method)) {
-    throw new Error(`Not a shared mode request: ${request.method as string}`);
-  }
-
-  assertSharedAuthOrigin(origin);
-
-  switch (request.method) {
-    case 'modeStorageRead': {
-      const payload = request.payload as ProtocolRequestMap['modeStorageRead'];
-      assertSharedAuthSiteId(payload.siteId);
-      assertSharedModeKey(payload.key);
-      respond({
-        namespace: 'dotli:protocol',
-        kind: 'response',
-        id: request.id,
-        ok: true,
-        result: localStorage.getItem(buildSharedModeStorageKey(payload.siteId, payload.key)),
-      });
-      return;
-    }
-
-    case 'modeStorageWrite': {
-      const payload = request.payload as ProtocolRequestMap['modeStorageWrite'];
-      assertSharedAuthSiteId(payload.siteId);
-      assertSharedModeKey(payload.key);
-      if (typeof payload.value !== 'string') {
-        throw new Error(PROTOCOL_APP_ERRORS.INVALID_SHARED_MODE_VALUE);
-      }
-      localStorage.setItem(buildSharedModeStorageKey(payload.siteId, payload.key), payload.value);
-      respond({
-        namespace: 'dotli:protocol',
-        kind: 'response',
-        id: request.id,
-        ok: true,
-        result: true,
-      });
-      return;
-    }
-
-    case 'modeStorageClear': {
-      const payload = request.payload as ProtocolRequestMap['modeStorageClear'];
-      assertSharedAuthSiteId(payload.siteId);
-      assertSharedModeKey(payload.key);
-      localStorage.removeItem(buildSharedModeStorageKey(payload.siteId, payload.key));
-      respond({
-        namespace: 'dotli:protocol',
-        kind: 'response',
-        id: request.id,
-        ok: true,
-        result: true,
-      });
-      return;
-    }
-  }
-}
-
-function bindSharedModeListener(): void {
-  window.addEventListener('message', (event: MessageEvent) => {
-    const data: unknown = event.data;
-    if (!isProtocolEnvelope(data) || data.kind !== 'request' || !isSharedModeRequestMethod(data.method)) {
-      return;
-    }
-    if (!isAllowedOrigin(event.origin)) {
-      log.warn(`[dot.li protocol] Rejected shared-mode request from disallowed origin: ${event.origin}`);
-      countSharedReject('mode', 'origin');
-      return;
-    }
-
-    try {
-      handleSharedModeRequest(data, event.origin, response => {
-        postToSource(event.source, event.origin, response);
-      });
-    } catch (error: unknown) {
-      countSharedReject('mode', 'validation');
-      postToSource(event.source, event.origin, errorResponse(data.id, error));
-    }
-  });
-}
-
-function bindLocalWalletListener(): void {
-  window.addEventListener('message', (event: MessageEvent) => {
-    const data: unknown = event.data;
-    if (!isProtocolEnvelope(data) || data.kind !== 'request' || !isSharedWalletRequestMethod(data.method)) {
-      return;
-    }
-    if (!isAllowedOrigin(event.origin)) {
-      log.warn(`[dot.li protocol] Rejected local wallet request from disallowed origin: ${event.origin}`);
-      countSharedReject('wallet', 'origin');
-      return;
-    }
-    handleLocalWalletRequest(data, event.origin).then(
-      result => {
-        postToSource(event.source, event.origin, {
-          namespace: 'dotli:protocol',
-          kind: 'response',
-          id: data.id,
-          ok: true,
-          result,
-        });
-      },
-      (error: unknown) => {
-        // The host rebuilds this failure from the response and reports it.
-        log.warn(`[dot.li protocol] ${data.method} failed`, error);
-        postToSource(event.source, event.origin, errorResponse(data.id, error));
-      },
-    );
-  });
-}
-
-function handleSharedAuthRequest(request: ProtocolRequestEnvelope, origin: string, respond: ResponseCallback): void {
-  if (!isSharedAuthRequestMethod(request.method)) {
-    throw new Error(`Not a shared auth request: ${request.method as string}`);
-  }
-
-  assertSharedAuthOrigin(origin);
-
-  switch (request.method) {
-    case 'authStorageRead': {
-      const payload = request.payload as ProtocolRequestMap['authStorageRead'];
-      assertSharedAuthSiteId(payload.siteId);
-      assertSharedAuthKey(payload.key);
-      respond({
-        namespace: 'dotli:protocol',
-        kind: 'response',
-        id: request.id,
-        ok: true,
-        result: localStorage.getItem(buildSharedAuthStorageKey(payload.siteId, payload.key)),
-      });
-      return;
-    }
-
-    case 'authStorageWrite': {
-      const payload = request.payload as ProtocolRequestMap['authStorageWrite'];
-      assertSharedAuthSiteId(payload.siteId);
-      assertSharedAuthKey(payload.key);
-      if (typeof payload.value !== 'string') {
-        throw new Error(PROTOCOL_APP_ERRORS.INVALID_SHARED_AUTH_VALUE);
-      }
-      localStorage.setItem(buildSharedAuthStorageKey(payload.siteId, payload.key), payload.value);
-      broadcastSharedAuthChange(payload.siteId, payload.key, payload.value);
-      respond({
-        namespace: 'dotli:protocol',
-        kind: 'response',
-        id: request.id,
-        ok: true,
-        result: true,
-      });
-      return;
-    }
-
-    case 'authStorageClear': {
-      const payload = request.payload as ProtocolRequestMap['authStorageClear'];
-      assertSharedAuthSiteId(payload.siteId);
-      assertSharedAuthKey(payload.key);
-      localStorage.removeItem(buildSharedAuthStorageKey(payload.siteId, payload.key));
-      broadcastSharedAuthChange(payload.siteId, payload.key, null);
-      respond({
-        namespace: 'dotli:protocol',
-        kind: 'response',
-        id: request.id,
-        ok: true,
-        result: true,
-      });
-      return;
-    }
-  }
-}
-
-bindSharedAuthListener();
-bindSharedAuthBroadcastRelay();
-bindSharedModeListener();
-bindLocalWalletListener();
-signalParent('listening');
-
-void init().catch((err: unknown) => {
-  log.error('[dot.li protocol] Init failed:', err);
-  signalError(serializeError(err));
+void init().catch((error: unknown) => {
+  failInit(serializeError(error), { cause: error });
 });

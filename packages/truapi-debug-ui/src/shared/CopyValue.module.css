@@ -1,0 +1,41 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* A dotted underline at rest says the value can be copied. */
+.code {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--td-fg);
+  overflow-wrap: anywhere;
+  text-decoration: underline dotted var(--td-fg-faint);
+  text-underline-offset: 3px;
+}
+
+.copy {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: copy;
+}
+.copy:hover {
+  border-radius: 2px;
+  background: var(--td-bg-chip);
+}
+.copy:hover .code {
+  color: var(--td-fg-bright);
+  text-decoration-color: var(--td-fg-dim);
+}
+.copy:focus-visible {
+  outline: 2px solid var(--td-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.copy[data-copied] .code {
+  color: var(--td-green);
+}
+.copy[data-copy-failed] .code {
+  color: var(--td-danger);
+}

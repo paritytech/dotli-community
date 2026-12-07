@@ -6,3 +6,4 @@ docs/
 apps/sandbox/public/polkavm-runtime/
 vendor/
 storybook-static/
+packages/config/.trinity/

@@ -1,0 +1,247 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The rooms, the messages and a hint that fills the panel share one area, as only one of them shows at a time. */
+.panel {
+  display: grid;
+  flex: 1;
+  grid-template-areas:
+    'body'
+    'hint'
+    'foot';
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  box-sizing: border-box;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.rooms {
+  display: flex;
+  grid-area: body;
+  flex-direction: column;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--sp-1);
+  overflow-y: auto;
+  list-style: none;
+}
+.rooms[hidden] {
+  display: none;
+}
+
+/* A column, so a short conversation sits at the foot beside the composer. */
+.messages {
+  display: flex;
+  grid-area: body;
+  flex-direction: column;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--sp-3);
+  overflow-y: auto;
+}
+.messages[hidden] {
+  display: none;
+}
+/* Inset, as the panel's edges would clip a ring drawn outside. */
+.messages:focus-visible {
+  outline: var(--chrome-focus-ring);
+  outline-offset: -2px;
+}
+
+/* An auto margin rather than flex-end, which would leave the oldest messages of a long one out of scroll reach. */
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  box-sizing: border-box;
+  margin: auto 0 0;
+  padding: 0;
+}
+
+/* The caption sits between two hairlines that fill the rest of the row. */
+.day {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-2) 0;
+  color: var(--chat-fg-secondary);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+}
+.day::before,
+.day::after {
+  flex: 1;
+  border-top: 1px solid var(--chat-line);
+  content: '';
+}
+
+.hint {
+  grid-area: hint;
+  box-sizing: border-box;
+  margin: 0;
+}
+.hint[data-place='center'] {
+  display: flex;
+  grid-area: body;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-6);
+  text-align: center;
+}
+.hint[data-place='foot'] {
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.hint > .spinner {
+  margin: 0;
+}
+
+.mark {
+  flex: none;
+  color: var(--chrome-idle);
+}
+.failed-mark {
+  flex: none;
+  color: var(--chrome-err);
+}
+
+.heading {
+  margin: 0;
+  color: var(--chrome-text);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+}
+
+.line {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+  line-height: var(--lh-tight);
+}
+
+.error {
+  margin: 0;
+  color: var(--chat-fg-error);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-tight);
+  text-align: center;
+}
+
+.composer {
+  grid-area: foot;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--sp-2);
+}
+.composer[hidden] {
+  display: none;
+}
+/* The hint above already spaces it from the messages. */
+.hint[data-place='foot'] + .composer {
+  padding-top: 0;
+}
+
+/* The product's card stands bare in the composer's place, as on the phones. */
+.footer-card {
+  position: relative;
+  grid-area: foot;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+}
+/* The messages fade into the card. The fade lets taps through to the messages under it. */
+.footer-card::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 24px;
+  background: linear-gradient(to bottom, transparent, var(--chat-bg-panel));
+  content: '';
+  pointer-events: none;
+}
+/* A hint at the foot already parts the card from the messages, and the fade would cover it. */
+.hint[data-place='foot'] ~ .footer-card::before {
+  content: none;
+}
+
+/* The field and Send share one pill, which takes the focus ring the borderless field leaves out. The field fills the
+   pill's height, so a tap anywhere left of Send lands in it. */
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0 var(--sp-2) 0 var(--sp-4);
+  border-radius: var(--r-full);
+  background: var(--chat-bg-control);
+}
+.field:has(> .input:focus-visible) {
+  outline: var(--chrome-focus-ring);
+  outline-offset: 2px;
+}
+
+/* 16 px at every width, as iOS Safari zooms into a focused field set under 16 px. */
+.input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--chat-fg-primary);
+  font-family: inherit;
+  font-size: var(--fs-title);
+  line-height: var(--lh-tight);
+}
+/* The pill takes the ring, so the page's own focus outline stays off the field too. */
+.input:focus-visible {
+  outline: none;
+}
+.input::placeholder {
+  color: var(--chat-fg-placeholder);
+}
+
+.send {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: var(--sp-1_5);
+  border: none;
+  border-radius: var(--r-full);
+  background: var(--chat-bg-send);
+  color: var(--chat-fg-inverted);
+  cursor: pointer;
+}
+.send:hover {
+  background: var(--chat-bg-send-hover);
+}
+.send:focus-visible {
+  outline: var(--chrome-focus-ring);
+  outline-offset: 2px;
+}
+/* After hover, so a disabled button keeps its look under the pointer. */
+.send:disabled {
+  background: transparent;
+  color: var(--chat-fg-placeholder);
+  cursor: default;
+}
+
+@media (max-width: 560px) {
+  .rooms {
+    padding: var(--sp-1) var(--sp-1) var(--sp-4);
+  }
+}
