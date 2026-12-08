@@ -44,6 +44,7 @@ const ENGINE: { readonly [Name in keyof EngineMethods]: EngineMethod<EngineMetho
   resolveExecutableManifest: toRequestMethod(methods.resolve.executableManifest),
   resolveRootManifest: toRequestMethod(methods.resolve.rootManifest),
   resolvePrimaryName: toRequestMethod(methods.resolve.primaryName),
+  resolveSeitySlot: toRequestMethod(methods.resolve.seitySlot),
   connect: toSubscriptionMethod(methods.chain.connect),
   send: toRequestMethod(methods.chain.send),
 };

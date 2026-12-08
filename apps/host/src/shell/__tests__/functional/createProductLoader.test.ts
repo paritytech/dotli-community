@@ -843,6 +843,7 @@ function setupLoader(params: Params = {}) {
     readManifests: vi.fn(() => Promise.resolve(NO_MANIFESTS)),
     readWorkerExecutable: vi.fn(() => Promise.resolve(null)),
     readPrimaryName: vi.fn(() => Promise.resolve(null)),
+    resolveSeitySlot: vi.fn(() => Promise.resolve(null)),
   };
   const ports = {
     product: {

@@ -25,6 +25,7 @@ export type { NameSource, RpcResolver, WorkerExecutable } from './resolve/create
 export { createNameSource } from './resolve/createNameSource.js';
 export type { PageCidCache } from './resolve/createPageCidCache.js';
 export { createPageCidCache } from './resolve/createPageCidCache.js';
+export { getPageNameSource } from './resolve/getPageNameSource.js';
 export type { ProductFacts } from './resolve/getProductFacts.js';
 export { getProductFacts } from './resolve/getProductFacts.js';
 export { productAuthorMetric } from './resolve/productAuthorMetric.js';

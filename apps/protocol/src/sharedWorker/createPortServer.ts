@@ -123,6 +123,11 @@ export function createPortServer({ lifecycle, status, handleTelemetry, openSpan,
         method: resolve.primaryName,
         handler: (payload, context) => requireEngine().resolvePrimaryName(payload, context),
       }),
+      resolveSeitySlot: withRequestSpan({
+        openSpan,
+        method: resolve.seitySlot,
+        handler: (payload, context) => requireEngine().resolveSeitySlot(payload, context),
+      }),
       connect: withSubscriptionSpan({
         openSpan,
         method: chain.connect,

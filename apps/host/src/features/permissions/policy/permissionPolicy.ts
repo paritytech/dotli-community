@@ -13,6 +13,7 @@ export type PermissionName =
   | 'ChatAuthority'
   | 'IdentityDisclosure'
   | 'PreimageSubmit'
+  | 'ProfileDisclosure'
   | 'StatementSubmit';
 
 /**
@@ -190,6 +191,14 @@ export const PERMISSION_CATALOG = {
     trusted: 'granted',
     browserCheck: null,
   },
+  ProfileDisclosure: {
+    label: 'Share profile',
+    group: 'app',
+    description: 'Let this app share its profile with audiences or selected contacts',
+    directive: null,
+    trusted: 'ask',
+    browserCheck: null,
+  },
   StatementSubmit: {
     label: 'Submit statements',
     group: 'app',
@@ -254,6 +263,8 @@ export function getAuthorizationRequest(name: EnforceablePermissionName): Permis
       return { tag: 'ChatAuthority' };
     case 'IdentityDisclosure':
       return { tag: 'IdentityDisclosure' };
+    case 'ProfileDisclosure':
+      return { tag: 'ProfileDisclosure' };
     case 'Notifications':
     case 'Camera':
     case 'Microphone':

@@ -28,6 +28,7 @@ type Params = {
   /** Subscribes to each change of the stored session and returns the unsubscribe. */
   subscribeStoredSession: (listener: () => void) => () => void;
   createIframeHost: ProductFrameParams['createIframeHost'];
+  createProfilePresentation?: ProductFrameParams['createProfilePresentation'];
   subscribePermissionChanges: ProductFrameParams['subscribePermissionChanges'];
   /** Where the product frame routes its connections' permissions. */
   permissions: ProductFrameParams['permissions'];
@@ -47,6 +48,7 @@ export function createBridge({
   bootRuntime,
   subscribeStoredSession,
   createIframeHost,
+  createProfilePresentation,
   subscribePermissionChanges,
   permissions,
   frameView,
@@ -145,6 +147,7 @@ export function createBridge({
       core: requireInitialised().core,
       createIframeHost,
       createInputScope: createModalScope,
+      createProfilePresentation,
       channel,
       subscribePermissionChanges,
       permissions,

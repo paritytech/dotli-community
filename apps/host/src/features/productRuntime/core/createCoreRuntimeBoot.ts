@@ -19,7 +19,10 @@ import type { CoreContext, PageProduct } from './createPageCore.js';
 import { createTruapiRuntimeConfig } from './createTruapiRuntimeConfig.js';
 import { getAskedProductId } from '../../../kit/getAskedProductId.js';
 import { ERRORS } from '../../../kit/errors.js';
-import type { LocalWalletBoot } from '../../account/index.js';
+import type { LocalWalletBoot, LocalWalletChat } from '../../account/index.js';
+import { createProfilePlatform } from '../callbacks/Profile.js';
+import type { ProfilePresentation } from '../profile/createProfilePresentation.js';
+import { createProfileSession } from '../profile/createProfileSession.js';
 
 const report = createReporter({ flow: 'wallet' });
 
@@ -34,8 +37,10 @@ export type BootedCoreRuntime = {
   productId: ProductId;
   /** A local wallet core holds its session in memory, so it has no pairing and no stored session to follow. */
   local: boolean;
-  /** A local provider owns its interactive scope; custody and the signer stay on the core. */
-  connectionCallbacks?: (scope: BlockingModalScope) => ConnectionCallbacks;
+  /** A provider owns its interactive scope; custody and the signer stay on the core. */
+  connectionCallbacks?: (scope: BlockingModalScope, presentation?: ProfilePresentation) => ConnectionCallbacks;
+  /** Retires profile presentations when the paired session store changes. */
+  resetProfiles?: () => void;
   /**
    * Whether a wallet read now would boot the other kind of core. A pairing core booted on a read the frame could not
    * answer turns stale once a later read finds the local wallet. Never rejects.
@@ -84,8 +89,54 @@ export function createCoreRuntimeBoot({
       }
       return productId;
     }
-    const createCoreCallbacks = (local: boolean): WebWorkerHostCallbacks =>
-      createCallbacks({ core, getProductId, sessionInMemory: local || core.sessionInMemory });
+    const profiles = createProfileSession(core.ended);
+    const makeCallbacks = (scope: BlockingModalScope, local: boolean): WebWorkerHostCallbacks =>
+      createCallbacks({
+        core: scope === core.blockingModalScope ? core : { ...core, blockingModalScope: scope },
+        getProductId,
+        sessionInMemory: local || core.sessionInMemory,
+      });
+    function makeCoreCallbacks(local: boolean, chat?: LocalWalletChat): WebWorkerHostCallbacks {
+      const callbacks = makeCallbacks(core.blockingModalScope, local);
+      return {
+        ...callbacks,
+        profile: createProfilePlatform({ signal: profiles.signal, contactsDirectory: chat?.contactsDirectory }),
+        auth: {
+          authStateChanged(state) {
+            profiles.authChanged(state);
+            chat?.authStateChanged(state);
+            callbacks.auth.authStateChanged(state);
+          },
+        },
+      };
+    }
+    function connectThrough(callbacks: WebWorkerHostCallbacks, chat?: LocalWalletChat) {
+      return (scope: BlockingModalScope, presentation?: ProfilePresentation): ConnectionCallbacks => {
+        const { permissions, userConfirmation } = makeCallbacks(scope, chat !== undefined);
+        const contacts = chat?.openContacts(scope, presentation?.labels);
+        const lifetime = new AbortController();
+        const untrack = presentation === undefined ? undefined : profiles.track(() => presentation.clear());
+        return {
+          callbacks: {
+            ...callbacks,
+            permissions,
+            userConfirmation,
+            ...(contacts === undefined ? {} : { contacts: contacts.callbacks }),
+            profile: createProfilePlatform({
+              avatars: presentation?.avatars,
+              signal: () => AbortSignal.any([lifetime.signal, profiles.signal()]),
+              contactsDirectory: chat?.contactsDirectory,
+            }),
+          },
+          dispose() {
+            lifetime.abort();
+            untrack?.();
+            contacts?.dispose();
+            presentation?.clear();
+          },
+        };
+      };
+    }
     // Boot waits for the slowest prerequisite. The worker script is fetched only when its wrapper is constructed,
     // so local mode does not download it.
     const [wallet, { createWebWorkerPairingHostRuntime, HostWorker }, stack] = await Promise.all([
@@ -99,17 +150,11 @@ export function createCoreRuntimeBoot({
       const { bootLocalWalletCore, createLocalWalletChat } = await loadLocalWalletCore();
       core.ended.throwIfAborted();
       const chat = createLocalWalletChat(wallet, core.ended, core.isInService);
-      const shared = createCoreCallbacks(true);
+      const shared = makeCoreCallbacks(true, chat);
       const coreContacts = chat.openContacts(core.blockingModalScope);
       core.ended.addEventListener('abort', coreContacts.dispose, { once: true });
       const callbacks: WebWorkerHostCallbacks = {
         ...shared,
-        auth: {
-          authStateChanged(state) {
-            chat.authStateChanged(state);
-            shared.auth.authStateChanged(state);
-          },
-        },
         coreStorage: chat.coreStorage(shared.coreStorage),
         nativeChatFiles: chat.nativeChatFiles,
         contacts: coreContacts.callbacks,
@@ -130,26 +175,23 @@ export function createCoreRuntimeBoot({
         productId,
         local: true,
         isStale: () => Promise.resolve(false),
-        connectionCallbacks(scope) {
-          const { permissions, userConfirmation } = createCallbacks({
-            core: { ...core, blockingModalScope: scope },
-            getProductId,
-            sessionInMemory: true,
-          });
-          const contacts = chat.openContacts(scope);
-          return {
-            callbacks: { ...callbacks, permissions, userConfirmation, contacts: contacts.callbacks },
-            dispose: contacts.dispose,
-          };
-        },
+        connectionCallbacks: connectThrough(callbacks, chat),
       };
     }
-    const runtime = await createWebWorkerPairingHostRuntime(new HostWorker(), createCoreCallbacks(false), {
+    const callbacks = makeCoreCallbacks(false);
+    const runtime = await createWebWorkerPairingHostRuntime(new HostWorker(), callbacks, {
       hostConfig,
     });
     productId = await parseProductId(runtime, core.product);
     report.log.event('wallet core booted');
-    return { runtime, productId, local: false, isStale: async () => (await readWallet()) !== null };
+    return {
+      runtime,
+      productId,
+      local: false,
+      connectionCallbacks: connectThrough(callbacks),
+      resetProfiles: profiles.reset,
+      isStale: async () => (await readWallet()) !== null,
+    };
   }
 
   return bootCoreRuntime;

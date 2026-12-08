@@ -28,6 +28,7 @@ import { connectCore } from './connectCore.js';
 import { ownCoreConnection } from './ownCoreConnection.js';
 import { createPhoneRequestTracker, type PhoneRequestTracker } from '../../signing/index.js';
 import { getAskedProductId } from '../../../kit/getAskedProductId.js';
+import type { ProfilePresentation } from '../profile/createProfilePresentation.js';
 
 const report = createReporter({ flow: 'wallet' });
 const hearDownFailed = report.listener('page_core.down');
@@ -138,6 +139,7 @@ type Params = {
 type ConnectParams = {
   /** What the product runs as. An app by default. */
   executionKind?: ExecutableKind | undefined;
+  presentation?: ProfilePresentation;
 };
 
 export type PageCore = ReturnType<typeof createPageCore>;
@@ -219,7 +221,7 @@ type PageCoreEffect =
   | { kind: 'phoneDropped'; phoneRequests: PhoneRequestTracker }
   /** A local wallet core holds its session in memory, so the stored one is not its to follow. */
   | { kind: 'followingStopped'; stopFollowing: () => void }
-  | { kind: 'sessionStoreChanged'; runtime: WorkerPairingHostRuntime }
+  | { kind: 'sessionStoreChanged'; booted: BootedCoreRuntime }
   | { kind: 'runtimePairingCancelled'; runtime: WorkerPairingHostRuntime }
   | { kind: 'coresGone' };
 
@@ -382,7 +384,7 @@ export function createPageCore({
             emitState(withCore(state, { ...core, storeChanged: true }));
             return;
           }
-          emitSideEffect({ kind: 'sessionStoreChanged', runtime: core.booted.runtime });
+          emitSideEffect({ kind: 'sessionStoreChanged', booted: core.booted });
           // The store coming back can answer a wallet read that failed when this core booted.
           update(readStale(coreId, core.booted));
         },
@@ -454,7 +456,8 @@ export function createPageCore({
           return;
         case 'sessionStoreChanged':
           try {
-            effect.runtime.notifySessionStoreChanged();
+            effect.booted.resetProfiles?.();
+            effect.booted.runtime.notifySessionStoreChanged();
           } catch (error) {
             report.defect(error, {
               step: 'session_follow',
@@ -655,11 +658,12 @@ export function createPageCore({
     return {
       runtime: core.booted.runtime,
       productId: core.booted.productId,
-      connect: ({ executionKind = 'App' } = {}) =>
+      connect: ({ executionKind = 'App', presentation } = {}) =>
         connectCore({
           booted: core.booted,
           phoneRequests: core.phoneRequests,
           executionKind,
+          presentation,
           createScope: () => coordinator.createScope(),
           onDown: reason => {
             machine.update({ kind: 'wentDown', coreId: core.id, reason });

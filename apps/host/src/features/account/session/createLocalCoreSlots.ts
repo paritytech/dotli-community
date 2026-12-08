@@ -8,6 +8,7 @@ import { encodeCoreStorageKey } from '@parity/truapi-host';
 import type { CoreStorageKey } from '@parity/truapi-host';
 import { createReporter, defineCount } from '@dotli/metrics';
 import { createAsyncTaskPool, fromHex, waitForIdbRequest, runIdbTransaction, openIdb, toHex } from '@dotli/shared';
+import { deployedCustodyKey } from './custodyStorageKey.js';
 
 const storageReport = createReporter({ flow: 'storage' });
 
@@ -316,6 +317,13 @@ function getSlotName(key: LocalCoreKey): string {
     // Per stack, so each network keeps the descriptor it last verified.
     case 'StackRecord':
       return `${CORE_LOCAL_STORAGE_PREFIX}stack-record:${key.value.stackId}`;
+    case 'ProfileDisclosure':
+      return `${CORE_LOCAL_STORAGE_PREFIX}profile-disclosure:${deployedCustodyKey(key)}`;
+    case 'ProfileReferencesReceived':
+      return `${CORE_LOCAL_STORAGE_PREFIX}profile-references-received:${deployedCustodyKey(key)}`;
+    case 'ProfilePersonalReferencesReceived':
+      return `${CORE_LOCAL_STORAGE_PREFIX}profile-personal-references-received:${deployedCustodyKey(key)}`;
+    case 'HostChannelPeers':
     case 'MainPurseCoinage':
     case 'NativeChatDevice':
     case 'NativeChatFileChunk':
@@ -334,6 +342,10 @@ function isSecretMaterialSlot(key: LocalCoreKey): boolean {
     case 'NativeChatDevice':
     case 'NativeChatFileChunk':
     case 'NativeChatProducts':
+    case 'ProfileDisclosure':
+    case 'ProfileReferencesReceived':
+    case 'ProfilePersonalReferencesReceived':
+    case 'HostChannelPeers':
       return true;
     case 'PairingDeviceIdentity':
     case 'PermissionAuthorization':

@@ -54,6 +54,7 @@ const CONFIRMATION_COPY: Record<
   AccountAccess: { title: 'Account access', action: 'Allow', cancelAction: 'Deny' },
   IdentityDisclosure: { title: 'Identity disclosure', action: 'Allow', cancelAction: 'Deny' },
   ChatAuthority: { title: 'Use your chat identity?', action: 'Allow', cancelAction: 'Don’t allow', icon: ChatIcon },
+  ProfileDisclosure: { title: 'Let this app share its profile?', action: 'Allow', cancelAction: 'Don’t allow' },
   MainPurseChatPayment: { title: 'Send payment?', action: 'Send payment', cancelAction: 'Cancel' },
   ProductSubtree: { title: 'Product account', action: 'Allow', cancelAction: 'Deny' },
   PreimageSubmit: { title: 'Upload data', action: 'Allow', cancelAction: 'Cancel', icon: UploadIcon },
@@ -89,7 +90,7 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
     if (isDismissed(answer) && review.tag === 'IdentityDisclosure') {
       throw new Error(ERRORS.IDENTITY_DISCLOSURE_DISMISSED);
     }
-    if (isDismissed(answer) && review.tag === 'ChatAuthority') {
+    if (isDismissed(answer) && (review.tag === 'ChatAuthority' || review.tag === 'ProfileDisclosure')) {
       throw new Error(ERRORS.PERMISSION_DIALOG_DISMISSED);
     }
     return answer;

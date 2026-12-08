@@ -547,7 +547,7 @@ var require_index_cjs = __commonJS({
 });
 
 // dist/generated/host-callbacks.js
-var S, import_truapi4, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, ChatAuthorityReview, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, MainPurseChatPaymentReview, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageFailure, NativeCoinageMemo, NativeCoinageOperation, NativeCoinagePaymentIntent, NativeCoinageRequest, NativeCoinageResponse, NativeCoinageScope, NativeCoinageTopUpOutcome, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductContext, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
+var S, import_truapi4, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, ChatAuthorityReview, ContactSelection, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostContactsPick, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, MainPurseChatPaymentReview, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageFailure, NativeCoinageMemo, NativeCoinageOperation, NativeCoinagePaymentIntent, NativeCoinageRequest, NativeCoinageResponse, NativeCoinageScope, NativeCoinageTopUpOutcome, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PlacedAvatar, PlacedAvatars, PlacedContactLabel, PlacedContactLabels, PreimageSubmitReview, PresentedContactProfile, ProductContext, ProductSubtreeReview, ProfileDisclosureReview, ResourceAllocationReview, SessionUiInfo, SharedContactProfile, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
 var init_host_callbacks = __esm({
   "dist/generated/host-callbacks.js"() {
     "use strict";
@@ -558,7 +558,8 @@ var init_host_callbacks = __esm({
     AuthState = S.lazy(() => S.TaggedUnion({ Disconnected: S._void, Pairing: S.Struct({ deeplink: S.str }), Connected: SessionUiInfo, LoginFailed: S.Struct({ kind: LoginFailureKind, reason: S.str }), Authenticating: S._void }));
     ChainExtensionVersion = S.lazy(() => S.Struct({ genesisHash: import_truapi4.Bytes32, extensionVersion: S.u8 }));
     ChatAuthorityReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
-    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi4.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi4.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], MainPurseCoinage: [13, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })], NativeChatDevice: [23, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi4.ProductId })], NativeChatFileChunk: [24, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi4.ProductId, attachmentId: S.Bytes(32), chunkIndex: S.u32 })], NativeChatProducts: [25, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })] }));
+    ContactSelection = S.lazy(() => S.Struct({ selected: S.Vector(import_truapi4.Bytes32) }));
+    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi4.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi4.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], MainPurseCoinage: [13, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })], NativeChatDevice: [23, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi4.ProductId })], NativeChatFileChunk: [24, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi4.ProductId, attachmentId: S.Bytes(32), chunkIndex: S.u32 })], NativeChatProducts: [25, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileDisclosure: [26, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileReferencesReceived: [27, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi4.ProductId })], ProfilePersonalReferencesReceived: [28, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], HostChannelPeers: [22, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })] }));
     CreateProofReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, context: import_truapi4.ProductProofContext, ringLocation: import_truapi4.RingLocation, message: S.Bytes() }));
     CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), payload: import_truapi4.ProductAccountTxPayload }), LegacyAccount: S.Struct({ account: LegacySigningAccount, payload: import_truapi4.LegacyAccountTxPayload }) }));
     CrossProductSignatureKind = S.lazy(() => S.Status("Payload", "Transaction", "Raw", "StatementProof"));
@@ -577,6 +578,7 @@ var init_host_callbacks = __esm({
     HostContactMatches = S.lazy(() => S.Struct({ accounts: S.Vector(S.Option(import_truapi4.Bytes32)) }));
     HostContactPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ account: import_truapi4.Bytes32 }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
     HostContactUsernames = S.lazy(() => S.TaggedUnion({ Listed: S.Struct({ usernames: S.Vector(S.str) }), Unsupported: S._void }));
+    HostContactsPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ accounts: S.Vector(import_truapi4.Bytes32) }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
     HostScan = S.lazy(() => S.TaggedUnion({ Scanned: S.Struct({ text: S.str, format: import_truapi4.CodeFormat }), Dismissed: S._void, CameraUnavailable: S._void, NotVisible: S._void }));
     IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
     LegacySigningAccount = S.lazy(() => S.TaggedUnion({ Identity: S._void, Product: import_truapi4.ProductAccountId }));
@@ -595,20 +597,27 @@ var init_host_callbacks = __esm({
     NativeCoinageTopUpOutcome = S.lazy(() => S.TaggedUnion({ Cleared: S._void, Partial: S.Struct({ creditedAmountRaw: S.str }), Pending: S._void, NotClaimed: S._void }));
     NftPurseDrainDestination = S.lazy(() => S.TaggedUnion({ Purse: S.Struct({ purse: S.u32 }), ExternalKey: S.Struct({ key: import_truapi4.Bytes32 }), Cheque: S._void, Refund: S._void }));
     NftPurseDrainReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, fromPurse: S.u32, owner: import_truapi4.NftPurseOwner, itemCount: S.u32, destination: NftPurseDrainDestination }));
-    PermissionAuthorizationRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi4.HostDevicePermissionRequest], Remote: [1, import_truapi4.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ targetProductId: import_truapi4.ProductId })], CrossProductSignature: [4, S.Struct({ targetProductId: import_truapi4.ProductId, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi4.DerivationIndex) })] }));
+    PermissionAuthorizationRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi4.HostDevicePermissionRequest], Remote: [1, import_truapi4.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ targetProductId: import_truapi4.ProductId })], CrossProductSignature: [4, S.Struct({ targetProductId: import_truapi4.ProductId, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi4.DerivationIndex) })], ProfileDisclosure: [6, S._void] }));
     PermissionAuthorizationStatus = S.lazy(() => S.Status("NotDetermined", "Denied", "Authorized"));
     PermissionDecision = S.lazy(() => S.Status("AllowOnce", "AllowAlways", "Deny"));
+    PlacedAvatar = S.lazy(() => S.Struct({ slot: S.u32, rect: import_truapi4.AvatarRect, clip: import_truapi4.AvatarRect, reference: S.str, sharedAt: S.u64 }));
+    PlacedAvatars = S.lazy(() => S.Struct({ surfaceWidth: S.u32, surfaceHeight: S.u32, avatars: S.Vector(PlacedAvatar) }));
+    PlacedContactLabel = S.lazy(() => S.Struct({ slot: S.u32, account: import_truapi4.Bytes32, rect: import_truapi4.AvatarRect, clip: import_truapi4.AvatarRect }));
+    PlacedContactLabels = S.lazy(() => S.Struct({ surfaceWidth: S.u32, surfaceHeight: S.u32, labels: S.Vector(PlacedContactLabel) }));
     PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64 }));
+    PresentedContactProfile = S.lazy(() => S.Struct({ shared: S.Option(SharedContactProfile), peerIdentity: S.Bytes(32), username: S.Option(S.str) }));
     ProductContext = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId, executionKind: import_truapi4.ExecutableKind }));
     ProductSubtreeReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
+    ProfileDisclosureReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
     ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, resources: S.Vector(import_truapi4.AllocatableResource) }));
     SessionUiInfo = S.lazy(() => S.Struct({ publicKey: import_truapi4.Bytes32, identityAccountId: S.Option(import_truapi4.Bytes32), chatPublicKey: S.Option(import_truapi4.Bytes32), peerDeviceEncPublicKey: S.Option(import_truapi4.Bytes32), peerStatementAccountId: S.Option(import_truapi4.Bytes32), deviceStatementAccountId: S.Option(import_truapi4.Bytes32), deviceEncPublicKey: S.Option(import_truapi4.Bytes32), liteUsername: S.Option(S.str), fullUsername: S.Option(S.str) }));
+    SharedContactProfile = S.lazy(() => S.Struct({ reference: S.str, sharedAt: S.u64 }));
     SignPayloadReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), request: import_truapi4.HostSignPayloadRequest }), LegacyAccount: S.Struct({ account: import_truapi4.ProductAccountId, request: import_truapi4.HostSignPayloadWithLegacyAccountRequest }) }));
     SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), request: import_truapi4.HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ account: LegacySigningAccount, request: import_truapi4.HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
     SignVrfReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, request: import_truapi4.HostAccountSignVrfRequest }));
     StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), account: import_truapi4.ProductAccountId, payload: S.Bytes() }));
-    StoredPermissionRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi4.HostDevicePermissionRequest], Remote: [1, import_truapi4.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ target: S.str })], CrossProductSignature: [4, S.Struct({ target: S.str, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi4.DerivationIndex) })] }));
-    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, ChatAuthority: ChatAuthorityReview, MainPurseChatPayment: MainPurseChatPaymentReview }));
+    StoredPermissionRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi4.HostDevicePermissionRequest], Remote: [1, import_truapi4.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ target: S.str })], CrossProductSignature: [4, S.Struct({ target: S.str, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi4.DerivationIndex) })], ProfileDisclosure: [6, S._void] }));
+    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, ChatAuthority: ChatAuthorityReview, MainPurseChatPayment: MainPurseChatPaymentReview, ProfileDisclosure: ProfileDisclosureReview }));
   }
 });
 
@@ -627,6 +636,19 @@ var init_error = __esm({
 });
 
 // dist/adapter-support.js
+function contactsHostAdapter(host) {
+  if (host === void 0)
+    return void 0;
+  if (typeof host.pickContact === "function" && typeof host.contactUsernames === "function" && typeof host.pickContacts === "function" && typeof host.placeContactLabels === "function")
+    return host;
+  return {
+    contacts: (lookup) => host.contacts(lookup),
+    pickContact: (product) => host.pickContact?.(product) ?? Promise.resolve({ tag: "Unsupported" }),
+    contactUsernames: (product) => host.contactUsernames?.(product) ?? Promise.resolve({ tag: "Unsupported" }),
+    pickContacts: (product, selection) => host.pickContacts?.(product, selection) ?? Promise.resolve({ tag: "Unsupported" }),
+    placeContactLabels: (product, placed) => host.placeContactLabels?.(product, placed) ?? Promise.resolve(false)
+  };
+}
 function unwrapStreamResult(item) {
   if ("success" in item) {
     if (item.success === false) {
@@ -709,6 +731,25 @@ function coinageWalletHostAdapter(host) {
         throw new Error("Native Coinage wallet operation failed");
       }
     }
+  };
+}
+function profileHostAdapter(host) {
+  if (host === void 0)
+    return void 0;
+  if (typeof host.presentContactProfile === "function" && typeof host.placeContactAvatars === "function")
+    return host;
+  return {
+    presentProfile: (product, request) => host.presentProfile(product, request),
+    presentContactProfile: (product, presented) => {
+      if (typeof host.presentContactProfile === "function")
+        return host.presentContactProfile(product, presented);
+      if (presented.shared === void 0)
+        return Promise.reject(new Error("Contact profile feedback is unavailable"));
+      return host.presentProfile(product, {
+        reference: presented.shared.reference
+      });
+    },
+    placeContactAvatars: (product, placed) => typeof host.placeContactAvatars === "function" ? host.placeContactAvatars(product, placed) : Promise.resolve()
   };
 }
 function hopConnectAdapter(host) {
@@ -816,11 +857,12 @@ __export(host_callbacks_adapter_exports, {
 function createWasmRawCallbacks(callbacks) {
   const chat = callbacks.chat;
   const coinageWallet = coinageWalletHostAdapter(callbacks.coinageWallet);
-  const contacts = callbacks.contacts;
+  const contacts = contactsHostAdapter(callbacks.contacts);
   const game = callbacks.game;
   const identityBackend = callbacks.identityBackend;
   const permissionStatus = callbacks.permissionStatus;
   const pocket = callbacks.pocket;
+  const profile = profileHostAdapter(callbacks.profile);
   const scanner = callbacks.scanner;
   const hop = callbacks.hop ?? unavailableHopProvider;
   const nativeChatFiles = callbacks.nativeChatFiles ?? unavailableNativeChatFilesHost;
@@ -840,7 +882,9 @@ function createWasmRawCallbacks(callbacks) {
     ...contacts ? {
       contacts: async (lookup) => HostContactMatches.enc(await contacts.contacts(HostContactLookup.dec(lookup))),
       pickContact: async (product) => HostContactPick.enc(await contacts.pickContact(ProductContext.dec(product))),
-      contactUsernames: async (product) => HostContactUsernames.enc(await contacts.contactUsernames(ProductContext.dec(product)))
+      contactUsernames: async (product) => HostContactUsernames.enc(await contacts.contactUsernames(ProductContext.dec(product))),
+      pickContacts: async (product, selection) => HostContactsPick.enc(await contacts.pickContacts(ProductContext.dec(product), ContactSelection.dec(selection))),
+      placeContactLabels: async (product, placed) => await contacts.placeContactLabels(ProductContext.dec(product), PlacedContactLabels.dec(placed))
     } : {},
     readCoreStorage: async (key) => await callbacks.coreStorage.readCoreStorage(CoreStorageKey.dec(key)),
     writeCoreStorage: async (key, value) => await callbacks.coreStorage.writeCoreStorage(CoreStorageKey.dec(key), value),
@@ -885,6 +929,11 @@ function createWasmRawCallbacks(callbacks) {
     clear: async (key) => await callbacks.productStorage.clear(key),
     clearProduct: async (productId) => await callbacks.productStorage.clearProduct(productId),
     subscribeStorage: (key, sendItem, sendError) => driveResultStream(callbacks.productStorage.subscribeStorage(key), (item) => sendItem(import_truapi5.HostLocalStorageChangeItem.enc(item)), sendError),
+    ...profile ? {
+      presentProfile: async (product, request) => await profile.presentProfile(ProductContext.dec(product), import_truapi5.HostProfilePresentRequest.dec(request)),
+      presentContactProfile: async (product, presented) => await profile.presentContactProfile(ProductContext.dec(product), PresentedContactProfile.dec(presented)),
+      placeContactAvatars: async (product, placed) => await profile.placeContactAvatars(ProductContext.dec(product), PlacedAvatars.dec(placed))
+    } : {},
     ...scanner ? {
       scanCode: async (product, request) => HostScan.enc(await scanner.scanCode(ProductContext.dec(product), import_truapi5.HostScannerScanRequest.dec(request)))
     } : {},

@@ -6,7 +6,14 @@
 
 import { hasLightClient, type Backend } from '@dotli/config';
 import { createReporter } from '@dotli/metrics';
-import type { DotnsResolver, ExecutableManifest, ManifestResult, ResolvePhase, RootManifest } from '@dotli/resolver';
+import type {
+  DotnsResolver,
+  ExecutableManifest,
+  ManifestResult,
+  ResolvePhase,
+  RootManifest,
+  SeitySlot,
+} from '@dotli/resolver';
 import { createAsyncTaskPool, createLazyLoad } from '@dotli/shared';
 import type { ProductManifests } from './cachedManifest.js';
 import { parseH160Address, type H160Address } from '../../../kit/h160Address.js';
@@ -36,12 +43,18 @@ export type RemoteResolver = {
   resolveRootManifest: (label: string) => Promise<ManifestResult<RootManifest>>;
   /** Resolves the label's executable manifest of `kind`. Rejects with the resolver's error. */
   resolveExecutableManifest: (label: string, kind: 'app' | 'worker') => Promise<ManifestResult<ExecutableManifest>>;
+  resolveSeitySlot: (lookupKey: `0x${string}`, signal?: AbortSignal) => Promise<SeitySlot | null>;
 };
 
 /** The gateway's resolver, which reads over the host's own Asset Hub connection. */
 export type RpcResolver = Pick<
   DotnsResolver,
-  'resolveDotName' | 'resolveOwner' | 'resolvePrimaryName' | 'resolveRootManifest' | 'resolveExecutableManifest'
+  | 'resolveDotName'
+  | 'resolveOwner'
+  | 'resolvePrimaryName'
+  | 'resolveRootManifest'
+  | 'resolveExecutableManifest'
+  | 'resolveSeitySlot'
 >;
 
 type Params = {
@@ -164,6 +177,15 @@ export function createNameSource({ backend, remote, loadRpc, report = reportOwne
      * Rejects with the resolver's or the gateway load's error.
      */
     readPrimaryName,
+    resolveSeitySlot: async (lookupKey: `0x${string}`, signal?: AbortSignal) => {
+      signal?.throwIfAborted();
+      if (!gateway) {
+        return remote.resolveSeitySlot(lookupKey, signal);
+      }
+      const resolver = await rpcResolver();
+      signal?.throwIfAborted();
+      return resolver.resolveSeitySlot(lookupKey);
+    },
   };
 }
 

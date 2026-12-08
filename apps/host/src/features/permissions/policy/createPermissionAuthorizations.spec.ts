@@ -54,7 +54,8 @@ function getRequestKey(request: PermissionAuthorizationRequest): string {
     case 'StatementStoreAllowance':
       return `StatementStoreAllowance:${JSON.stringify(request.value.derivationIndex)}`;
     case 'IdentityDisclosure':
-      return 'IdentityDisclosure';
+    case 'ProfileDisclosure':
+      return request.tag;
     case 'AccountAccess':
       return `AccountAccess:${request.value.targetProductId}`;
     case 'CrossProductSignature':

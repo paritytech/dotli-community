@@ -4,13 +4,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { catchRejection, createManualTimers, type ManualTimers } from '@dotli/shared/testing';
 import { ok } from '@dotli/transport';
+import { fromHex, toHex } from '@dotli/shared';
 import { PROTOCOL_ERRORS } from './errors.js';
 import { createRemoteResolve } from './createRemoteResolve.js';
 import { createFrameRpc } from './createFrameRpc.js';
 import { createFakeFrame } from './createProtocolFrame.fake.js';
 import { protocolSchema, type ProtocolHandler, type ProtocolTransport } from './schema.js';
 
-const { dotName } = protocolSchema.sections.resolve;
+const { dotName, seitySlot } = protocolSchema.sections.resolve;
 
 /** A frame app that resolves names with `handler`. */
 function createResolvingFrame(handler: ProtocolHandler<typeof dotName>): (serving: ProtocolTransport) => void {
@@ -29,6 +30,55 @@ describe('createRemoteResolve', () => {
 
   beforeEach(() => {
     timers = createManualTimers();
+  });
+
+  it('As the host, I read a Seity slot from the frame without truncating its version', async () => {
+    // Given
+    const lookup = `0x${'12'.repeat(32)}` as const;
+    const owner = `0x${'56'.repeat(20)}` as const;
+    const cidDigest = `0x${'ab'.repeat(32)}` as const;
+    const version = 0xffffffffffffffffn;
+    const resolve = createResolve(serving => {
+      serving.handleRequest(seitySlot, ({ lookupKey }) =>
+        ok(toHex(lookupKey) === lookup ? { owner: fromHex(owner), cidDigest: fromHex(cidDigest), version } : null),
+      );
+    });
+
+    // When
+    const entry = resolve.resolveSeitySlot(lookup);
+    await timers.advance(0);
+
+    // Then
+    await expect(entry).resolves.toEqual({ owner, cidDigest, version });
+  });
+
+  it('As a visitor, I close a profile while the frame boots and skip its Seity lookup', async () => {
+    // Given
+    const lookupKey = `0x${'12'.repeat(32)}` as const;
+    const close = new AbortController();
+    let served = false;
+    const fake = createFakeFrame({
+      timers,
+      status: 'booting',
+      serve: transport => {
+        transport.handleRequest(seitySlot, () => {
+          served = true;
+          return ok(null);
+        });
+      },
+    });
+    const resolve = createRemoteResolve({ rpc: createFrameRpc({ frame: fake.frame, timers }) });
+    const pending = catchRejection(resolve.resolveSeitySlot(lookupKey, close.signal));
+
+    // When
+    close.abort();
+    await timers.advance(0);
+    fake.setStatus('ready');
+    await timers.advance(0);
+
+    // Then
+    expect((await pending).name).toBe('AbortError');
+    expect(served).toBe(false);
   });
 
   it('As the host, I hear each phase, then the resolved name', async () => {

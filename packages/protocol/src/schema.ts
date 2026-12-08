@@ -5,7 +5,7 @@
 // bumps the version. Each subscription's interrupt is truapi's `Result<(), CallError>` of its reason, as the host's
 // handlers and subscribers expect.
 
-import { Bytes, Enum, Result, Struct, _void, bool, str, type CodecType, type ResultPayload } from 'scale-ts';
+import { Bytes, Enum, Result, Struct, _void, bool, str, u64, type CodecType, type ResultPayload } from 'scale-ts';
 import {
   callError,
   defineSchema,
@@ -85,7 +85,7 @@ const localWalletRead = Enum({
 export type LocalWalletRead = CodecType<typeof localWalletRead>;
 
 export const protocolSchema = defineSchema({
-  version: 8,
+  version: 9,
   hello: resolutionHello,
   sections: {
     frame: {
@@ -124,6 +124,11 @@ export const protocolSchema = defineSchema({
         interrupt: Result(_void, callError(remoteFailure)),
       }),
       primaryName: request({ request: Struct({ address: str }), response: nullableString, error: remoteFailure }),
+      seitySlot: request({
+        request: Struct({ lookupKey: Bytes(32) }),
+        response: nullable(Struct({ owner: Bytes(20), cidDigest: Bytes(32), version: u64 })),
+        error: remoteFailure,
+      }),
     },
     storage: {
       authRead: request({ request: siteKey, response: nullableString }),

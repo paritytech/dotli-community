@@ -4,11 +4,9 @@
 // Opens a product by its name in the shell: its content relay, its name source and its loader.
 
 import { createSandboxBlockRelay, type SandboxBlockRelay } from '@dotli/bitswap';
-import { getActiveServicesConfig } from '@dotli/config';
 import { loadVerify } from '@dotli/content';
 import { createReporter } from '@dotli/metrics';
 import { getProtocolClient } from '@dotli/protocol';
-import { loadResolve } from '@dotli/resolver';
 import { blockCache as pageBlockCache, type CachedCid } from '@dotli/storage';
 import { debugBus } from '@dotli/truapi-debug';
 import { runWhenIdle } from '@dotli/ui';
@@ -17,7 +15,7 @@ import { bootTracker } from './createBootTracker.js';
 import { recentLabels } from '../features/landing/index.js';
 import { createLoadTelemetry } from '../features/productLoad/index.js';
 import { pageLoading } from '../features/productLoad/index.js';
-import { createNameSource, type RpcResolver } from '../features/productLoad/index.js';
+import { getPageNameSource } from '../features/productLoad/index.js';
 import { createPageCidCache } from '../features/productLoad/index.js';
 import { createProductAuthor } from '../features/productIdentity/index.js';
 import { createProductLoader } from './createProductLoader.js';
@@ -51,17 +49,12 @@ export async function openProduct(route: ProductToOpen, shell: Shell): Promise<v
   bootTracker.setStep('resolve_setup');
   const { label, base, cidRead } = route;
   const { settings, bridge } = shell.startup;
-  const protocol = getProtocolClient();
 
   pageNotifications().init();
   // The screen clears at the sandbox's first done. The page never stops hearing it, so the stop goes unused.
   shell.sandboxLoad.subscribeCleared(pageLoading.dismissLoading);
   const relay = startProductContent(shell, settings.cache.skipArchiveCache);
-  const names = createNameSource({
-    backend: settings.backend,
-    remote: protocol.resolve,
-    loadRpc: loadRpcResolver,
-  });
+  const names = getPageNameSource();
   // The product's worker runs from its first done for the page's life, so the stops go unused.
   shell.sandboxLoad.subscribeCleared(() => {
     void startProductWorker({ label, names, bridge });
@@ -92,7 +85,7 @@ export async function openProduct(route: ProductToOpen, shell: Shell): Promise<v
     recents: recentLabels,
     failureScreen: loadFailureScreen,
     updateReload,
-    onProtocolVersionMismatch: protocol.frame.subscribeVersionMismatch,
+    onProtocolVersionMismatch: getProtocolClient().frame.subscribeVersionMismatch,
   });
   await loader.load(label);
 }
@@ -148,17 +141,4 @@ function startProductContent(shell: Shell, skipArchiveCache: boolean): SandboxBl
     flowId: shell.flowId,
   });
   return relay;
-}
-
-/** Built on the host pool's Asset Hub connection, since the resolver cannot import the pool. */
-async function loadRpcResolver(): Promise<RpcResolver> {
-  const [resolveModule, { hostBridge: bridge }] = await Promise.all([
-    loadResolve(),
-    import('../features/productRuntime/core/bridge.js'),
-  ]);
-  return resolveModule.createDotnsResolver({
-    assetHub: bridge.getHostAssetHubProvider,
-    dotns: getActiveServicesConfig().dotns,
-    source: 'rpc-gateway',
-  });
 }

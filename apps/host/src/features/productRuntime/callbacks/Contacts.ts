@@ -7,11 +7,18 @@ import { createDeferred } from '@dotli/shared';
 import { isValidDotName } from '@dotli/resolver';
 import type { Bytes32 } from '@parity/truapi';
 import { bytesToHex, hexToBytes } from '@parity/truapi/scale';
-import type { ContactsPlatform, CoreStorage, CoreStorageKey, NativeChatContactsSnapshot } from '@parity/truapi-host';
+import type {
+  ContactsPlatform,
+  CoreStorage,
+  CoreStorageKey,
+  NativeChatContactsSnapshot,
+  PlacedContactLabels,
+} from '@parity/truapi-host';
 import type { WorkerPairingHostRuntime } from '@parity/truapi-host/web';
 import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 import { throwIfModalAborted, toBlockingModalAbortError } from '../../../kit/throwIfModalAborted.js';
-import { showContactPicker } from '../contacts/showContactPicker.js';
+import type { ContactLabelOverlay } from '../contacts/label-overlay.js';
+import { MAX_CONTACTS, showContactMultiPicker, showContactPicker } from '../contacts/showContactPicker.js';
 
 const HEX32 = /^0x[0-9a-f]{64}$/;
 
@@ -168,11 +175,81 @@ function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
 export function createContactsPlatform(
   directory: NativeChatContactsDirectory,
   modalScope: BlockingModalScope,
+  labels?: ContactLabelOverlay,
 ): { callbacks: Required<ContactsPlatform>; dispose: () => void } {
   const lifetime = new AbortController();
   const operationSignal = (): AbortSignal => AbortSignal.any([lifetime.signal, directory.signal]);
+  let labelSnapshot: Promise<ReadonlyMap<Bytes32, string>> | undefined;
+  let labelDirectorySignal: AbortSignal | undefined;
+  let latestLabels: { placed: PlacedContactLabels; signal: AbortSignal } | undefined;
+
+  const invalidateLabels = (): void => {
+    labelSnapshot = undefined;
+    labelDirectorySignal = undefined;
+    const previous = latestLabels;
+    const refresh =
+      labels !== undefined && previous !== undefined && !previous.signal.aborted && !lifetime.signal.aborted;
+    labels?.clear();
+    latestLabels = refresh ? { placed: previous.placed, signal: labels.signal } : undefined;
+    const request = latestLabels;
+    if (request !== undefined) {
+      // invalidate() installs the replacement directory generation after aborting
+      // the old one. Navigation/empty placement/disposal may retire this request
+      // before the microtask starts, in which case nothing is replayed.
+      queueMicrotask(() => {
+        void paintLabels(request).catch(() => {
+          // Keep names hidden if the replacement session/read is unavailable.
+          // A new placement or directory invalidation may request them again.
+        });
+      });
+    }
+  };
+
+  const paintLabels = async (request: { placed: PlacedContactLabels; signal: AbortSignal }): Promise<void> => {
+    if (labels === undefined || latestLabels !== request || request.signal.aborted || lifetime.signal.aborted) {
+      return;
+    }
+    const directorySignal = directory.signal;
+    if (labelDirectorySignal !== directorySignal) {
+      labelDirectorySignal?.removeEventListener('abort', invalidateLabels);
+      labelDirectorySignal = directorySignal;
+      labelDirectorySignal.addEventListener('abort', invalidateLabels, {
+        once: true,
+      });
+      labelSnapshot = undefined;
+    }
+    const signal = AbortSignal.any([lifetime.signal, directorySignal]);
+    if (labelSnapshot === undefined) {
+      const pending = directory.snapshot(signal).then(
+        snapshot =>
+          new Map(
+            snapshot.contacts.map(contact => {
+              const name = contact.username?.trim();
+              return [contact.peerIdentity, name === undefined || name === '' ? 'Chat contact' : name];
+            }),
+          ),
+      );
+      labelSnapshot = pending;
+      void pending.catch(() => {
+        // A failed read is not a reusable snapshot. Do not clear a newer read.
+        if (labelSnapshot === pending) {
+          labelSnapshot = undefined;
+        }
+      });
+    }
+    const activeSignal = AbortSignal.any([signal, request.signal]);
+    const names = await abortable(labelSnapshot, activeSignal);
+    throwIfModalAborted(activeSignal);
+    if (latestLabels === request) {
+      labels.place(request.placed, names);
+    }
+  };
   return {
     dispose() {
+      labelDirectorySignal?.removeEventListener('abort', invalidateLabels);
+      latestLabels = undefined;
+      labelSnapshot = undefined;
+      labels?.clear();
       lifetime.abort(toBlockingModalAbortError('Contact picker host closed'));
     },
     callbacks: {
@@ -243,6 +320,61 @@ export function createContactsPlatform(
           }),
           signal,
         );
+      },
+      async pickContacts(product, selection) {
+        const initial = selection.selected;
+        if (initial.length > MAX_CONTACTS) {
+          throw new Error('Too many selected Chat contacts');
+        }
+        for (const account of initial) {
+          assertHex32(account);
+        }
+        const selected = [...new Set(initial)];
+        const signal = operationSignal();
+        return abortable(
+          modalScope.enqueue(async queueSignal => {
+            const activeSignal = AbortSignal.any([signal, queueSignal]);
+            const snapshot = await directory.snapshot(activeSignal);
+            const available = new Set(snapshot.contacts.map(contact => contact.peerIdentity));
+            if (selected.some(account => !available.has(account))) {
+              throw new Error('A selected Chat contact is no longer available');
+            }
+            if (snapshot.contacts.length === 0) {
+              return { tag: 'NoContacts' as const };
+            }
+            const accounts = await showContactMultiPicker({
+              productId: product.productId,
+              contacts: snapshot.contacts,
+              signal: activeSignal,
+              initial: selected,
+            });
+            throwIfModalAborted(activeSignal);
+            if (accounts === undefined) {
+              return { tag: 'Dismissed' as const };
+            }
+            const current = await directory.snapshot(activeSignal);
+            const currentAccounts = new Set(current.contacts.map(contact => contact.peerIdentity));
+            if (accounts.some(account => !currentAccounts.has(account))) {
+              throw new Error('A selected Chat contact is no longer available');
+            }
+            return { tag: 'Picked' as const, value: { accounts } };
+          }),
+          signal,
+        );
+      },
+      async placeContactLabels(_product, placed) {
+        if (labels === undefined) {
+          return false;
+        }
+        if (placed.labels.length === 0) {
+          latestLabels = undefined;
+          labels.clear();
+          return true;
+        }
+        const request = { placed, signal: labels.signal };
+        latestLabels = request;
+        await paintLabels(request);
+        return true;
       },
     },
   };

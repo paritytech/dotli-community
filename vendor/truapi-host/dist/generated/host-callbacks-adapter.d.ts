@@ -18,6 +18,8 @@ export interface RawCallbacks {
     contacts?(lookup: Uint8Array): Promise<Uint8Array>;
     pickContact?(product: Uint8Array): Promise<Uint8Array>;
     contactUsernames?(product: Uint8Array): Promise<Uint8Array>;
+    pickContacts?(product: Uint8Array, selection: Uint8Array): Promise<Uint8Array>;
+    placeContactLabels?(product: Uint8Array, placed: Uint8Array): Promise<boolean>;
     readCoreStorage(key: Uint8Array): Promise<Uint8Array | null | undefined>;
     writeCoreStorage(key: Uint8Array, value: Uint8Array): Promise<void>;
     clearCoreStorage(key: Uint8Array): Promise<void>;
@@ -53,6 +55,9 @@ export interface RawCallbacks {
     clear(key: string): Promise<void>;
     clearProduct(productId: ProductId): Promise<void>;
     subscribeStorage(key: string, sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
+    presentProfile?(product: Uint8Array, request: Uint8Array): Promise<void>;
+    presentContactProfile?(product: Uint8Array, presented: Uint8Array): Promise<void>;
+    placeContactAvatars?(product: Uint8Array, placed: Uint8Array): Promise<void>;
     scanCode?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
     subscribeTheme(sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
     confirmPermission(review: Uint8Array): Promise<Uint8Array>;

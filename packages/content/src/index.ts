@@ -8,6 +8,7 @@ export { fetchFromIpfs } from './fetchFromIpfs.js';
 export { loadVerify } from './lazy.js';
 export { packArchive } from './packArchive.js';
 export { parseIpfsResponse } from './parseIpfsResponse.js';
+export { cidToPreimageKey } from './preimage.js';
 export type { ArchiveTransport } from './readArchive.js';
 export { readArchive } from './readArchive.js';
 export type { ArchiveFiles, FetchResult } from './types.js';

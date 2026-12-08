@@ -256,6 +256,14 @@ const cases: Cases = {
       request: { address: '0x00000000000000000000000000000000000000aa' },
       responses: [ok('alice.dot'), ok(null), err(syncTimeout)],
     }),
+    seitySlot: createRequestCase(resolve.seitySlot, {
+      request: { lookupKey: new Uint8Array(32).fill(0x12) },
+      responses: [
+        ok({ owner: new Uint8Array(20).fill(0x34), cidDigest: new Uint8Array(32).fill(0x56), version: 2n ** 64n - 1n }),
+        ok(null),
+        err(syncTimeout),
+      ],
+    }),
   },
   storage: {
     authRead: createRequestCase(storage.authRead, { request: siteKey, responses: [ok('token'), ok(null)] }),

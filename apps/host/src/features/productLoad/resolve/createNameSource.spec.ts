@@ -42,6 +42,28 @@ const BACKEND_CASES: BackendCase[] = [
 ];
 
 describe('createNameSource', () => {
+  it.each(BACKEND_CASES)(
+    'As a visitor on $backend, I read the current Seity entry through my selected backend',
+    async ({ backend, resolver }) => {
+      // Given
+      const lookupKey = `0x${'83'.repeat(32)}` as const;
+      const slot = { owner: `0x${'ab'.repeat(20)}`, cidDigest: `0x${'12'.repeat(32)}`, version: 7n } as const;
+      const rpc = {
+        ...createRpcResolver({ names: {} }),
+        resolveSeitySlot: () => Promise.resolve(resolver === 'rpc' ? slot : null),
+      };
+      const remote = {
+        ...createRemoteResolver({ names: {} }),
+        resolveSeitySlot: () => Promise.resolve(resolver === 'remote' ? slot : null),
+      };
+      const names = createNameSource({ backend, remote, loadRpc: () => Promise.resolve(rpc) });
+      // When
+      const entry = await names.resolveSeitySlot(lookupKey);
+      // Then
+      expect(entry).toEqual(slot);
+    },
+  );
+
   it('As a visitor on a gateway, I read a name and its manifests at once and the gateway resolver loads once', async () => {
     // Given
     const rpc = createRpcResolver({ names: { doom: 'bafy-doom' } });
@@ -399,6 +421,7 @@ function createRemoteResolver({
       asked.push(address);
       return Promise.resolve(primaryNames[address] ?? null);
     }),
+    resolveSeitySlot: vi.fn(() => Promise.resolve(null)),
     resolveDotName: vi.fn((name: string, onPhase?: (phase: ResolvePhase) => void) => {
       asked.push(name);
       onPhase?.('asset-hub-syncing');
@@ -431,6 +454,7 @@ function createRpcResolver({
       asked.push(address);
       return Promise.resolve(primaryNames[address] ?? null);
     }),
+    resolveSeitySlot: vi.fn(() => Promise.resolve(null)),
     resolveDotName: vi.fn((name: string, options?: ResolveOptions) => {
       asked.push(name);
       options?.onPhase?.('resolving-content');

@@ -169,6 +169,22 @@ describe('user confirmation modal', () => {
     await dismissed;
   });
 
+  it('asks again after a profile sharing dismissal but returns Deny for an explicit refusal', async () => {
+    const adapters = createPageAdapters();
+    const review = { tag: 'ProfileDisclosure', value: { productId: asProductId('seity.paseo') } } as const;
+    const first = adapters.confirmPermission(review);
+    const dismissed = expect(first).rejects.toThrow();
+    await waitForModal();
+    expect(getModalFields()).toMatchObject({ App: 'seity.paseo' });
+    dismissModal();
+    await dismissed;
+
+    const second = adapters.confirmPermission(review);
+    await waitForModal();
+    press('cancel');
+    await expect(second).resolves.toBe('Deny');
+  });
+
   it.each<StructuredReviewCase>([
     {
       request: 'a legacy payload signing',

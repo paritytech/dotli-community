@@ -208,6 +208,7 @@ function createFakeLightClient({ presync, resolveDotName, sync = [], detail = []
         resolveOwner: () => Promise.resolve(null),
         resolvePrimaryName: () => Promise.resolve(null),
         resolveRootManifest: () => Promise.reject(new Error('no manifests in this test')),
+        resolveSeitySlot: () => Promise.resolve(null),
         readLabelStores: () => Promise.resolve([]),
         readNewLabels: stores => Promise.resolve({ stores: [...stores], labels: [] }),
         readAppLabels: () => Promise.resolve(new Set()),

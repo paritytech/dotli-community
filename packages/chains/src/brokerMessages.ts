@@ -98,6 +98,8 @@ export const TOKEN_METHODS = new Map<string, string>([
   [CHAIN_HEAD_FOLLOW, CHAIN_HEAD_UNFOLLOW],
   [TRANSACTION_BROADCAST, TRANSACTION_STOP],
   [SUBMIT_AND_WATCH, UNWATCH],
+  // The native core also watches allowance registrations through the legacy author API.
+  ['author_submitAndWatchExtrinsic', 'author_unwatchExtrinsic'],
   [STATEMENT_SUBSCRIBE, STATEMENT_UNSUBSCRIBE],
 ]);
 export const RELEASE_METHODS = new Set<string>(TOKEN_METHODS.values());

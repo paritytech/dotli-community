@@ -58,6 +58,15 @@ export function getConfirmationFields(label: string, review: ServedReview): Moda
         { label: 'App', value: review.value.productId },
         { label: 'Access', value: 'Use your chat identity to send and receive chats in this app.' },
       ];
+    case 'ProfileDisclosure':
+      return [
+        { label: 'App', value: review.value.productId },
+        { label: 'Shared with', value: 'The app’s audiences or selected contacts' },
+        {
+          label: 'What this allows',
+          value: 'The app can change who sees its profile. Contacts may see the profile in other apps.',
+        },
+      ];
     case 'MainPurseChatPayment':
       return createChatPaymentFields(review.value);
     case 'PreimageSubmit':

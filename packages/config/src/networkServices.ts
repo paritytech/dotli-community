@@ -12,6 +12,7 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
     description: 'Paseo Next Network',
     testnet: true,
     coinage: { instanceId: 0, symbol: 'pUSD', decimals: 6 },
+    seity: { REGISTRY: '0x90ddece099d26f66d13bb46b9db49dbb2083cb15' },
     relay: {
       genesis: '0x374057be67b355151f271ff70c3db98308c62c8adc48dc6724b6a009a1a014fd',
       rpcs: [

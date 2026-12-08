@@ -148,6 +148,23 @@ guest can redraw before the host response is observed and does not need to publi
 This layer's matched Chat artifacts are recorded in `vendor/truapi-host.lock.json`. See the
 [Chat qualification guide](DEPLOYMENT.md#qualify-and-deploy-chat-on-paseofy) before publishing.
 
+### Seity profiles
+
+Apps ask before sharing a profile. This permission does not grant access to the user's identity, payments, or other
+account actions. Closing the prompt does not record a decision. A user can choose several contacts without revealing the
+rest of their list to the app.
+
+The host reads the Seity registry on the active network and opens the shared profile outside the app. The app cannot
+tell whether a contact has shared a profile. A contact without a received profile still opens the same drawer, with a
+verified name if available. The host identifies who shared the profile, not who appears in its photo.
+
+Contact names, avatars and mood rings are drawn by the host over the app. A mood ring disappears when its time is up.
+Closing or replacing the app or changing the active account removes the previous session's content.
+
+Profile uses prototype trait 69. The 0.33 Contacts wire keeps `pick` (0) and `usernames` (1) and adds `pick_many` (2)
+and `place_labels` (3). Rebuild Seity and echat before switching to this host. See [MIGRATION.md](MIGRATION.md) for how
+existing profile records are kept.
+
 ## Development
 
 ### Prerequisites

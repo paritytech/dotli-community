@@ -58,6 +58,8 @@ import { signingOutState } from '../../account/index.js';
 import { walletModeState } from '../../account/index.js';
 import { pageWalletBoot } from '../../account/index.js';
 import { walletSwitch } from '../../account/index.js';
+import { installProfileDebugTrigger } from '../callbacks/Profile.js';
+import { createProfilePresentation } from '../profile/createProfilePresentation.js';
 
 /** Dynamic import of the container chunk. */
 const BRIDGE_CHUNK_LOAD = 'bridge.chunk_load';
@@ -110,11 +112,15 @@ const bridge = createBridge({
   subscribeStoredSession: coreStorage.subscribeStoredSession,
   createIframeHost: async params =>
     (await hostRuntime()).web.createIframeHost({ ...params, container: getProductFrameContainer() }),
+  createProfilePresentation,
   subscribePermissionChanges: productPermissions.subscribeChanges,
   permissions: pagePermissions,
   frameView: productFrameView,
   notify: hostPrompts.notify,
   watchChains: () => {
+    if (import.meta.env.VITE_APP_DEBUG === 'true') {
+      installProfileDebugTrigger();
+    }
     // The watch lasts the page's life, so its stop goes unused.
     hostChainPool.watch({
       onActivity: networkMonitorState.recordChainActivity,

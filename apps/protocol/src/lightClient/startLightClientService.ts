@@ -57,6 +57,7 @@ export function startLightClientService({ lightClient, resolver, services }: Par
       requireBrokerLocalProvider({ manager: pool, genesisHash: services.assethub.genesis, label: 'Asset Hub' }),
     people: () => requireBrokerLocalProvider({ manager: pool, genesisHash: services.people.genesis, label: 'People' }),
     dotns: services.dotns,
+    ...(services.seity === undefined ? {} : { seity: services.seity }),
     source: 'light-client',
   });
   return {

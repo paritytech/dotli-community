@@ -710,6 +710,13 @@ describe('chain pool brokering', () => {
       release: 'transactionWatch_v1_unwatch',
       upstreamToken: 'up-tx',
     },
+    {
+      kind: 'legacy allowance watch',
+      subscribe: 'author_submitAndWatchExtrinsic',
+      params: ['0x0102'],
+      release: 'author_unwatchExtrinsic',
+      upstreamToken: 'legacy-watch',
+    },
   ])(
     'As a session that disconnects before my $kind is answered, I leave no $kind running upstream',
     ({ subscribe, params, release, upstreamToken }) => {

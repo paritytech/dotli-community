@@ -61,6 +61,8 @@ export type FixedServicesConfig = {
   readonly bulletin: FixedChainService;
   readonly people: FixedChainService;
   readonly dotns: DotnsContracts;
+  /** Seity's slot registry on Asset Hub, when deployed on this network. */
+  readonly seity?: { readonly REGISTRY: `0x${string}` };
 };
 
 export type ServicesConfig = {

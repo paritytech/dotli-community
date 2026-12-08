@@ -27,6 +27,7 @@ const PERMISSION_ICONS: Readonly<Record<EnforceablePermissionName, Component<Ico
   Biometrics: BiometricsIcon,
   ChatAuthority: ChatIcon,
   IdentityDisclosure: IdentityIcon,
+  ProfileDisclosure: IdentityIcon,
   ChainSubmit: SignIcon,
   PreimageSubmit: UploadIcon,
   StatementSubmit: StatementIcon,

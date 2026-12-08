@@ -3,7 +3,8 @@
 
 // Name and manifest resolution done by the protocol frame's light client.
 
-import type { ResolvePhase } from '@dotli/resolver';
+import type { ResolvePhase, SeitySlot } from '@dotli/resolver';
+import { fromHex, toHex } from '@dotli/shared';
 
 import type { FrameRpc } from './createFrameRpc.js';
 import { PROTOCOL_ERRORS } from './errors.js';
@@ -14,7 +15,7 @@ type Params = {
   rpc: FrameRpc;
 };
 
-const { dotName, owner, executableManifest, rootManifest, primaryName } = protocolSchema.sections.resolve;
+const { dotName, owner, executableManifest, rootManifest, primaryName, seitySlot } = protocolSchema.sections.resolve;
 
 /** Name and manifest resolution in the frame, each request on `rpc`. */
 export function createRemoteResolve({ rpc }: Params) {
@@ -86,6 +87,12 @@ export function createRemoteResolve({ rpc }: Params) {
      * with a `PROTOCOL_ERRORS` text.
      */
     resolvePrimaryName: (address: string) => rpc.request(primaryName, { address }),
+    async resolveSeitySlot(lookupKey: `0x${string}`, signal?: AbortSignal): Promise<SeitySlot | null> {
+      const slot = await rpc.request(seitySlot, { lookupKey: fromHex(lookupKey) }, { signal });
+      return slot === null
+        ? null
+        : { owner: toHex(slot.owner), cidDigest: toHex(slot.cidDigest), version: slot.version };
+    },
     /**
      * Resolves the manifest result of `label`'s executable of `kind`. Rejects with a `ProtocolRequestError` named
      * `NetworkSyncTimeoutError` or `ApiStoppedError` for a resolver failure, and with one named after why the frame

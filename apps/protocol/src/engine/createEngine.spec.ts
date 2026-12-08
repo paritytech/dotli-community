@@ -183,6 +183,7 @@ function toResolver(resolveDotName: EngineResolver['resolveDotName']): EngineRes
     resolveExecutableManifest: () => Promise.resolve({ kind: 'empty' }),
     resolveRootManifest: () => Promise.resolve({ kind: 'empty' }),
     resolvePrimaryName: () => Promise.resolve(null),
+    resolveSeitySlot: () => Promise.resolve(null),
   };
 }
 
@@ -409,6 +410,10 @@ describe('createEngine name reads', () => {
           seen.push(['primaryName', options]);
           return Promise.resolve('alice.dot');
         },
+        resolveSeitySlot(lookupKey, options) {
+          seen.push(['seitySlot', lookupKey, options]);
+          return Promise.resolve(null);
+        },
       },
     });
 
@@ -417,6 +422,7 @@ describe('createEngine name reads', () => {
     await tab.host.request(resolve.executableManifest, { label: 'doom', kind: 'app' });
     await tab.host.request(resolve.rootManifest, { label: 'doom' });
     await tab.host.request(resolve.primaryName, { address: '0x00000000000000000000000000000000000000aa' });
+    await tab.host.request(resolve.seitySlot, { lookupKey: new Uint8Array(32).fill(0x12) });
 
     // Then each read has its method's budget, less the grace for the answer to cross back
     const grace = TIMEOUTS.RESPONSE_DELIVERY_GRACE;
@@ -426,6 +432,11 @@ describe('createEngine name reads', () => {
       ['executableManifest', { syncTimeoutMs: must(getBudget(resolve.executableManifest), 'budget') - grace }],
       ['rootManifest', { syncTimeoutMs: must(getBudget(resolve.rootManifest), 'root budget') - grace }],
       ['primaryName', { syncTimeoutMs: must(getBudget(resolve.primaryName), 'name budget') - grace }],
+      [
+        'seitySlot',
+        `0x${'12'.repeat(32)}`,
+        { syncTimeoutMs: must(getBudget(resolve.seitySlot), 'Seity budget') - grace },
+      ],
     ]);
   });
 

@@ -11,49 +11,45 @@ import {
   getProtocolClient,
   type CoreCustodyOperation,
 } from '@dotli/protocol';
-import { log } from '@dotli/shared';
-import { encodeCoreStorageKey } from '@parity/truapi-host';
-import type { AuthState, ContactsPlatform, CoreStorage, CoreStorageKey } from '@parity/truapi-host';
+import { createAsyncTaskPool, log, type AsyncTaskPool } from '@dotli/shared';
+import type { AuthState, ContactsPlatform, CoreStorage } from '@parity/truapi-host';
 import {
   createBrowserNativeChatFilesHost,
   type BrowserNativeChatFilesHost,
   type WorkerPairingHostRuntime,
 } from '@parity/truapi-host/web';
-import { bytesToHex } from '@parity/truapi/scale';
 import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
-import { createContactsPlatform, NativeChatContactsDirectory } from '../../productRuntime/index.js';
+import {
+  createContactsPlatform,
+  NativeChatContactsDirectory,
+  type ContactLabelOverlay,
+} from '../../productRuntime/index.js';
+import {
+  custodyStorageKey,
+  isCustodyStorageKey,
+  isLegacyProfileKey,
+  type LegacyProfileKey,
+} from './custodyStorageKey.js';
 import type { LocalWalletBoot } from './createWalletBoot.js';
 
 export type LocalWalletChat = {
   /** The core's storage with native Chat's private slots held in custody. */
   coreStorage(storage: CoreStorage): CoreStorage;
   readonly nativeChatFiles: BrowserNativeChatFilesHost;
+  readonly contactsDirectory: NativeChatContactsDirectory;
   /** Contacts callbacks whose picker belongs to one modal scope. */
-  openContacts(scope: BlockingModalScope): { callbacks: Required<ContactsPlatform>; dispose: () => void };
+  openContacts(
+    scope: BlockingModalScope,
+    labels?: ContactLabelOverlay,
+  ): { callbacks: Required<ContactsPlatform>; dispose: () => void };
   authStateChanged(state: AuthState): void;
   /** Binds the contacts directory to the activated core. */
   activated(runtime: WorkerPairingHostRuntime): void;
 };
 
-const DEPLOYED_CUSTODY_TAG = {
-  MainPurseCoinage: 13,
-  NativeChatDevice: 14,
-  NativeChatFileChunk: 15,
-  NativeChatProducts: 16,
-} as const;
-type CustodyKey = Extract<CoreStorageKey, { tag: keyof typeof DEPLOYED_CUSTODY_TAG }>;
-
-/** Wallet-scoped by their own keys, unlike the core's other slots. */
-function isCustodySlot(key: CoreStorageKey): key is CustodyKey {
-  return Object.hasOwn(DEPLOYED_CUSTODY_TAG, key.tag);
-}
-
-function custodyKey(key: CustodyKey): string {
-  const encoded = encodeCoreStorageKey(key);
-  // The address is also the ciphertext's associated data. Keep it stable across upgrades.
-  encoded[0] = DEPLOYED_CUSTODY_TAG[key.tag];
-  return bytesToHex(encoded).slice(2);
-}
+type UseCustody = (
+  operation: (lease: string) => CoreCustodyOperation,
+) => Promise<string | Uint8Array | Blob | undefined>;
 
 /** Acquisition starts now, so booting never waits on it; only native Chat's own operations do. */
 export function createLocalWalletChat(
@@ -62,7 +58,8 @@ export function createLocalWalletChat(
   isInService: () => boolean,
 ): LocalWalletChat {
   const requestCoreCustody = getProtocolClient().sharedWallet.custody;
-  const lease = localWalletCustodyId(wallet.entropy).then(async id => {
+  const walletId = localWalletCustodyId(wallet.entropy);
+  const lease = walletId.then(async id => {
     lifetime.throwIfAborted();
     const acquired = await requestCoreCustody({ action: 'acquire', wallet: id });
     if (typeof acquired !== 'string') {
@@ -77,9 +74,7 @@ export function createLocalWalletChat(
       log.warn('[dot.li] native Chat custody is unavailable:', error);
     }
   });
-  const custody = async (
-    operation: (lease: string) => CoreCustodyOperation,
-  ): Promise<string | Uint8Array | Blob | undefined> => {
+  const custody: UseCustody = async operation => {
     const token = await lease;
     if (lifetime.aborted || genesis !== getActiveServicesConfig().people.genesis) {
       throw new Error('Native Chat custody was released');
@@ -121,6 +116,8 @@ export function createLocalWalletChat(
     },
   });
 
+  const slots = createAsyncTaskPool({ poolSize: 1 });
+
   lifetime.addEventListener(
     'abort',
     () => {
@@ -137,36 +134,12 @@ export function createLocalWalletChat(
 
   return {
     coreStorage(storage) {
-      return directory.observeStorage({
-        async readCoreStorage(key) {
-          if (!isCustodySlot(key)) {
-            return storage.readCoreStorage(key);
-          }
-          const result = await custody(token => ({ action: 'read', lease: token, key: custodyKey(key) }));
-          if (result !== undefined && !(result instanceof Uint8Array)) {
-            throw new Error('Invalid private custody record');
-          }
-          return result;
-        },
-        async writeCoreStorage(key, value) {
-          if (!isCustodySlot(key)) {
-            await storage.writeCoreStorage(key, value);
-            return;
-          }
-          await custody(token => ({ action: 'write', lease: token, key: custodyKey(key), value }));
-        },
-        async clearCoreStorage(key) {
-          if (!isCustodySlot(key)) {
-            await storage.clearCoreStorage(key);
-            return;
-          }
-          await custody(token => ({ action: 'clear', lease: token, key: custodyKey(key) }));
-        },
-      });
+      return directory.observeStorage(createCustodyStorage({ storage, custody, walletId, genesis, slots }));
     },
     nativeChatFiles,
-    openContacts(scope) {
-      return createContactsPlatform(directory, scope);
+    contactsDirectory: directory,
+    openContacts(scope, labels) {
+      return createContactsPlatform(directory, scope, labels);
     },
     authStateChanged(state) {
       walletPublicKey = state.tag === 'Connected' ? state.value.publicKey : undefined;
@@ -176,6 +149,94 @@ export function createLocalWalletChat(
     activated(runtime) {
       pendingRuntime = runtime;
       bindContacts();
+    },
+  };
+}
+
+type CustodyStorageParams = {
+  storage: CoreStorage;
+  custody: UseCustody;
+  walletId: Promise<string>;
+  genesis: string;
+  slots: AsyncTaskPool;
+};
+
+function createCustodyStorage({ storage, custody, walletId, genesis, slots }: CustodyStorageParams): CoreStorage {
+  async function readRecord(slot: string): Promise<Uint8Array | undefined> {
+    const result = await custody(token => ({ action: 'read', lease: token, key: slot }));
+    if (result !== undefined && !(result instanceof Uint8Array)) {
+      throw new Error('Invalid private custody record');
+    }
+    return result;
+  }
+
+  async function writeRecord(slot: string, value: Uint8Array): Promise<void> {
+    await custody(token => ({ action: 'write', lease: token, key: slot, value }));
+  }
+
+  async function retireLegacy(key: LegacyProfileKey, slot: string): Promise<void> {
+    const marker = `ff${slot}`;
+    if ((await readRecord(marker)) === undefined) {
+      await writeRecord(marker, Uint8Array.of(1));
+    }
+    await storage.clearCoreStorage(key);
+  }
+
+  return {
+    ...storage,
+    async readCoreStorage(key) {
+      if (!isCustodyStorageKey(key)) {
+        return storage.readCoreStorage(key);
+      }
+      const slot = custodyStorageKey(key, await walletId, genesis);
+      return slots.call(
+        async () => {
+          let value = await readRecord(slot);
+          if (isLegacyProfileKey(key)) {
+            if (value === undefined && (await readRecord(`ff${slot}`)) === undefined) {
+              value = await storage.readCoreStorage(key);
+              // A different product origin may hold the legacy copy. Leave migration open.
+              if (value === undefined) {
+                return undefined;
+              }
+              await writeRecord(slot, value);
+            }
+            await retireLegacy(key, slot);
+          }
+          return value;
+        },
+        { pool: slot },
+      );
+    },
+    async writeCoreStorage(key, value) {
+      if (!isCustodyStorageKey(key)) {
+        return storage.writeCoreStorage(key, value);
+      }
+      const slot = custodyStorageKey(key, await walletId, genesis);
+      return slots.call(
+        async () => {
+          await writeRecord(slot, value);
+          if (isLegacyProfileKey(key)) {
+            await retireLegacy(key, slot);
+          }
+        },
+        { pool: slot },
+      );
+    },
+    async clearCoreStorage(key) {
+      if (!isCustodyStorageKey(key)) {
+        return storage.clearCoreStorage(key);
+      }
+      const slot = custodyStorageKey(key, await walletId, genesis);
+      return slots.call(
+        async () => {
+          if (isLegacyProfileKey(key)) {
+            await retireLegacy(key, slot);
+          }
+          await custody(token => ({ action: 'clear', lease: token, key: slot }));
+        },
+        { pool: slot },
+      );
     },
   };
 }

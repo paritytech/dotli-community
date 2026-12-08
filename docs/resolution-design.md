@@ -10,6 +10,12 @@
 
 ![Shared Smoldot](assets/smoldot-shared.svg)
 
+### Seity profile resolution
+
+Seity uses the page's selected resolver. The protocol frame and SharedWorker use the light-client engine.
+Gateway mode uses the host's Asset Hub connection. All three paths use the same registry reader
+and preserve the full 64-bit version. A network without a registry returns no slot.
+
 ## Appendix
 
 Table I - Cold-start latency distribution. End-to-end domain resolution across 20 runs (2026-04-24). The *actor* column matches the components in the Architecture Overview above.

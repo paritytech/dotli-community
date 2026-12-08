@@ -1,19 +1,29 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+// @vitest-environment-options {"settings":{"enableIframePageLoading":true,"navigation":{"disableChildFrameNavigation":true}}}
 import { asProductId } from '@parity/truapi';
+import { withActiveTld } from '@dotli/config';
+import type {
+  ContactsPlatform,
+  CoreStorage,
+  NativeChatContactsSnapshot,
+  PlacedContactLabels,
+  ProductContext,
+} from '@parity/truapi-host';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createComponent } from 'solid-js';
 import { render } from '@solidjs/web';
 import { must } from '@dotli/shared/testing';
+import { createDeferred } from '@dotli/shared';
 import { modals, Overlays } from '@dotli/ui';
 import { appears, byTestId } from '@dotli/ui/testing';
-import type { ContactsPlatform, CoreStorage, NativeChatContactsSnapshot, ProductContext } from '@parity/truapi-host';
-import { afterEach, describe, expect, it } from 'vitest';
 import { createContactsPlatform, NativeChatContactsDirectory } from '../../callbacks/Contacts.js';
 import {
   createBlockingModalCoordinator,
   type BlockingModalCoordinator,
 } from '../../../../kit/createBlockingModalCoordinator.js';
+import { createContactLabelOverlay, type ContactLabelOverlay } from '../../contacts/label-overlay.js';
 
 const walletPublicKey = `0x${'11'.repeat(32)}` as const;
 const genesisHash = `0x${'55'.repeat(32)}` as const;
@@ -37,14 +47,16 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function fixture(): {
+type ContactsFixture = {
   directory: NativeChatContactsDirectory;
   adapter: { callbacks: Required<ContactsPlatform>; dispose(): void };
   coordinator: BlockingModalCoordinator;
   snapshot: NativeChatContactsSnapshot;
   setRead(value: () => Promise<NativeChatContactsSnapshot>): void;
   switchSession(): void;
-} {
+};
+
+function fixture(labels?: ContactLabelOverlay): ContactsFixture {
   let snapshot: NativeChatContactsSnapshot = {
     walletPublicKey,
     genesisHash,
@@ -63,7 +75,7 @@ function fixture(): {
   );
   const coordinator = createBlockingModalCoordinator();
   const scope = coordinator.createScope();
-  const adapter = createContactsPlatform(directory, scope);
+  const adapter = createContactsPlatform(directory, scope, labels);
   cleanups.push(() => {
     adapter.dispose();
     directory.dispose();
@@ -89,12 +101,72 @@ function fixture(): {
   };
 }
 
-async function choices(): Promise<HTMLButtonElement[]> {
+async function choices(): Promise<HTMLElement[]> {
   const container = document.createElement('div');
   document.body.append(container);
   cleanups.push(render(() => createComponent(Overlays, {}), container));
   await appears('[data-testid="contact-picker-choice"]');
-  return Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="contact-picker-choice"]'));
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-testid="contact-picker-choice"]'));
+}
+
+async function labelFixture(): Promise<{
+  state: ContactsFixture;
+  adapter: ContactsFixture['adapter'];
+  frame: HTMLIFrameElement;
+  placed: PlacedContactLabels;
+}> {
+  const frame = document.createElement('iframe');
+  Object.defineProperties(frame, {
+    clientWidth: { value: 200 },
+    clientHeight: { value: 120 },
+  });
+  const loaded = new Promise<void>(resolve => {
+    frame.addEventListener(
+      'load',
+      () => {
+        resolve();
+      },
+      { once: true },
+    );
+  });
+  document.body.append(frame);
+  // Place into the loaded document, not the initial about:blank navigation.
+  await loaded;
+  const labels = createContactLabelOverlay();
+  labels.attach(frame, 'contain');
+  cleanups.push(() => {
+    labels.dispose();
+  });
+  const state = fixture(labels);
+  const placed: PlacedContactLabels = {
+    surfaceWidth: 200,
+    surfaceHeight: 120,
+    labels: [
+      {
+        slot: 0,
+        account: alice,
+        rect: { x: 0, y: 20, width: 100, height: 32 },
+        clip: { x: 0, y: 0, width: 200, height: 120 },
+      },
+      {
+        slot: 1,
+        account: bob,
+        rect: { x: 100, y: 20, width: 100, height: 32 },
+        clip: { x: 0, y: 0, width: 200, height: 120 },
+      },
+    ],
+  };
+  return { state, adapter: state.adapter, frame, placed };
+}
+
+async function redraw(): Promise<void> {
+  await new Promise<void>(resolve => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        resolve();
+      });
+    });
+  });
 }
 
 describe('native Chat contacts', () => {
@@ -175,7 +247,7 @@ describe('native Chat contacts', () => {
 
   it('cancels an outstanding lookup immediately on signout and never accepts its late snapshot', async () => {
     const state = fixture();
-    const pending = Promise.withResolvers<NativeChatContactsSnapshot>();
+    const pending = createDeferred<NativeChatContactsSnapshot>();
     state.setRead(() => pending.promise);
     const lookup = state.adapter.callbacks.contacts({
       handleKey,
@@ -211,7 +283,7 @@ describe('native Chat contacts', () => {
 
   it('never opens a queued picker under a replacement wallet', async () => {
     const state = fixture();
-    const blocker = Promise.withResolvers<undefined>();
+    const blocker = createDeferred<undefined>();
     const blockerScope = state.coordinator.createScope();
     const blocking = blockerScope.enqueue(() => blocker.promise);
     const picked = state.adapter.callbacks.pickContact(product);
@@ -228,7 +300,7 @@ describe('native Chat contacts', () => {
 
   it('invalidates active selections and late lookups at both trusted roster-write boundaries', async () => {
     const state = fixture();
-    const stored = Promise.withResolvers<undefined>();
+    const stored = createDeferred<undefined>();
     const backing: CoreStorage = {
       readCoreStorage: () => Promise.resolve(undefined),
       writeCoreStorage: () => stored.promise,
@@ -253,7 +325,7 @@ describe('native Chat contacts', () => {
     );
     await rejectedPick;
     await expect.poll(() => document.querySelector('[data-testid="contact-picker"]')).toBeNull();
-    const pending = Promise.withResolvers<NativeChatContactsSnapshot>();
+    const pending = createDeferred<NativeChatContactsSnapshot>();
     state.setRead(() => pending.promise);
     const lookup = state.adapter.callbacks.contacts({
       handleKey,
@@ -290,5 +362,155 @@ describe('native Chat contacts', () => {
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     );
     await expect(picked).resolves.toEqual({ tag: 'Dismissed' });
+  });
+
+  it('keeps preselected contacts when search hides them and confirms multiple people', async () => {
+    const { adapter, snapshot } = fixture();
+    must(snapshot.contacts[1], 'Bob contact').username = 'bob.paseo';
+    const picked = adapter.callbacks.pickContacts(product, {
+      selected: [alice],
+    });
+    const rows = await choices();
+    expect(byTestId('contact-picker').textContent).not.toMatch(/0x[0-9a-f]{64}/i);
+    const firstRow = must(rows[0], 'First contact choice');
+    const secondRow = must(rows[1], 'Second contact choice');
+    const first = must(firstRow.querySelector<HTMLInputElement>('input[type="checkbox"]'), 'First contact checkbox');
+    const second = must(secondRow.querySelector<HTMLInputElement>('input[type="checkbox"]'), 'Second contact checkbox');
+    expect(first.checked).toBe(true);
+    expect(second.checked).toBe(false);
+    const search = must(
+      document.querySelector<HTMLInputElement>('[data-testid="contact-picker-search"]'),
+      'Contact search',
+    );
+    search.value = 'bob';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await expect.poll(() => firstRow.hidden).toBe(true);
+    expect(secondRow.hidden).toBe(false);
+    second.click();
+    byTestId('contact-picker-btn-primary').click();
+    await expect(picked).resolves.toEqual({
+      tag: 'Picked',
+      value: { accounts: [alice, bob] },
+    });
+  });
+
+  it('distinguishes confirmed empty selection from canceled checkbox edits', async () => {
+    const { adapter } = fixture();
+    const cleared = adapter.callbacks.pickContacts(product, {
+      selected: [alice],
+    });
+    const rows = await choices();
+    must(
+      must(rows[0], 'First contact choice').querySelector<HTMLInputElement>('input[type="checkbox"]'),
+      'First contact checkbox',
+    ).click();
+    byTestId('contact-picker-btn-primary').click();
+    await expect(cleared).resolves.toEqual({
+      tag: 'Picked',
+      value: { accounts: [] },
+    });
+
+    const canceled = adapter.callbacks.pickContacts(product, {
+      selected: [alice],
+    });
+    const reopened = await choices();
+    expect(
+      must(
+        must(reopened[0], 'First reopened contact').querySelector<HTMLInputElement>('input[type="checkbox"]'),
+        'First reopened checkbox',
+      ).checked,
+    ).toBe(true);
+    must(
+      must(reopened[1], 'Second reopened contact').querySelector<HTMLInputElement>('input[type="checkbox"]'),
+      'Second reopened checkbox',
+    ).click();
+    byTestId('contact-picker-btn-cancel').click();
+    await expect(canceled).resolves.toEqual({ tag: 'Dismissed' });
+  });
+
+  it('As a game player, I see only the verified bare names already held by this wallet', async () => {
+    // Given
+    const { adapter, snapshot } = fixture();
+    snapshot.contacts = [
+      { peerIdentity: alice, username: withActiveTld('alice') },
+      { peerIdentity: bob },
+      { peerIdentity: `0x${'99'.repeat(32)}`, username: 'charlie.01' },
+    ];
+    // When
+    const result = await adapter.callbacks.contactUsernames(product);
+    // Then
+    expect(result).toEqual({ tag: 'Listed', value: { usernames: ['alice', 'charlie.01'] } });
+    expect(document.querySelector('[data-testid="contact-picker"]')).toBeNull();
+  });
+
+  it('does not memoize a failed label-directory read', async () => {
+    const { state, adapter, placed } = await labelFixture();
+    state.setRead(() => Promise.reject(new Error('Directory temporarily unavailable')));
+    await expect(adapter.callbacks.placeContactLabels(product, placed)).rejects.toThrow(
+      'Directory temporarily unavailable',
+    );
+    state.setRead(() => Promise.resolve(state.snapshot));
+    await adapter.callbacks.placeContactLabels(product, placed);
+    await expect.poll(() => document.querySelector('[data-testid="contact-label"]')?.textContent).toBe('alice.paseo');
+  });
+
+  it('refreshes the latest labels after a same-wallet directory change without another placement', async () => {
+    const { state, adapter, placed } = await labelFixture();
+    await adapter.callbacks.placeContactLabels(product, placed);
+    await expect.poll(() => document.querySelector('[data-testid="contact-label"]')?.textContent).toBe('alice.paseo');
+    expect(document.querySelectorAll('[data-testid="contact-label"]')[1]?.getAttribute('aria-label')).toBe(
+      'Chat contact',
+    );
+    state.snapshot = {
+      ...state.snapshot,
+      contacts: [{ peerIdentity: alice, username: 'renamed.paseo' }],
+    };
+    state.directory.invalidate();
+    expect(document.querySelector('[data-testid="contact-label"]')).toBeNull();
+    await expect.poll(() => document.querySelector('[data-testid="contact-label"]')?.textContent).toBe('renamed.paseo');
+    expect(document.querySelector('[aria-label="Chat contact"]')).toBeNull();
+  });
+
+  it.each(['navigation', 'empty placement', 'provider close', 'wallet switch'])(
+    'does not replay an in-flight directory refresh after %s',
+    async ending => {
+      const { state, adapter, placed, frame } = await labelFixture();
+      await adapter.callbacks.placeContactLabels(product, placed);
+      await expect.poll(() => document.querySelector('[data-testid="contact-label"]')?.textContent).toBe('alice.paseo');
+      const pending = createDeferred<NativeChatContactsSnapshot>();
+      const started = createDeferred<undefined>();
+      state.setRead(() => {
+        started.resolve(undefined);
+        return pending.promise;
+      });
+      state.directory.invalidate();
+      await started.promise;
+      if (ending === 'navigation') {
+        frame.dispatchEvent(new Event('load'));
+      } else if (ending === 'empty placement') {
+        await adapter.callbacks.placeContactLabels(product, {
+          ...placed,
+          labels: [],
+        });
+      } else if (ending === 'provider close') {
+        adapter.dispose();
+      } else {
+        state.switchSession();
+      }
+      expect(document.querySelector('[data-testid="contact-label"]')).toBeNull();
+      pending.resolve(state.snapshot);
+      await redraw();
+      expect(document.querySelector('[data-testid="contact-label"]')).toBeNull();
+    },
+  );
+
+  it('does not replay a queued directory refresh after navigation', async () => {
+    const { state, adapter, placed, frame } = await labelFixture();
+    await adapter.callbacks.placeContactLabels(product, placed);
+    await expect.poll(() => document.querySelector('[data-testid="contact-label"]')?.textContent).toBe('alice.paseo');
+    state.directory.invalidate();
+    frame.dispatchEvent(new Event('load'));
+    await redraw();
+    expect(document.querySelector('[data-testid="contact-label"]')).toBeNull();
   });
 });

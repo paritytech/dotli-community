@@ -9,6 +9,7 @@ describe('getAuthorizationRequest', () => {
   it.each<{ name: EnforceablePermissionName; request: PermissionAuthorizationRequest }>([
     { name: 'Camera', request: { tag: 'Device', value: 'Camera' } },
     { name: 'IdentityDisclosure', request: { tag: 'IdentityDisclosure' } },
+    { name: 'ProfileDisclosure', request: { tag: 'ProfileDisclosure' } },
     { name: 'ChainSubmit', request: { tag: 'Remote', value: { permission: { tag: 'ChainSubmit' } } } },
   ])('As a dotli integrator, I look up $name and get its core request', ({ name, request }) => {
     // When the core request of the permission a product asks for is looked up

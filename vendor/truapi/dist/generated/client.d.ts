@@ -6,9 +6,9 @@ import type { CallOptions, HostInitiatedSubscriptionHandler, HostInitiatedReques
 import * as T from './types.js';
 export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
-export declare const TRUAPI_VERSION: 2;
+export declare const TRUAPI_VERSION: 3;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "3d3b878e11631a58";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "541e9e6533a5053a";
 /** Account lookup, aliasing, and proof generation. */
 export declare class AccountClient {
     #private;
@@ -285,6 +285,9 @@ export declare class ContactsClient {
      * list it in `contacts` on the transaction payload: the host replaces it
      * with their account before anything is signed or shown. A handle sent
      * anywhere else is 32 bytes that resolve to nobody.
+     *
+     * Profile also accepts handles as recipients and selectors without
+     * returning accounts or profile data.
      */
     pick(request: T.HostContactsPickRequest, options?: CallOptions): ResultAsync<T.HostContactsPickResponse, S.CallErrorValue<T.VersionedHostContactsPickError>>;
     /**
@@ -296,6 +299,22 @@ export declare class ContactsClient {
      * reason is `No active session`.
      */
     usernames(request: T.HostContactsUsernamesRequest, options?: CallOptions): ResultAsync<T.HostContactsUsernamesResponse, S.CallErrorValue<T.VersionedHostContactsUsernamesError>>;
+    /**
+     * Edit a complete selection in the host's multi-select contact picker.
+     *
+     * `selected` preselects existing handles. Confirming none returns `Picked`
+     * with an empty list; closing without confirming returns `Dismissed`.
+     * An unresolved handle rejects the whole request.
+     */
+    pickMany(request: T.HostContactsPickManyRequest, options?: CallOptions): ResultAsync<T.HostContactsPickManyResponse, S.CallErrorValue<T.VersionedHostContactsPickManyError>>;
+    /**
+     * Draw contact names in host-owned rectangles over the product surface.
+     *
+     * Labels do not require a shared Profile photo or disclosure. The response
+     * reveals no name, identity or per-slot availability. Each call replaces
+     * the previous placement; empty `slots` clears it.
+     */
+    placeLabels(request: T.HostContactsPlaceLabelsRequest, options?: CallOptions): ResultAsync<T.HostContactsPlaceLabelsResponse, S.CallErrorValue<T.VersionedHostContactsPlaceLabelsError>>;
 }
 /** Deterministic entropy derivation. */
 export declare class EntropyClient {
@@ -747,6 +766,86 @@ export declare class PreimageClient {
     submit(request: HexString, options?: CallOptions): ResultAsync<HexString, S.CallErrorValue<T.VersionedPreimageSubmitError>>;
 }
 /**
+ * Profiles shown in host-owned UI.
+ *
+ * The product hands over an opaque reference; the host resolves, decrypts and
+ * renders it. Profile bytes never return to the product.
+ */
+export declare class ProfileClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Show the referenced profile in host-owned UI.
+     *
+     * Resolves once the host has taken the presentation, not when the user
+     * dismisses it. Loading and fetch failures are shown to the user, not
+     * returned; a reference this host cannot parse is `InvalidReference`.
+     */
+    present(request: T.HostProfilePresentRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostProfilePresentError>>;
+    /**
+     * Store the user's profile and replace its independent delivery audiences.
+     *
+     * `ChatApps` shares within every ready Chat App. `App` selects one Chat
+     * App's audience. `Contacts` shares personally with picked opaque handles;
+     * those received profiles may render in any App. An empty audience list
+     * retains the own profile but withdraws all grants. Unknown handles reject
+     * the whole disclosure. App executions only. The first disclosure asks
+     * the user once per product; a refusal is `PermissionDenied`.
+     * v0.1 callers retain the `ChatApps` audience.
+     */
+    disclose(request: T.HostProfileDiscloseRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostProfileDiscloseError>>;
+    /**
+     * Withdraw the reference this product disclosed. Contacts are told to
+     * drop what they hold. A product that did not disclose it is refused.
+     */
+    retract(options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostProfileRetractError>>;
+    /**
+     * Show a contact's available profile in host-owned UI.
+     *
+     * The selector names a Chat peer or a picked opaque handle. App-scoped
+     * profiles take precedence over personal profiles. References, names,
+     * resolved accounts and availability never return to the product. Unknown
+     * handles, absent profiles and host presentation failures return the same
+     * success. v0.1 callers retain their `NotShared` and presentation errors
+     * for App-scoped shares only; personal drawers require v0.2 so a legacy
+     * raw-peer request cannot disclose personal sharing availability.
+     */
+    presentContact(request: T.HostProfilePresentContactRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostProfilePresentContactError>>;
+    /**
+     * Tell the host where this product draws contacts' avatars, and
+     * optionally the signed-in user's own, so it can draw each shared photo
+     * and mood ring over them on its own layer.
+     *
+     * Each call replaces the product's placement; an empty `slots` and no
+     * `own` clears it. The own slot is filled only while the user has
+     * disclosed a profile, and redrawn when they disclose or retract one.
+     * The host draws only for contacts who shared a profile with the user,
+     * and keeps the placement current as they share or withdraw one, until
+     * the product replaces it or goes away. The answer is the same whoever
+     * shared: nothing about any slot, and no profile data, returns to the
+     * product. Taps still reach the product, which opens a profile with
+     * `presentContact`.
+     *
+     * App executions only. Rects are in the units of the surface size the
+     * product gives: framebuffer pixels for a PolkaVM product, CSS pixels of
+     * its viewport for a web product. A placement with more than 64 slots, a
+     * surface side outside 1 to 16384, an avatar that is not square or is
+     * outside 1 to 1024 a side, or a `slot` repeated across `own` and `slots`
+     * is `Unknown`. A host that cannot draw over the product is
+     * `Unsupported`; with no user signed in the call is `NotConnected`.
+     */
+    placeContactAvatars(request: T.HostProfilePlaceContactAvatarsRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostProfilePlaceContactAvatarsError>>;
+    /**
+     * Report whether the signed-in user has configured a profile.
+     *
+     * Only the boolean status returns. The profile reference and contents
+     * remain host-owned.
+     */
+    ownStatus(options?: CallOptions): ResultAsync<T.HostProfileOwnStatusResponse, S.CallErrorValue<T.VersionedHostProfileOwnStatusError>>;
+    /** Show the signed-in user's profile in host-owned UI. */
+    presentOwn(options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostProfilePresentOwnError>>;
+}
+/**
  * Product-rendered bodies, the actions triggered inside them, and the
  * materials that fell back in them.
  */
@@ -994,6 +1093,7 @@ export interface TrUApiClient {
     readonly permissions: PermissionsClient;
     readonly pocket: PocketClient;
     readonly preimage: PreimageClient;
+    readonly profile: ProfileClient;
     readonly renderer: RendererClient;
     readonly resourceAllocation: ResourceAllocationClient;
     readonly scanner: ScannerClient;

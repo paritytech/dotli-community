@@ -809,6 +809,7 @@ function optionalCapabilities(host, runtimeCallbacks) {
         chat: host.chat !== undefined,
         permissionStatus: host.permissionStatus !== undefined,
         pocket: host.pocket !== undefined,
+        profile: host.profile !== undefined,
         game: host.game !== undefined,
         contacts: host.contacts !== undefined,
         scanner: host.scanner !== undefined,

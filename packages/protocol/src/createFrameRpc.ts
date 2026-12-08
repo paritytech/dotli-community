@@ -104,14 +104,19 @@ export function createFrameRpc({ frame, timers = realTimers, now = () => perform
   function request<Payload, Response, Failure extends DomainFailure>(
     method: Request<Payload, Response, Failure>,
     payload: NoInfer<Payload>,
+    options?: CallParams,
   ): Promise<Response> {
-    return call(method, async (transport, signal) => {
-      const outcome = await transport.request(method, payload, { signal });
-      if (outcome.success) {
-        return outcome.value;
-      }
-      throw callFailure(outcome.value, getCallName(method), signal);
-    });
+    return call(
+      method,
+      async (transport, signal) => {
+        const outcome = await transport.request(method, payload, { signal });
+        if (outcome.success) {
+          return outcome.value;
+        }
+        throw callFailure(outcome.value, getCallName(method), signal);
+      },
+      options,
+    );
   }
 
   return {
@@ -139,6 +144,7 @@ export function createFrameRpc({ frame, timers = realTimers, now = () => perform
      * counted from when it goes out. One whose budget runs out before it goes out is counted as a timeout. A boot that
      * fails is otherwise counted once, by the frame. A shared store request whose budget runs out after it went out asks
      * the frame to check that the transport it went out on still answers.
+     * Aborting `options.signal` stops waiting. Only a request already sent can reach the frame.
      */
     request,
   };

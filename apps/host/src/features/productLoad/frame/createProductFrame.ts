@@ -20,7 +20,7 @@ import {
   type Timers,
   type Transition,
 } from '@dotli/shared';
-import type { CoreProvider } from '../../productRuntime/index.js';
+import type { CoreProvider, ProfilePresentation } from '../../productRuntime/index.js';
 import { CoreRedialError } from '../../../kit/coreRedialError.js';
 import type { CoreLease, PageCore, PageProduct } from '../../productRuntime/index.js';
 import type { PermissionAuthorizations } from '../../permissions/index.js';
@@ -88,6 +88,8 @@ export type ProductFrameParams = {
   createIframeHost: (params: FrameHostParams) => Promise<IframeHost>;
   /** Gives a subdomain frame its own native input prompt lifetime. */
   createInputScope?: () => BlockingModalScope;
+  /** Creates the host's profile layers for one frame without sharing them with other frames. */
+  createProfilePresentation?: (() => ProfilePresentation) | undefined;
   /** Where a reloaded sandbox asks to be rebuilt. */
   channel: SandboxChannel;
   /** Subscribes to each change of the product's permissions and returns the unsubscribe. */
@@ -152,7 +154,13 @@ type Reply<T> = { resolve: (value: T) => void; reject: (error: unknown) => void 
  * that order. Ending `frame` removes the panel and the iframe, which outlive a released core, so the product stays on
  * screen once the frame gives up on its core.
  */
-type Attempt = { n: 1 | 2; core: Side; frame: Side; nativeInput?: { renew: () => void; stop: () => void } };
+type Attempt = {
+  n: 1 | 2;
+  core: Side;
+  frame: Side;
+  nativeInput?: { renew: () => void; stop: () => void };
+  profile?: ProfilePresentation;
+};
 
 /** The product's connection, as its frame is built on it. */
 type Link = {
@@ -295,6 +303,7 @@ export function createProductFrame({
   core,
   createIframeHost,
   createInputScope,
+  createProfilePresentation,
   channel,
   subscribePermissionChanges,
   permissions,
@@ -330,6 +339,11 @@ export function createProductFrame({
               update({ kind: 'coreDown', attempt });
             }),
           );
+          if (createProfilePresentation !== undefined) {
+            const profile = createProfilePresentation();
+            attempt.profile = profile;
+            attempt.core.hold(() => profile.dispose());
+          }
           const open = (): Promise<FrameExecution> => openFrameExecution({ lease, attempt, label: product.label });
           update(
             runStepWork(attempt, open, first => ({
@@ -636,6 +650,12 @@ export function createProductFrame({
           return;
         case 'frameAttached':
           view.attachFrame(effect.iframe);
+          effect.run.attempt.profile?.attach(
+            effect.iframe,
+            effect.run.product.mode === 'subdomain' && effect.run.contract?.polkaVmEnabled === '1'
+              ? effect.run.product.executableManifest
+              : undefined,
+          );
           attachNativeInput(effect.iframe, effect.run);
           return;
         case 'screensCleared':
@@ -738,7 +758,10 @@ export function createProductFrame({
     attempt: Attempt;
     label: string;
   }): Promise<FrameExecution> {
-    const connection = await lease.connect({ executionKind: 'App' });
+    const connection = await lease.connect({
+      executionKind: 'App',
+      ...(attempt.profile === undefined ? {} : { presentation: attempt.profile }),
+    });
     const provider = lease.own(connection);
     const execution = createSide();
     execution.hold(() => provider.dispose());

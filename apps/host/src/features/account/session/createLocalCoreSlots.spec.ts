@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { asProductId } from '@parity/truapi';
-import type { CoreStorageKey } from '@parity/truapi-host';
+import { encodeCoreStorageKey, type CoreStorageKey } from '@parity/truapi-host';
+import { bytesToHex } from '@parity/truapi/scale';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { noop, openIdb, waitForIdbRequest } from '@dotli/shared';
 import { createMemoryStorage, must } from '@dotli/shared/testing';
 import { createLocalCoreSlots, type LocalCoreKey } from './createLocalCoreSlots.js';
+import { profileStorageAddresses, stackRecordKey } from './profileStorageAddresses.fake.js';
 
 let local: Storage;
 let keyDb: IDBFactory;
@@ -426,6 +428,113 @@ describe('local core slots', () => {
     expect(reports.expected).toMatchObject([{ step: 'core_secret_key' }]);
     expect(reports.expected[0]?.error).toBeInstanceOf(DOMException);
     expect(counted('core_storage.secret')).toEqual([{ outcome: 'error', reason: 'ephemeral_key' }]);
+  });
+
+  it('As a dotli user, my profile references stay with the wallet and chain they were disclosed on', async () => {
+    // Given
+    const scope = {
+      rootPublicKey: new Uint8Array(32).fill(1),
+      genesisHash: new Uint8Array(32).fill(2),
+    };
+    const productId = asProductId('egui-chat.dot');
+    const disclosure = {
+      tag: 'ProfileDisclosure',
+      value: scope,
+    } satisfies CoreStorageKey;
+    const otherWallet = {
+      tag: 'ProfileDisclosure',
+      value: { ...scope, rootPublicKey: new Uint8Array(32).fill(3) },
+    } satisfies CoreStorageKey;
+    const received = {
+      tag: 'ProfileReferencesReceived',
+      value: { ...scope, productId },
+    } satisfies CoreStorageKey;
+    const otherChain = {
+      tag: 'ProfileReferencesReceived',
+      value: {
+        ...scope,
+        genesisHash: new Uint8Array(32).fill(4),
+        productId,
+      },
+    } satisfies CoreStorageKey;
+    // Same scope as the disclosure: the two must not share a slot.
+    const personal = {
+      tag: 'ProfilePersonalReferencesReceived',
+      value: scope,
+    } satisfies CoreStorageKey;
+
+    // When
+    await slots.write(disclosure, new Uint8Array([21]));
+    await slots.write(otherWallet, new Uint8Array([22]));
+    await slots.write(received, new Uint8Array([23]));
+    await slots.write(otherChain, new Uint8Array([24]));
+    await slots.write(personal, new Uint8Array([25]));
+
+    // Then
+    // The references are bearer capabilities, so every slot is encrypted.
+    expect(local.length).toBe(5);
+    for (let index = 0; index < local.length; index += 1) {
+      expect(local.getItem(local.key(index) ?? '')).toMatch(/^enc1:0x/);
+    }
+    expect(Array.from((await slots.read(disclosure)) ?? [])).toEqual([21]);
+    expect(Array.from((await slots.read(otherWallet)) ?? [])).toEqual([22]);
+    expect(Array.from((await slots.read(received)) ?? [])).toEqual([23]);
+    expect(Array.from((await slots.read(otherChain)) ?? [])).toEqual([24]);
+    expect(Array.from((await slots.read(personal)) ?? [])).toEqual([25]);
+
+    // When
+    await slots.clear(disclosure);
+    await slots.clear(received);
+
+    // Then
+    expect(await slots.read(disclosure)).toBeUndefined();
+    expect(await slots.read(received)).toBeUndefined();
+    expect(Array.from((await slots.read(otherWallet)) ?? [])).toEqual([22]);
+    expect(Array.from((await slots.read(otherChain)) ?? [])).toEqual([24]);
+    expect(Array.from((await slots.read(personal)) ?? [])).toEqual([25]);
+  });
+
+  it('As a returning visitor, I keep the deployed Profile slots and the stack record after upgrading', async () => {
+    // Given independently addressed records encrypted with the existing origin key
+    const deviceKey = { tag: 'DeviceEncryptionKey' } as const;
+    await slots.write(deviceKey, Uint8Array.of(1));
+    await slots.clear(deviceKey);
+    const secret = must(await readStoredAllowanceKey(keyDb), 'origin encryption key');
+    const stackSlot = `dotli:core:stack-record:${stackRecordKey.value.stackId}`;
+    local.setItem(stackSlot, '0xa1');
+    const seeded = await Promise.all(
+      profileStorageAddresses.map(async ({ key, wireTag, localPrefix, custodySlot }, index) => {
+        const address = localPrefix + custodySlot;
+        const original = Uint8Array.of(index + 1);
+        const nonce = new Uint8Array(12).fill(index + 1);
+        const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, secret, original));
+        const raw = `enc1:${bytesToHex(nonce)}${bytesToHex(sealed).slice(2)}`;
+        local.setItem(address, raw);
+        return { key, wireTag, address, custodySlot, original, raw };
+      }),
+    );
+
+    // When the 0.33 host prepares storage and its callbacks update the deployed records
+    await slots.preparePermissions();
+    const updated = Uint8Array.of(0xc1);
+    for (const { key, wireTag, address, custodySlot, original, raw } of seeded) {
+      expect(bytesToHex(encodeCoreStorageKey(key))).toBe(`0x${wireTag}${custodySlot.slice(2)}`);
+      expect(await slots.read(key)).toEqual(original);
+      await slots.write(key, updated);
+      expect(local.getItem(address)).toMatch(/^enc1:0x/);
+      expect(local.getItem(address)).not.toBe(raw);
+    }
+
+    // Then a reload finds the updates at the same addresses without touching the stack record or migrating Profile.
+    const reloaded = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb, lockPermissions });
+    await reloaded.preparePermissions();
+    for (const { key } of seeded) {
+      expect(await reloaded.read(key)).toEqual(updated);
+    }
+    expect(encodeCoreStorageKey(stackRecordKey)[0]).toBe(0x11);
+    expect(await reloaded.read(stackRecordKey)).toEqual(Uint8Array.of(0xa1));
+    expect(local.getItem(stackSlot)).toBe('0xa1');
+    expect(local.getItem('dotli:core:seity-profile-storage-keys/v033')).toBeNull();
   });
 
   it('As an operator, I read a secret slot that no longer decrypts and it is dropped instead of returning ciphertext, recorded and counted', async () => {

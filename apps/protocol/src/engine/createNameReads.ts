@@ -14,14 +14,19 @@ import {
   toRemoteEnd,
 } from '@dotli/protocol';
 import type { DotnsResolver } from '@dotli/resolver';
-import { toError } from '@dotli/shared';
+import { fromHex, toHex, toError } from '@dotli/shared';
 import { err, ok, type AnyMethod, type CallError, type MethodTypes, type ResultPayload } from '@dotli/transport';
 
 import { assertNonEmpty } from './assertNonEmpty.js';
 
 export type EngineResolver = Pick<
   DotnsResolver,
-  'resolveDotName' | 'resolveOwner' | 'resolveExecutableManifest' | 'resolveRootManifest' | 'resolvePrimaryName'
+  | 'resolveDotName'
+  | 'resolveOwner'
+  | 'resolveExecutableManifest'
+  | 'resolveRootManifest'
+  | 'resolvePrimaryName'
+  | 'resolveSeitySlot'
 >;
 
 export type NameReadsParams = {
@@ -57,6 +62,7 @@ export function createNameReads({ resolver, syncBudgetCapMs }: NameReadsParams) 
      * included.
      */
     resolvePrimaryName,
+    resolveSeitySlot,
   };
 
   /** The resolver a read of `method` runs on. Throws when the mode resolves no names. */
@@ -150,6 +156,19 @@ export function createNameReads({ resolver, syncBudgetCapMs }: NameReadsParams) 
       const reader = requireResolver(methods.resolve.primaryName);
       assertNonEmpty(address, 'address');
       return reader.resolvePrimaryName(address, toSyncOptions(methods.resolve.primaryName));
+    });
+  }
+
+  function resolveSeitySlot(
+    { lookupKey }: MethodTypes<typeof methods.resolve.seitySlot>['request'],
+    _context: ProtocolContext,
+  ): ReturnType<ProtocolHandler<typeof methods.resolve.seitySlot>> {
+    return answerRead(async () => {
+      const reader = requireResolver(methods.resolve.seitySlot);
+      const slot = await reader.resolveSeitySlot(toHex(lookupKey), toSyncOptions(methods.resolve.seitySlot));
+      return slot === null
+        ? null
+        : { owner: fromHex(slot.owner), cidDigest: fromHex(slot.cidDigest), version: slot.version };
     });
   }
 }

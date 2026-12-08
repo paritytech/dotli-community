@@ -129,6 +129,7 @@ export function matchPhoneReview(
     case 'CreateProof':
     case 'IdentityDisclosure':
     case 'ChatAuthority':
+    case 'ProfileDisclosure':
     case 'MainPurseChatPayment':
     case 'PreimageSubmit':
     case 'StatementStoreProductSign':

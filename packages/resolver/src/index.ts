@@ -18,3 +18,4 @@ export { toRootManifestResult } from './toRootManifestResult.js';
 export { loadResolve } from './lazy.js';
 export { isApiStoppedError } from './apiStoppedError.js';
 export { isExpectedReadError } from './isExpectedReadError.js';
+export type { SeitySlot } from './seity-registry.js';

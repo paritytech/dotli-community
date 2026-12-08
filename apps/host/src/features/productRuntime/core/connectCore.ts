@@ -9,6 +9,7 @@ import type { BootedCoreRuntime, ConnectionCallbacks } from './createCoreRuntime
 import type { CoreConnection, CoreDownReason } from './createPageCore.js';
 import type { PhoneRequestTracker } from '../../signing/index.js';
 import { tapPhoneRequests } from '../../signing/index.js';
+import type { ProfilePresentation } from '../profile/createProfilePresentation.js';
 
 const report = createReporter({ flow: 'wallet' });
 
@@ -18,6 +19,7 @@ type Params = {
   phoneRequests: PhoneRequestTracker;
   /** What the product runs as. */
   executionKind: ExecutableKind;
+  presentation?: ProfilePresentation | undefined;
   createScope: () => BlockingModalScope;
   /** Told when the core refuses the connection, or closes it without being asked. */
   onDown: (reason: Extract<CoreDownReason, 'refused' | 'closed'>) => void;
@@ -28,6 +30,7 @@ export async function connectCore({
   booted,
   phoneRequests,
   executionKind,
+  presentation,
   createScope,
   onDown,
 }: Params): Promise<CoreConnection> {
@@ -42,7 +45,7 @@ export async function connectCore({
   }
   try {
     if (scope !== undefined) {
-      connection = booted.connectionCallbacks?.(scope);
+      connection = booted.connectionCallbacks?.(scope, presentation);
     }
     const execution = { productId, executionKind };
     provider = await (connection === undefined

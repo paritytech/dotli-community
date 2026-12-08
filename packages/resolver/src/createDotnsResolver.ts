@@ -7,7 +7,7 @@
 
 import { createClient, DisjointError } from '@polkadot-api/substrate-client';
 import type { JsonRpcProvider } from 'polkadot-api';
-import { TIMEOUTS, type DotnsContracts } from '@dotli/config';
+import { TIMEOUTS, type DotnsContracts, type FixedServicesConfig } from '@dotli/config';
 import { createReporter, defineCount, m } from '@dotli/metrics';
 import { createAsyncTaskPool, isChainHaltedRpcError, log, toHex, withTimeout } from '@dotli/shared';
 
@@ -26,6 +26,7 @@ import { readNewLabels, type LabelStoreCursor } from './readNewLabels.js';
 import { readPinnedBytes } from './readPinnedBytes.js';
 import { readPrimaryName } from './readPrimaryName.js';
 import { readRootManifest } from './readRootManifest.js';
+import { readSeitySlot, type SeitySlot } from './seity-registry.js';
 import { computeMappingSlot, computeNamehash } from './storageSlots.js';
 import type { PhaseCallback, ResolvePhase } from './types.js';
 import { UnsupportedContenthashCodecError } from './unsupportedContenthashCodecError.js';
@@ -61,6 +62,8 @@ type Params = {
   people?: () => JsonRpcProvider;
   /** The naming contracts of the network the reads target. */
   dotns: DotnsContracts;
+  /** The registry used by profiles shared through Seity, when this network serves one. */
+  seity?: FixedServicesConfig['seity'];
   /** What the connection runs on. Only the light client's sync and read timings are recorded. */
   source: 'light-client' | 'rpc-gateway';
   /** Opens a client on a connection. Defaults to papi's raw client. */
@@ -95,7 +98,7 @@ const reportPhaseListener = report.listener('resolver.status');
  * const dotns = createDotnsResolver({ assetHub: openAssetHub, dotns: contracts, source: 'rpc-gateway' });
  * const cid = await dotns.resolveDotName('alice'); // null when the name has no contenthash
  */
-export function createDotnsResolver({ assetHub, people, dotns, source, open = openRawClient }: Params) {
+export function createDotnsResolver({ assetHub, people, dotns, seity, source, open = openRawClient }: Params) {
   const hubChain = HUB_CHAIN[source];
   // A gateway's timings would skew the light client's dashboards.
   const timed = source === 'light-client';
@@ -238,6 +241,11 @@ export function createDotnsResolver({ assetHub, people, dotns, source, open = op
      */
     resolveOwner: (label: string, options: ResolveOptions = {}): Promise<string | null> =>
       read(options, api => readNameOwner({ api, dotns, label })),
+    /** Reads a Seity registry slot, or `null` when this network has no deployed registry. */
+    resolveSeitySlot: (lookupKey: `0x${string}`, options: ResolveOptions = {}): Promise<SeitySlot | null> =>
+      seity === undefined
+        ? Promise.resolve(null)
+        : read(options, api => readSeitySlot({ api, registry: seity.REGISTRY, lookupKey })),
     /**
      * Reads an address's primary name, such as `alice.dot`, or `null` when the address is malformed, stored none, or
      * stored a name it does not own or that breaks the naming rules. Rejects with `PartialStorageReadError` when the
