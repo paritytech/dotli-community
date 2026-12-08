@@ -20,6 +20,9 @@ import { SUBMIT_MAX_PER_WINDOW } from './createSubmitRateLimiter.js';
 import type { GrantAnswer } from '../../permissions/index.js';
 import { createFakePrompts, type FakePrompt, type FakePrompts } from '../../permissions/prompts/hostPrompts.fake.js';
 
+const capture = vi.hoisted(() => ({ protected: false }));
+vi.mock('../media/createMediaHost.js', () => ({ mediaOwnsCapture: () => capture.protected }));
+
 type Params = {
   /** The product the prompts speak for, `myapp` by default. */
   label?: string;
@@ -54,6 +57,7 @@ let store: ProductPermissions;
 let unregisterMyapp: (() => void) | null = null;
 
 beforeEach(() => {
+  capture.protected = false;
   registry = createPermissionAuthorizations();
   store = createProductPermissions({ registry, product: productState.store });
   page = createFakePrompts();
@@ -67,6 +71,17 @@ afterEach(() => {
 });
 
 describe('device permission prompts', () => {
+  it.each(['Camera', 'Microphone'] as const)(
+    'As an app user, raw %s access cannot set a lasting denial in protected Media',
+    async device => {
+      capture.protected = true;
+      const changes = recordChanges();
+      const browser = createFakeBrowser({ read: () => Promise.resolve('unknown') });
+      await expect(createPrompts({ browser }).devicePermission(PRODUCT, device)).rejects.toThrow('owned by the host');
+      expect(browser.read).not.toHaveBeenCalled();
+      expect(changes).toEqual([]);
+    },
+  );
   it('As a product developer, I ask for OpenUrl and it is granted once without a prompt', async () => {
     // Given a product with no stored permissions and no prompt on show
 

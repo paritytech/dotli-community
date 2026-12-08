@@ -5,7 +5,7 @@
 // pairing host that waits for Polkadot App.
 
 import type { ProductId } from '@parity/truapi';
-import type { AuthState } from '@parity/truapi-host';
+import type { AuthState, CoreStorage, CoreStorageKey } from '@parity/truapi-host';
 import type {
   createWebWorkerPairingHostRuntime,
   WebWorkerHostCallbacks,
@@ -31,6 +31,9 @@ import type { ReceivingExecution } from '../../receiving/createReceivingExecutio
 import { createProfilePlatform } from '../callbacks/Profile.js';
 import type { ProfilePresentation } from '../profile/createProfilePresentation.js';
 import { createProfileSession } from '../profile/createProfileSession.js';
+import { getLocalCoreSlotName } from '../../account/index.js';
+import { createCorePermissionRefreshGroup } from '../callbacks/core-permission-refresh.js';
+import { createWorkerMediaConnection, type MediaConnection } from '../media/createMediaHost.js';
 
 const report = createReporter({ flow: 'wallet' });
 
@@ -44,6 +47,12 @@ export type ConnectionCallbacks = {
   dispose: () => void;
 };
 
+type ConnectionOverrides = {
+  presentation?: ProfilePresentation | undefined;
+  frameNotifications?: FrameNotificationConnection | undefined;
+  media?: MediaConnection | undefined;
+};
+
 export type BootedCoreRuntime = {
   runtime: WorkerPairingHostRuntime;
   /** The product id the core parsed from the one the product asks for, which every connection runs under. */
@@ -51,13 +60,11 @@ export type BootedCoreRuntime = {
   /** A local wallet core holds its session in memory, so it has no pairing and no stored session to follow. */
   local: boolean;
   /** A provider owns its interactive scope; custody and the signer stay on the core. */
-  connectionCallbacks?: (
-    scope: BlockingModalScope,
-    presentation?: ProfilePresentation,
-    frameNotifications?: FrameNotificationConnection,
-  ) => ConnectionCallbacks;
+  connectionCallbacks?: (scope: BlockingModalScope, overrides?: ConnectionOverrides) => ConnectionCallbacks;
   /** Retires profile presentations when the paired session store changes. */
   resetProfiles?: () => void;
+  workerMedia?: () => MediaConnection;
+  permissionRefresh?: ReturnType<typeof createCorePermissionRefreshGroup>;
   /**
    * Whether a wallet read now would boot the other kind of core. A pairing core booted on a read the frame could not
    * answer turns stale once a later read finds the local wallet. Never rejects.
@@ -106,6 +113,20 @@ export function createCoreRuntimeBoot({
       }
       return productId;
     }
+    const permissionRefresh = createCorePermissionRefreshGroup(key => {
+      if (key.tag !== 'PermissionAuthorization') {
+        throw new Error('Not a permission storage key');
+      }
+      return getLocalCoreSlotName(key);
+    });
+    const mediaHosts = new Set<MediaConnection>();
+    function observePermission(key: CoreStorageKey): void {
+      if (key.tag === 'PermissionAuthorization') {
+        for (const media of mediaHosts) {
+          media.observeStorage(key);
+        }
+      }
+    }
     const profiles = createProfileSession(core.ended);
     let lastAuth: AuthState | undefined;
     const notifications = new Set<NotificationExecution>();
@@ -114,11 +135,32 @@ export function createCoreRuntimeBoot({
         core: scope === core.blockingModalScope ? core : { ...core, blockingModalScope: scope },
         getProductId,
         sessionInMemory: local || core.sessionInMemory,
+        onStorageChanged: key => permissionRefresh.notify(key),
       });
     function makeCoreCallbacks(local: boolean, chat?: LocalWalletChat): WebWorkerHostCallbacks {
       const callbacks = makeCallbacks(core.blockingModalScope, local);
+      const storage = callbacks.coreStorage;
       return {
         ...callbacks,
+        coreStorage: {
+          ...storage,
+          async readCoreStorage(key) {
+            const value = await storage.readCoreStorage(key);
+            observePermission(key);
+            return value;
+          },
+          async writeCoreStorage(key, value) {
+            await storage.writeCoreStorage(key, value);
+            observePermission(key);
+          },
+          async compareExchangeCoreStorage(...args: Parameters<CoreStorage['compareExchangeCoreStorage']>) {
+            const changed = await storage.compareExchangeCoreStorage(...args);
+            if (changed) {
+              observePermission(args[0]);
+            }
+            return changed;
+          },
+        },
         profile: createProfilePlatform({ signal: profiles.signal, contactsDirectory: chat?.contactsDirectory }),
         auth: {
           authStateChanged(state) {
@@ -130,6 +172,9 @@ export function createCoreRuntimeBoot({
             }
             for (const execution of notifications) {
               execution.observeAuth(state);
+            }
+            for (const media of mediaHosts) {
+              media.authChanged(state);
             }
             profiles.authChanged(state);
             chat?.authStateChanged(state);
@@ -165,10 +210,15 @@ export function createCoreRuntimeBoot({
     function connectThrough(callbacks: WebWorkerHostCallbacks, chat?: LocalWalletChat) {
       return (
         scope: BlockingModalScope,
-        presentation?: ProfilePresentation,
-        frameNotifications?: FrameNotificationConnection,
+        { presentation, frameNotifications, media }: ConnectionOverrides = {},
       ): ConnectionCallbacks => {
         const { permissions, userConfirmation } = makeCallbacks(scope, chat !== undefined);
+        if (media !== undefined) {
+          mediaHosts.add(media);
+          if (lastAuth !== undefined) {
+            media.authChanged(lastAuth);
+          }
+        }
         const contacts = chat?.openContacts(scope, presentation?.labels);
         const lifetime = new AbortController();
         const untrack = presentation === undefined ? undefined : profiles.track(() => presentation.clear());
@@ -182,6 +232,7 @@ export function createCoreRuntimeBoot({
             permissions,
             userConfirmation,
             notifications: notificationsForProvider,
+            ...(media === undefined ? {} : { media: media.platform }),
             ...(contacts === undefined ? {} : { contacts: contacts.callbacks }),
             profile: createProfilePlatform({
               avatars: presentation?.avatars,
@@ -191,6 +242,9 @@ export function createCoreRuntimeBoot({
           },
           dispose() {
             lifetime.abort();
+            if (media !== undefined) {
+              mediaHosts.delete(media);
+            }
             untrack?.();
             contacts?.dispose();
             presentation?.clear();
@@ -237,6 +291,8 @@ export function createCoreRuntimeBoot({
         local: true,
         isStale: () => Promise.resolve(false),
         connectionCallbacks: connectThrough(callbacks, chat),
+        permissionRefresh,
+        workerMedia: () => createWorkerMediaConnection(core.product.label, getProductId()),
       };
     }
     const callbacks = makeCoreCallbacks(false);
@@ -252,6 +308,8 @@ export function createCoreRuntimeBoot({
       connectionCallbacks: connectThrough(callbacks),
       resetProfiles: profiles.reset,
       isStale: async () => (await readWallet()) !== null,
+      permissionRefresh,
+      workerMedia: () => createWorkerMediaConnection(core.product.label, getProductId()),
     };
   }
 

@@ -32,17 +32,18 @@ type LocalCoreSlotsParams = {
   /** This origin's slots. Reached on every call, as the page's localStorage throws where the browser blocks it. */
   local?: () => Storage;
   /** Runs a permission operation under the origin's exclusive permission lock. */
-  lockPermissions?: <T>(operation: () => T) => Promise<T>;
+  lockPermissions?: <T>(operation: () => T | Promise<T>) => Promise<T>;
   /** Where the at-rest key is kept. */
   keyDb?: () => IDBFactory;
 };
 
 const CORE_LOCAL_STORAGE_PREFIX = 'dotli:core:';
 const PERMISSION_SLOT_PREFIX = `${CORE_LOCAL_STORAGE_PREFIX}permission:`;
-const PERMISSION_STORAGE_LOCK = `${CORE_LOCAL_STORAGE_PREFIX}permissions`;
+export const PERMISSION_STORAGE_LOCK = `${CORE_LOCAL_STORAGE_PREFIX}permissions`;
 const PERMISSION_TAG_MIGRATIONS = [
   { marker: 'dotli:core:chat-authority-permission-tags/v033', migrate: migrateChatAuthority },
   { marker: 'dotli:core:jam-peers-permission-tags/v033', migrate: purgeLegacyRemotePermission(0x05) },
+  { marker: 'dotli:core:media-calling-permission-tags/v033', migrate: purgeLegacyRemotePermission(0x06) },
 ];
 
 // Marks a secret slot's value as ciphertext. A value without it does not decrypt and is dropped.
@@ -58,7 +59,7 @@ const CORE_SECRET_KEY_ID = 'allowance-keys';
 /** The core's local slots. Operations reject where the browser refuses their storage or permission lock. */
 export function createLocalCoreSlots({
   local = () => localStorage,
-  lockPermissions = operation => navigator.locks.request(PERMISSION_STORAGE_LOCK, operation),
+  lockPermissions = operation => withSlotLock(PERMISSION_STORAGE_LOCK, operation, true),
   keyDb = () => indexedDB,
 }: LocalCoreSlotsParams = {}) {
   // One load at a time, and every later call finds the key already loaded.
@@ -100,14 +101,19 @@ export function createLocalCoreSlots({
     return ENCRYPTED_VALUE_PREFIX + toHex(stored);
   }
 
-  async function decode(key: LocalCoreKey, raw: string): Promise<Uint8Array | undefined> {
+  async function decode(key: LocalCoreKey, raw: string, preserve = false): Promise<Uint8Array | undefined> {
     if (!isSecretMaterialSlot(key)) {
-      return decodeStoredBytes(raw, `core storage ${key.tag}`);
+      return preserve ? fromHex(raw) : decodeStoredBytes(raw, `core storage ${key.tag}`);
     }
     if (!raw.startsWith(ENCRYPTED_VALUE_PREFIX)) {
-      return dropUndecryptable(key, new Error(`core storage ${key.tag} is not encrypted`));
+      const error = new Error(`core storage ${key.tag} is not encrypted`);
+      if (preserve) {
+        throw error;
+      }
+      return dropUndecryptable(key, error);
     }
-    const bytes = decodeStoredBytes(raw.slice(ENCRYPTED_VALUE_PREFIX.length), `core storage ${key.tag}`);
+    const encoded = raw.slice(ENCRYPTED_VALUE_PREFIX.length);
+    const bytes = preserve ? fromHex(encoded) : decodeStoredBytes(encoded, `core storage ${key.tag}`);
     if (bytes === undefined) {
       return undefined;
     }
@@ -122,6 +128,9 @@ export function createLocalCoreSlots({
     } catch (error) {
       // Written under a key we no longer hold, or corrupt. Returning the raw bytes would hand
       // ciphertext to the core as key material.
+      if (preserve) {
+        throw error;
+      }
       return dropUndecryptable(key, error);
     }
   }
@@ -137,7 +146,7 @@ export function createLocalCoreSlots({
     return undefined;
   }
 
-  async function withPermissionStorage<T>(operate: (storage: Storage) => T): Promise<T> {
+  async function withPermissionStorage<T>(operate: (storage: Storage) => T | Promise<T>): Promise<T> {
     return lockPermissions(() => {
       const storage = local();
       for (const migration of PERMISSION_TAG_MIGRATIONS) {
@@ -147,38 +156,65 @@ export function createLocalCoreSlots({
     });
   }
 
-  /** Migrate deployed permissions before a runtime can use them. */
-  function preparePermissions(): Promise<void> {
-    return withPermissionStorage(() => undefined);
+  function withStorage<T>(
+    key: LocalCoreKey,
+    operate: (storage: Storage, slot: string) => T | Promise<T>,
+    required = false,
+  ): Promise<T> {
+    const slot = getSlotName(key);
+    return key.tag === 'PermissionAuthorization'
+      ? withPermissionStorage<T>(storage => operate(storage, slot))
+      : withSlotLock(`dotli:core-slot:${slot}`, () => operate(local(), slot), required);
   }
 
   return {
-    preparePermissions,
+    preparePermissions: (): Promise<void> => withPermissionStorage(() => undefined),
     /** The slot's value, or undefined for none and for one that does not decode or decrypt, which is dropped. */
-    async read(key: LocalCoreKey): Promise<Uint8Array | undefined> {
-      if (key.tag === 'PermissionAuthorization') {
-        return withPermissionStorage(storage => {
-          const raw = storage.getItem(getSlotName(key));
-          return raw === null ? undefined : decodeStoredBytes(raw, `core storage ${key.tag}`);
-        });
-      }
-      const raw = local().getItem(getSlotName(key));
-      return raw === null ? undefined : await decode(key, raw);
+    read(key: LocalCoreKey): Promise<Uint8Array | undefined> {
+      return withStorage(key, async (storage, slot) => {
+        const raw = storage.getItem(slot);
+        return raw === null ? undefined : await decode(key, raw);
+      });
     },
     /** Stores `value` in the slot, encrypted when the slot holds secret material. */
-    async write(key: LocalCoreKey, value: Uint8Array): Promise<void> {
-      if (key.tag === 'PermissionAuthorization') {
-        return withPermissionStorage(storage => storage.setItem(getSlotName(key), toHex(value)));
-      }
-      local().setItem(getSlotName(key), await encode(key, value));
+    write(key: LocalCoreKey, value: Uint8Array): Promise<void> {
+      return withStorage(key, async (storage, slot) => {
+        storage.setItem(slot, await encode(key, value));
+      });
     },
-    async clear(key: LocalCoreKey): Promise<void> {
-      if (key.tag === 'PermissionAuthorization') {
-        return withPermissionStorage(storage => storage.removeItem(getSlotName(key)));
-      }
-      local().removeItem(getSlotName(key));
+    clear(key: LocalCoreKey): Promise<void> {
+      return withStorage(key, (storage, slot) => {
+        storage.removeItem(slot);
+      });
+    },
+    compareExchange(key: LocalCoreKey, expected: Uint8Array | undefined, replacement: Uint8Array): Promise<boolean> {
+      return withStorage(
+        key,
+        async (storage, slot) => {
+          const raw = storage.getItem(slot);
+          const current = raw === null ? undefined : await decode(key, raw, true);
+          if (
+            current === undefined || expected === undefined
+              ? current !== expected
+              : current.length !== expected.length || current.some((byte, index) => byte !== expected[index])
+          ) {
+            return false;
+          }
+          storage.setItem(slot, await encode(key, replacement));
+          return true;
+        },
+        true,
+      );
     },
   };
+}
+
+async function withSlotLock<T>(name: string, operate: () => T | Promise<T>, required = false): Promise<T> {
+  const locks = navigator.locks as LockManager | undefined;
+  if (locks !== undefined) {
+    return locks.request(name, operate);
+  }
+  return required ? Promise.reject(new Error('Atomic core storage needs Web Locks')) : Promise.resolve().then(operate);
 }
 
 function migratePermissionTag(
@@ -295,7 +331,7 @@ export function decodeStoredBytes(raw: string, description: string): Uint8Array 
   }
 }
 
-function getSlotName(key: LocalCoreKey): string {
+export function getSlotName(key: LocalCoreKey): string {
   switch (key.tag) {
     case 'PairingDeviceIdentity':
       return `${CORE_LOCAL_STORAGE_PREFIX}pairing-device-identity`;

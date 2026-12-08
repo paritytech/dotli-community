@@ -21,6 +21,7 @@ export { getLocalSessionUiState } from './session/getLocalSessionUiState.js';
 export { listenForSiteWalletChange } from './session/listenForLocalWalletChange.js';
 export type { BootLocalWalletCore } from './session/localWalletCore.js';
 export type { LocalWalletChat } from './session/createLocalWalletChat.js';
+export { getSlotName as getLocalCoreSlotName, PERMISSION_STORAGE_LOCK } from './session/createLocalCoreSlots.js';
 export type { PageRole } from './session/pageRole.js';
 export {
   getShellPageRole,

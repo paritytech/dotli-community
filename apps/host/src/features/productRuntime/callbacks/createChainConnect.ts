@@ -11,6 +11,8 @@ import type { JsonRpcRequest } from '@polkadot-api/json-rpc-provider';
 import type { ChainProvider } from '@parity/truapi-host';
 import type { PlatformJsonRpcConnection } from '@parity/truapi-host';
 import type { ChainPool } from '@dotli/chains';
+import { getActiveServicesConfig, getBackend, hasLightClient } from '@dotli/config';
+import { createMediaAdvertisementLookupRoute } from './media-advertisement-lookup.js';
 import { isRecord, toHex } from '@dotli/shared';
 import { ERRORS } from '../../../kit/errors.js';
 import { hostChainPool } from '../../chains/index.js';
@@ -30,7 +32,8 @@ export function createChainConnect({ pool = hostChainPool }: Params = {}): Chain
   // The pool refuses a chain the backend in force does not serve.
   // eslint-disable-next-line @typescript-eslint/require-await -- async so a refusal rejects the promise, not throws at the call
   async function connect(genesisHash: Uint8Array): Promise<PlatformJsonRpcConnection> {
-    const provider = pool.getLocalProvider(toHex(genesisHash), { holder: 'truapi-core' });
+    const genesis = toHex(genesisHash);
+    const provider = pool.getLocalProvider(genesis, { holder: 'truapi-core' });
     if (!provider) {
       throw new Error(ERRORS.CHAIN_PROVIDER_UNAVAILABLE);
     }
@@ -38,6 +41,10 @@ export function createChainConnect({ pool = hostChainPool }: Params = {}): Chain
     let wake: (() => void) | null = null;
     let closed = false;
     const lease = provider(deliver);
+    const lookup =
+      hasLightClient(getBackend()) && genesis === getActiveServicesConfig().people.genesis
+        ? createMediaAdvertisementLookupRoute(genesis, deliver)
+        : undefined;
 
     function deliver(message: unknown): void {
       if (closed) {
@@ -59,6 +66,7 @@ export function createChainConnect({ pool = hostChainPool }: Params = {}): Chain
       }
       closed = true;
       lease.disconnect();
+      lookup?.close();
       wake?.();
       wake = null;
     }
@@ -74,10 +82,9 @@ export function createChainConnect({ pool = hostChainPool }: Params = {}): Chain
         if (!isJsonRpcRequest(parsed)) {
           throw new Error(ERRORS.INVALID_JSON_RPC_REQUEST);
         }
-        if (closed) {
-          return;
+        if (!closed && lookup?.send(parsed) !== true) {
+          lease.send(parsed);
         }
-        lease.send(parsed);
       },
       async *responses(): AsyncIterable<string> {
         try {

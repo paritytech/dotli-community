@@ -63,6 +63,7 @@ export function ownCoreConnection(connection: CoreConnection): CoreProvider {
       if (request.tag === 'Device' && request.value === 'Notifications' && status !== 'Authorized') {
         await revokeReceivingProduct(productId);
       }
+      await connection.waitForPermissionRefresh?.(request);
     },
     dispose() {
       if (disposed) {

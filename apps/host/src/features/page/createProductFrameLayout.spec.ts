@@ -358,7 +358,7 @@ describe('product frame layout: the stage', () => {
 
 /** Builds a layout that records the boxes it writes onto each frame and the stages it marks on the page. */
 function createRecordingLayout({ present = true, phone = false }: Params = {}): RecordingLayout {
-  const boxes = new Map<HTMLIFrameElement, FrameBox[]>();
+  const boxes = new Map<HTMLElement, FrameBox[]>();
   const stages: boolean[] = [];
   const phoneWatchers = new Set<() => void>();
   let isPhone = phone;

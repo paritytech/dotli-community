@@ -6,7 +6,8 @@
 // top-level core.
 
 import type { SandboxChannel } from '@dotli/sandbox-wire';
-import { createAsyncTaskPool } from '@dotli/shared';
+import { createAsyncTaskPool, isRecord } from '@dotli/shared';
+import type { createMediaHost } from '../media/createMediaHost.js';
 import type { BlockingModalCoordinator, BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 import type { SessionState } from '../../account/index.js';
 import type { BootCoreRuntime, BootedCoreRuntime } from './createCoreRuntimeBoot.js';
@@ -29,6 +30,7 @@ type Params = {
   subscribeStoredSession: (listener: () => void) => () => void;
   createIframeHost: ProductFrameParams['createIframeHost'];
   createProfilePresentation?: ProductFrameParams['createProfilePresentation'];
+  createMedia?: typeof createMediaHost;
   subscribePermissionChanges: ProductFrameParams['subscribePermissionChanges'];
   /** Where the product frame routes its connections' permissions. */
   permissions: ProductFrameParams['permissions'];
@@ -49,6 +51,7 @@ export function createBridge({
   subscribeStoredSession,
   createIframeHost,
   createProfilePresentation,
+  createMedia,
   subscribePermissionChanges,
   permissions,
   frameView,
@@ -143,9 +146,15 @@ export function createBridge({
 
   function startProductFrame(channel: SandboxChannel): ProductFrame {
     // The page's one product frame lives as long as the page, so nothing disposes it.
-    productFrame ??= createProductFrame({
+    if (productFrame !== null) {
+      return productFrame;
+    }
+    productFrame = createProductFrame({
       core: requireInitialised().core,
       createIframeHost,
+      ...(createMedia === undefined
+        ? {}
+        : { createMedia: options => createMedia({ ...options, coordinator: requireInitialised().modals }) }),
       createInputScope: createModalScope,
       createProfilePresentation,
       channel,
@@ -154,6 +163,17 @@ export function createBridge({
       view: frameView,
       notify,
     });
+    if (createMedia !== undefined) {
+      window.addEventListener('dotli:capture-container-changed', event => {
+        if (!(event instanceof CustomEvent) || event.target !== window) {
+          return;
+        }
+        const detail: unknown = event.detail;
+        if (isRecord(detail) && typeof detail['label'] === 'string' && typeof detail['legacyCapture'] === 'boolean') {
+          productFrame?.switchCapture(detail['label'], detail['legacyCapture']);
+        }
+      });
+    }
     return productFrame;
   }
 
