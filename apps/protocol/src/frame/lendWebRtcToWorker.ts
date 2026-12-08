@@ -251,16 +251,15 @@ export async function lendWebRtcToWorker({
    * Takes the lock by force once `steal` fires while the stand still waits for it.
    */
   async function standOnce({ stand, steal, update }: StandOnceParams): Promise<StandOutcome> {
-    // Whether the lock was granted, since a request granted before `steal` fired rejects only once another tab steals.
-    const election = { granted: false };
     try {
       return await locks.request(electionLock, { signal: AbortSignal.any([stand, steal]) }, () => {
-        election.granted = true;
         update({ kind: 'elected' });
         return holdElection(stand);
       });
     } catch (error: unknown) {
-      if (!election.granted && steal.aborted && !stand.aborted) {
+      // `steal` fires only while the machine waits, and `elected` leaves that state as the lock is granted, so a stand
+      // whose `steal` fired was never granted the lock.
+      if (steal.aborted && !stand.aborted) {
         return stealElection(stand);
       }
       return toEndedStand(error, stand);
