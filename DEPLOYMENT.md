@@ -132,10 +132,8 @@ The full `deploy.yml` rollout for the integration PR can install the site config
 and checks the public TURN route when the relay secrets are set. Don't use the separate manual nginx workflow for
 `paseo.fyi`.
 
-`paseo.fyi` sets `VITE_PROTOCOL_ORIGIN=https://host.paseo.fyi` in the PR build. The same nginx rollout serves `/p/` and
-`/s/` session pages from that origin, preserving paired sessions, signing accounts, and private Chat state. Other sites
-use the default apex origin. Existing local accounts move from the cache database into the dedicated account database on
-the same origin. Their original record is removed only after the encrypted copy is verified.
+The protocol frame and session pages use `paseo.fyi`, as on other sites. On the first visit after the upgrade, import
+your account or set it up again with your phone. Private Chat data saved on `host.paseo.fyi` does not move.
 
 ## Qualify and deploy Chat on paseo.fyi
 

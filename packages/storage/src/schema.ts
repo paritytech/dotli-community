@@ -85,7 +85,6 @@ export function upgradeDotliDb(db: IDBDatabase): void {
 export const WALLET_DB_NAME = 'dotli-wallet';
 export const WALLET_DB_VERSION = 1;
 export const WALLET_STORE = 'local_wallet';
-export const WALLET_RECORD_ID = 'wallet';
 
 /** The local wallet, one encrypted record. */
 export function upgradeWalletDb(db: IDBDatabase): void {

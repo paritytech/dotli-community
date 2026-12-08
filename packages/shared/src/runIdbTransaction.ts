@@ -5,7 +5,6 @@ type Params = {
   db: IDBDatabase;
   stores: string | string[];
   mode: IDBTransactionMode;
-  durability?: IDBTransactionDurability;
   body: (transaction: IDBTransaction) => void;
 };
 
@@ -18,9 +17,9 @@ type Params = {
  * await runIdbTransaction({ db, stores: 'items', mode: 'readwrite',
  *   body: transaction => transaction.objectStore('items').put(value, key) });
  */
-export function runIdbTransaction({ db, stores, mode, durability, body }: Params): Promise<void> {
+export function runIdbTransaction({ db, stores, mode, body }: Params): Promise<void> {
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(stores, mode, durability === undefined ? undefined : { durability });
+    const transaction = db.transaction(stores, mode);
     const place = describePlace(db, stores);
     transaction.oncomplete = () => {
       resolve();

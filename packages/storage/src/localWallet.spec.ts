@@ -1,13 +1,10 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openIdb, runIdbTransaction, waitForIdbRequest } from '@dotli/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createLocalWalletStore, type LocalWalletStore } from './localWallet.js';
 import { LocalWalletUnreadableError } from './localWalletUnreadableError.js';
 import { createMemoryWalletIdb, type MemoryIdb } from './testing/index.js';
-import { migrateLegacyWallet, openLegacyWalletDb } from './migrateLegacyWallet.js';
-import { upgradeWalletDb, WALLET_DB_NAME, WALLET_DB_VERSION } from './schema.js';
 
 // Each test gets a fresh database, so no test sees another's records.
 let idb: MemoryIdb;
@@ -51,87 +48,6 @@ async function replaceKey(): Promise<void> {
     };
   });
 }
-
-/** The deployed v0.25 record shape and object-store name, independently of the 0.33 writers. */
-async function createLegacyWallet() {
-  const { factory } = idb;
-  const legacy = await openIdb({
-    factory,
-    name: 'dotli',
-    version: 6,
-    upgrade: db => db.createObjectStore('local_wallet', { keyPath: 'id' }),
-  });
-  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, ENTROPY);
-  await runIdbTransaction({
-    db: legacy,
-    stores: 'local_wallet',
-    mode: 'readwrite',
-    body: transaction =>
-      transaction.objectStore('local_wallet').put({ id: 'wallet', key, iv, ciphertext, identity: IDENTITY }),
-  });
-  legacy.close();
-  const openLegacy = vi.fn(() => openLegacyWalletDb(factory));
-  async function readLegacyRecord(): Promise<unknown> {
-    const db = await openLegacyWalletDb(factory);
-    if (db === undefined) {
-      throw new Error('Missing v0.25 wallet database');
-    }
-    try {
-      return await waitForIdbRequest(
-        db.transaction('local_wallet', 'readonly').objectStore('local_wallet').get('wallet'),
-      );
-    } finally {
-      db.close();
-    }
-  }
-  return { openLegacy, readLegacyRecord };
-}
-
-describe('deployed wallet migration', () => {
-  it('unlocks the deployed v0.25 wallet after moving it and skips the legacy store on a second boot', async () => {
-    const { openLegacy, readLegacyRecord } = await createLegacyWallet();
-    const db = await idb.connect();
-    await migrateLegacyWallet(db, openLegacy);
-    expect(await store.load()).toMatchObject({ entropy: ENTROPY, identity: IDENTITY });
-    expect(await readLegacyRecord()).toBeUndefined();
-    await store.forget();
-    db.close();
-
-    const reopened = await openIdb({
-      factory: idb.factory,
-      name: WALLET_DB_NAME,
-      version: WALLET_DB_VERSION,
-      upgrade: upgradeWalletDb,
-    });
-    try {
-      await migrateLegacyWallet(reopened, openLegacy);
-      expect(openLegacy).toHaveBeenCalledTimes(1);
-      const nextStore = createLocalWalletStore({ idb: { ...idb, connect: () => Promise.resolve(reopened) } });
-      expect(await nextStore.load()).toBeNull();
-    } finally {
-      reopened.close();
-    }
-  });
-
-  it('keeps the deployed wallet until the committed copy can be opened', async () => {
-    const { openLegacy, readLegacyRecord } = await createLegacyWallet();
-    const db = await idb.connect();
-    const failure = new Error('Could not open the copied key');
-    const decrypt = vi.spyOn(crypto.subtle, 'decrypt').mockRejectedValueOnce(failure);
-    try {
-      await expect(migrateLegacyWallet(db, openLegacy)).rejects.toBe(failure);
-      expect(await readLegacyRecord()).toBeDefined();
-    } finally {
-      decrypt.mockRestore();
-    }
-
-    await migrateLegacyWallet(db, openLegacy);
-    expect(await readLegacyRecord()).toBeUndefined();
-    expect(await store.load()).toMatchObject({ entropy: ENTROPY, identity: IDENTITY });
-  });
-});
 
 describe('local wallet record', () => {
   it('As a user, I load back the entropy I saved, with no identity yet', async () => {

@@ -5,10 +5,11 @@
 
 import { walletIdb, type DotliIdb } from './db.js';
 import { LocalWalletUnreadableError } from './localWalletUnreadableError.js';
-import { WALLET_RECORD_ID as RECORD_ID, WALLET_STORE as STORE } from './schema.js';
+import { WALLET_STORE as STORE } from './schema.js';
 import { unsafe_readStoredRecord } from './unsafe_readStoredRecord.js';
 import { areBytesEqual, waitForIdbRequest, runIdbTransaction } from '@dotli/shared';
 
+const RECORD_ID = 'wallet';
 const IV_BYTES = 12;
 
 export type LocalWalletIdentity = {
@@ -25,7 +26,7 @@ export type LocalWallet = {
   version: Uint8Array;
 };
 
-export type LocalWalletRecord = {
+type LocalWalletRecord = {
   id: typeof RECORD_ID;
   key: CryptoKey;
   iv: Uint8Array<ArrayBuffer>;

@@ -130,8 +130,6 @@ jobs:
           VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           VITE_METRICS: ${{ secrets.VITE_METRICS }}
           VITE_NETWORKS: ${{ vars.NETWORKS }}
-          # Keep the same origin as the deployed protocol frame so existing accounts and private state remain available.
-          VITE_PROTOCOL_ORIGIN: ${{ matrix.environment == 'paseo.fyi' && 'https://host.paseo.fyi' || '' }}
           VITE_RECEIVING_RELAY_URL: ${{ vars.RECEIVING_RELAY_URL }}
           VITE_RECEIVING_PUSH_ORIGIN: ${{ vars.RECEIVING_PUSH_ORIGIN }}
           VITE_RECEIVING_VAPID_PUBLIC_KEY: ${{ vars.RECEIVING_VAPID_PUBLIC_KEY }}
