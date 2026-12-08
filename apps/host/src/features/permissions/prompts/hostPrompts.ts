@@ -25,6 +25,13 @@ type AskPermissionParams = {
   onApprove: () => void;
 };
 
+type AskJamPeersParams = {
+  label: string;
+  /** The network for which the app requests peer access. */
+  genesis: string;
+  signal: AbortSignal;
+};
+
 type AskHostAccessParams = {
   /** The product that asks. */
   label: string;
@@ -59,6 +66,8 @@ type ConfirmReviewParams<R extends string> = {
 export type HostPrompts = {
   /** Resolves the user's decision on `label`'s ask for `permission`. */
   askPermission: (params: AskPermissionParams) => Promise<GrantAnswer>;
+  /** Resolves the user's decision without writing it: the core owns the scoped consent. */
+  askJamPeers: (params: AskJamPeersParams) => Promise<GrantAnswer>;
   /** Resolves the user's decision on `label` fetching from `host`. */
   askHostAccess: (params: AskHostAccessParams) => Promise<GrantAnswer>;
   /** Resolves the user's answer to their browser blocking `label`'s grant of `permission`. */

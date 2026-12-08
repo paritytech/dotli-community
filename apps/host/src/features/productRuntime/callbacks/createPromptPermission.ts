@@ -35,7 +35,7 @@ type Params = {
    * Shows the permission dialog, the dialog that the browser blocks a device grant, and the notice that a stored denial
    * blocks the permission.
    */
-  prompts: Pick<HostPrompts, 'askPermission' | 'askBrowserBlock' | 'notify'>;
+  prompts: Pick<HostPrompts, 'askPermission' | 'askJamPeers' | 'askBrowserBlock' | 'notify'>;
   /** The stored statuses a prompt reads first and the store its answer is recorded in. */
   permissions: PromptPermissionStores;
   /**
@@ -72,7 +72,21 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
     _product: ProductContext,
     request: RemotePermissionRequest,
   ): Promise<PermissionDecision> {
-    return answerFromRule(servedRequests.getRemoteRule(request.permission.tag));
+    const { permission } = request;
+    if (permission.tag === 'JamPeers') {
+      const { genesis } = permission.value;
+      return core.blockingModalScope.enqueue(async signal => {
+        if (!limiter.allow()) {
+          throw new Error(ERRORS.PERMISSION_PROMPT_RATE_LIMITED);
+        }
+        // The core persists decisions per product and genesis. An administrative write here would invalidate
+        // its pending request, and a dismissal must not create a durable denial.
+        const answer = await prompts.askJamPeers({ label, genesis, signal });
+        throwIfModalAborted(signal);
+        return toPermissionDecision(answer);
+      });
+    }
+    return answerFromRule(servedRequests.getRemoteRule(permission.tag));
   }
 
   async function answerFromRule(rule: ServeRule): Promise<PermissionDecision> {

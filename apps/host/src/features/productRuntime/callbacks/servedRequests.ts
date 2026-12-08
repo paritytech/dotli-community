@@ -43,8 +43,8 @@ function getDeviceRule(tag: HostDevicePermissionRequest): ServeRule {
   return { kind: 'prompt', name: tag };
 }
 
-/** How the host answers a remote permission `tag`. */
-function getRemoteRule(tag: RemotePermission['tag']): ServeRule {
+/** How the host answers a remote permission without a request-specific scope. */
+function getRemoteRule(tag: Exclude<RemotePermission['tag'], 'JamPeers'>): ServeRule {
   // The host cannot enforce `Remote` (HTTP/WS) or `WebRtc`, since the sandbox cannot reliably intercept either. A prompt
   // would offer a choice the host could not keep, so both are auto-granted. The browser core serves no balances and no
   // NFT purses, so their permissions are refused, by a rejection rather than a `Deny` the core would store.

@@ -317,6 +317,35 @@ describe('the browser asked at approval', () => {
   });
 });
 
+describe('JAM peer permission prompts', () => {
+  const genesis = `0x${'35'.repeat(31)}ff` as const;
+  const request = { permission: { tag: 'JamPeers', value: { genesis } } } as const;
+
+  it.each([
+    ['granted', 'AllowAlways'],
+    ['granted-once', 'AllowOnce'],
+    ['denied', 'Deny'],
+  ] as const)('returns %s for the requested JAM network without an administrative write', async (answer, decision) => {
+    const recorded = recordChanges();
+    const response = createPrompts().remotePermission(PRODUCT, request);
+    await expect(page.waitForPrompt()).resolves.toEqual({ kind: 'jamPeers', label: 'myapp', genesis });
+    page.decideJamPeers(answer);
+
+    await expect(response).resolves.toBe(decision);
+    expect(recorded).toEqual([]);
+  });
+
+  it('leaves JAM consent undetermined after dismissal', async () => {
+    const recorded = recordChanges();
+    const response = createPrompts().remotePermission(PRODUCT, request);
+    await page.waitForPrompt();
+    page.dismiss();
+
+    await expect(response).rejects.toThrow('User dismissed permission dialog');
+    expect(recorded).toEqual([]);
+  });
+});
+
 describe('prompt rate limiting', () => {
   it('As a dotli integrator, I spend the prompt budget on one permission and a prompt for another is rate limited', async () => {
     // Given notification prompts granted once, so each one asks again, until they spend the whole window budget

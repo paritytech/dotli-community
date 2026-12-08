@@ -29,12 +29,17 @@ export type LocalCoreKey = Exclude<CoreStorageKey, { tag: 'AuthSession' }>;
 
 type LocalCoreSlotsParams = {
   /** This origin's slots. Reached on every call, as the page's localStorage throws where the browser blocks it. */
-  local?: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  local?: () => Storage;
+  /** Runs a permission operation under the origin's exclusive permission lock. */
+  lockPermissions?: <T>(operation: () => T) => Promise<T>;
   /** Where the at-rest key is kept. */
   keyDb?: () => IDBFactory;
 };
 
 const CORE_LOCAL_STORAGE_PREFIX = 'dotli:core:';
+const PERMISSION_SLOT_PREFIX = `${CORE_LOCAL_STORAGE_PREFIX}permission:`;
+const PERMISSION_STORAGE_LOCK = `${CORE_LOCAL_STORAGE_PREFIX}permissions`;
+const PERMISSION_TAG_MIGRATIONS = [{ marker: 'dotli:core:jam-peers-permission-tags/v033', oldTag: 0x05 }];
 
 // Marks a secret slot's value as ciphertext. A value without it does not decrypt and is dropped.
 const ENCRYPTED_VALUE_PREFIX = 'enc1:';
@@ -46,9 +51,10 @@ const KEY_DB_NAME = 'dotli-core';
 const KEY_DB_STORE = 'keys';
 const CORE_SECRET_KEY_ID = 'allowance-keys';
 
-/** The core's local slots. `read` and `write` reject and `clear` throws where localStorage throws. */
+/** The core's local slots. Operations reject where the browser refuses their storage or permission lock. */
 export function createLocalCoreSlots({
   local = () => localStorage,
+  lockPermissions = operation => navigator.locks.request(PERMISSION_STORAGE_LOCK, operation),
   keyDb = () => indexedDB,
 }: LocalCoreSlotsParams = {}) {
   // One load at a time, and every later call finds the key already loaded.
@@ -127,20 +133,96 @@ export function createLocalCoreSlots({
     return undefined;
   }
 
+  function withPermissionStorage<T>(operate: (storage: Storage) => T): Promise<T> {
+    return lockPermissions(() => {
+      const storage = local();
+      for (const migration of PERMISSION_TAG_MIGRATIONS) {
+        migratePermissionTag(storage, migration);
+      }
+      return operate(storage);
+    });
+  }
+
+  /** Remove ambiguous pre-0.33 grants before a runtime can use them. */
+  function preparePermissions(): Promise<void> {
+    return withPermissionStorage(() => undefined);
+  }
+
   return {
+    preparePermissions,
     /** The slot's value, or undefined for none and for one that does not decode or decrypt, which is dropped. */
     async read(key: LocalCoreKey): Promise<Uint8Array | undefined> {
+      if (key.tag === 'PermissionAuthorization') {
+        return withPermissionStorage(storage => {
+          const raw = storage.getItem(getSlotName(key));
+          return raw === null ? undefined : decodeStoredBytes(raw, `core storage ${key.tag}`);
+        });
+      }
       const raw = local().getItem(getSlotName(key));
       return raw === null ? undefined : await decode(key, raw);
     },
     /** Stores `value` in the slot, encrypted when the slot holds secret material. */
     async write(key: LocalCoreKey, value: Uint8Array): Promise<void> {
+      if (key.tag === 'PermissionAuthorization') {
+        return withPermissionStorage(storage => storage.setItem(getSlotName(key), toHex(value)));
+      }
       local().setItem(getSlotName(key), await encode(key, value));
     },
-    clear(key: LocalCoreKey): void {
+    async clear(key: LocalCoreKey): Promise<void> {
+      if (key.tag === 'PermissionAuthorization') {
+        return withPermissionStorage(storage => storage.removeItem(getSlotName(key)));
+      }
       local().removeItem(getSlotName(key));
     },
   };
+}
+
+function migratePermissionTag(storage: Storage, { marker, oldTag }: { marker: string; oldTag: number }): void {
+  if (storage.getItem(marker) !== null) {
+    return;
+  }
+  // Removing a key changes the indices of other keys; take the snapshot first.
+  const keys: string[] = [];
+  for (let index = 0, count = storage.length; index < count; index++) {
+    const key = storage.key(index);
+    if (key?.startsWith(PERMISSION_SLOT_PREFIX) === true) {
+      keys.push(key);
+    }
+  }
+  for (const key of keys) {
+    if (hasRemotePermissionTag(key.slice(PERMISSION_SLOT_PREFIX.length), oldTag)) {
+      storage.removeItem(key);
+    }
+  }
+  // Set only after removals succeed. A partial failure prevents permission access and leaves this retryable.
+  storage.setItem(marker, '1');
+}
+
+function hasRemotePermissionTag(encodedKey: string, tag: number): boolean {
+  let bytes: Uint8Array;
+  try {
+    bytes = fromHex(encodedKey);
+  } catch {
+    return false; // Invalid hex cannot encode any canonical permission key.
+  }
+  const first = bytes[1];
+  if (bytes[0] !== 0x02 || first === undefined) {
+    return false;
+  }
+  // PermissionAuthorization (2), SCALE compact byte length and UTF-8 scope, then Remote (1) and its tag.
+  const mode = first & 3;
+  const width = mode === 3 ? 5 : 1 << mode;
+  if ((mode === 3 && first !== 3) || bytes.length < 1 + width + 2) {
+    return false;
+  }
+  let length = first >>> 2;
+  for (let index = 1; index < width; index++) {
+    const byte = bytes[index + 1] ?? 0;
+    length += byte * 2 ** (mode === 3 ? 8 * (index - 1) : 8 * index - 2);
+  }
+  const request = 1 + width + length;
+  // Do not decode today's enum, and do not assume a tail length: tag 5 also denotes a 0.33 BalanceAccess.
+  return bytes[request] === 0x01 && bytes[request + 1] === tag;
 }
 
 /** The bytes of `raw` hex, or undefined for a value that is not hex, which is reported as corrupt `description`. */
@@ -163,7 +245,7 @@ function getSlotName(key: LocalCoreKey): string {
     case 'PairingDeviceIdentity':
       return `${CORE_LOCAL_STORAGE_PREFIX}pairing-device-identity`;
     case 'PermissionAuthorization':
-      return `${CORE_LOCAL_STORAGE_PREFIX}permission:${formatHexNoPrefix(encodeCoreStorageKey(key))}`;
+      return `${PERMISSION_SLOT_PREFIX}${formatHexNoPrefix(encodeCoreStorageKey(key))}`;
     case 'AllowanceKeys':
       return `${CORE_LOCAL_STORAGE_PREFIX}allowance-keys:${key.value.sessionId}`;
     case 'AutoSigningKey':

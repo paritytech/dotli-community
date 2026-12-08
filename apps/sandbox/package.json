@@ -33,6 +33,7 @@
     "@dotli/shared": "*",
     "@dotli/truapi-debug": "*",
     "@dotli/ui": "*",
+    "@parity/truapi": "file:../../vendor/truapi",
     "@solidjs/web": "2.0.4",
     "multiformats": "14.0.8",
     "nanostores": "1.5.5",

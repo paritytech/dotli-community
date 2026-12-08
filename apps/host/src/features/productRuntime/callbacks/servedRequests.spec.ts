@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import type { RemotePermission } from '@parity/truapi';
 import { servedRequests, type ServeRule } from './servedRequests.js';
 
-const REMOTE_RULES: [RemotePermission['tag'], ServeRule][] = [
+const REMOTE_RULES: [Parameters<typeof servedRequests.getRemoteRule>[0], ServeRule][] = [
   ['ChainSubmit', { kind: 'prompt', name: 'ChainSubmit' }],
   ['Remote', { kind: 'grant' }],
   ['BalanceAccess', { kind: 'refuse' }],

@@ -4,7 +4,7 @@
 import { asProductId } from '@parity/truapi';
 import type { CoreStorageKey } from '@parity/truapi-host';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { noop, openIdb, waitForIdbRequest } from '@dotli/shared';
 import { createMemoryStorage, must } from '@dotli/shared/testing';
@@ -13,6 +13,32 @@ import { createLocalCoreSlots, type LocalCoreKey } from './createLocalCoreSlots.
 let local: Storage;
 let keyDb: IDBFactory;
 let slots: ReturnType<typeof createLocalCoreSlots>;
+function lockPermissions<T>(operation: () => T): Promise<T> {
+  return Promise.resolve().then(operation);
+}
+
+function createSlots() {
+  return createLocalCoreSlots({ local: () => local, keyDb: () => keyDb, lockPermissions });
+}
+
+const JAM_MARKER = 'dotli:core:jam-peers-permission-tags/v033';
+const JAM_GENESIS = `0x${'a5'.repeat(32)}` as const;
+const JAM_PERMISSION = {
+  tag: 'PermissionAuthorization',
+  value: {
+    scope: 'settings.dot',
+    request: { tag: 'Remote', value: { permission: { tag: 'JamPeers', value: { genesis: JAM_GENESIS } } } },
+  },
+} satisfies LocalCoreKey;
+const BALANCE_PERMISSION = {
+  tag: 'PermissionAuthorization',
+  value: { scope: 'settings.dot', request: { tag: 'Remote', value: { permission: { tag: 'BalanceAccess' } } } },
+} satisfies LocalCoreKey;
+const BALANCE_SLOT = 'dotli:core:permission:023073657474696e67732e646f740105';
+// The deployed 48-byte SCALE key: authorization, compact length of "settings.dot", scope, Remote, JamPeers, genesis.
+const OLD_JAM_SLOT = `${BALANCE_SLOT}${'a5'.repeat(32)}`;
+const STORED_GRANT = '0x00';
+const GRANTED = Uint8Array.of(0);
 
 /** Records this test's counts and reports, for the tests that read what the slots report. */
 function bindReports() {
@@ -24,7 +50,7 @@ describe('local core slots', () => {
   beforeEach(() => {
     local = createMemoryStorage();
     keyDb = new IDBFactory();
-    slots = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb });
+    slots = createSlots();
   });
 
   it.each<{
@@ -81,19 +107,79 @@ describe('local core slots', () => {
     const readBack = await slots.read(key);
 
     // Then
-    expect(local.length).toBe(1);
-    const storageKey = local.key(0);
+    const storageKey = local.key(key.tag === 'PermissionAuthorization' ? 1 : 0);
     expect(storageKey).toMatch(slot);
     expect(hidden.filter(label => storageKey?.includes(label) === true)).toEqual([]);
     expect(local.getItem(storageKey ?? '')).toEqual(stored);
     expect(Array.from(readBack ?? [])).toEqual(bytes);
 
     // When
-    slots.clear(key);
+    await slots.clear(key);
     const afterClear = await slots.read(key);
 
     // Then
     expect(afterClear).toBeUndefined();
+  });
+
+  it('As a user, I upgrade with an old JAM grant and neither JAM nor BalanceAccess inherits it', async () => {
+    // Given the deployed tag-5 grant, another tag-5 grant with no tail, and permission keys for other scopes and tags
+    const wideScopeSlot = `dotli:core:permission:020101${'c3a9'.repeat(32)}0105ff`;
+    const unrelatedRemoteSlot = 'dotli:core:permission:020c6a616d0106';
+    for (const key of [OLD_JAM_SLOT, BALANCE_SLOT, wideScopeSlot, unrelatedRemoteSlot]) {
+      local.setItem(key, STORED_GRANT);
+    }
+
+    // When permissions are first read
+    const jam = await slots.read(JAM_PERMISSION);
+    const balance = await slots.read(BALANCE_PERMISSION);
+
+    // Then the app needs permission again, and the old grant cannot be used as BalanceAccess either
+    expect(jam).toBeUndefined();
+    expect(balance).toBeUndefined();
+    expect(local.getItem(OLD_JAM_SLOT)).toBeNull();
+    expect(local.getItem(wideScopeSlot)).toBeNull();
+    expect(local.getItem(unrelatedRemoteSlot)).toBe(STORED_GRANT);
+  });
+
+  it('As a user, I keep grants written after migration when I reload the app', async () => {
+    // Given an old grant, before any permission has been read
+    local.setItem(OLD_JAM_SLOT, STORED_GRANT);
+
+    // When new grants are written and another page prepares the same permission store
+    await slots.write(BALANCE_PERMISSION, GRANTED);
+    await slots.write(JAM_PERMISSION, GRANTED);
+
+    const reloaded = createSlots();
+    await reloaded.preparePermissions();
+
+    // Then migration did not remove either of the new grants
+    await expect(reloaded.read(BALANCE_PERMISSION)).resolves.toEqual(GRANTED);
+    await expect(reloaded.read(JAM_PERMISSION)).resolves.toEqual(GRANTED);
+    expect(local.getItem(OLD_JAM_SLOT)).toBeNull();
+  });
+
+  it('As a user whose browser refuses to clear the old grant, I cannot read or write permissions', async () => {
+    // Given an old permission and a browser that refuses to remove it
+    const failure = new DOMException('Storage access blocked.', 'SecurityError');
+    local.setItem(OLD_JAM_SLOT, STORED_GRANT);
+    local.setItem(BALANCE_SLOT, STORED_GRANT);
+    const removal = vi.spyOn(local, 'removeItem').mockImplementation(() => {
+      throw failure;
+    });
+    onTestFinished(() => removal.mockRestore());
+
+    // When startup or a permission read or write reaches the store
+    await expect(slots.preparePermissions()).rejects.toBe(failure);
+    await expect(slots.read(BALANCE_PERMISSION)).rejects.toBe(failure);
+    await expect(slots.write(JAM_PERMISSION, GRANTED)).rejects.toBe(failure);
+
+    // Then nothing can record a successful migration and the old decision is not returned
+    expect(local.getItem(JAM_MARKER)).toBeNull();
+    expect(local.getItem(BALANCE_SLOT)).toBe(STORED_GRANT);
+
+    // When storage becomes available again, the migration is still needed
+    removal.mockRestore();
+    await expect(slots.read(BALANCE_PERMISSION)).resolves.toBeUndefined();
   });
 
   it('As a dotli integrator, I write product subtree keys for two sessions and each is stored per session in an opaque plaintext slot', async () => {
@@ -135,7 +221,7 @@ describe('local core slots', () => {
     expect(Array.from(otherReadBack ?? [])).toEqual([14]);
 
     // When
-    slots.clear(key);
+    await slots.clear(key);
     const afterClear = await slots.read(key);
     const otherAfterClear = await slots.read(otherSession);
 
@@ -184,7 +270,7 @@ describe('local core slots', () => {
     expect(Array.from(otherReadBack ?? [])).toEqual([22]);
 
     // When
-    slots.clear(key);
+    await slots.clear(key);
     const afterClear = await slots.read(key);
     const otherAfterClear = await slots.read(otherPeer);
 

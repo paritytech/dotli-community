@@ -9,6 +9,7 @@ import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordin
 import { pagePermissions } from '../../permissions/index.js';
 import { isMediatedInputHandle, MediatedInputHost, validatedMediatedInputRequest } from './mediated-input-host.js';
 import { installPolkaVmViewInsetsRelay } from './polkavm-view-insets.js';
+import { jamPeerTransportUnavailableMessage } from './jam-peer-browser-support.js';
 
 const ACTIVATION_MS = 5_000;
 const encoder = new TextEncoder();
@@ -130,7 +131,17 @@ export function startNativeFrameInput({
   }
 
   function handleNativeMessage(frame: Window, data: Record<string, unknown>): void {
+    // The surrounding listener authenticates the sandbox and rejects messages from retired frames.
     switch (data['type']) {
+      case 'dotli:jam-peer-transport-unavailable':
+        if (typeof Reflect.get(globalThis, 'WebTransport') !== 'function') {
+          toasts.push({
+            label: 'Live JAM unavailable',
+            text: jamPeerTransportUnavailableMessage(navigator.userAgent),
+            dismissMs: 0,
+          });
+        }
+        break;
       case 'dotli:polkavm-motion-request':
         reportMotion();
         break;

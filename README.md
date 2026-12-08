@@ -92,6 +92,24 @@ iframe. A fresh TrUAPI port gets its own execution without replacing the iframe 
 notices. Worker and Wasm URLs carry the asset hashes, and translation cache keys include the translator revision. The
 TrUAPI client and host are pinned separately in `vendor/truapi-host.lock.json`.
 
+### JAM peer access
+
+JAM peer transport runs inside the sandbox. Before dialing, it requests `JamPeers` through the app's authenticated
+TrUAPI port. **Always allow** and **Deny** apply to this app and the requested network only. **Allow once** lasts for
+this execution. Closing the prompt saves nothing. Peer access permits sending and receiving messages. It does not give
+the app other permissions. Existing JAM grants are cleared on the move to TrUAPI 0.33, so affected apps ask again once.
+
+Browsers without WebTransport show compatibility guidance instead of asking for permission. Chrome and Edge 100+,
+Firefox 125+, and Safari/iOS 26.4+ support live updates. The app can fall back to its verified snapshot.
+
+The **Network access** menu lists this execution's grants. Network updates continue while the display and sound are
+paused. Stopping the app ends its connections and pending requests. The sandbox limits each execution to eight
+connections and eight distinct network decisions. Each connection supports sixteen streams, with messages up to 1 MiB.
+The ten-second dial limit includes the permission prompt. A late answer can authorize a retry, not the expired dial.
+
+The browser handshake does not bind a peer to a JAM network. The app selects the peers and pins their TLS keys, and the
+guest must verify the chain data it receives.
+
 For local qualification, first install Playwright's Chromium and the pinned Rust/LLVM toolchain, then run:
 
 ```bash

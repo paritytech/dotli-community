@@ -74,6 +74,7 @@ function createHarness({ reads = [] }: Params = {}) {
   const bootLocalWalletCore = vi.fn<BootLocalWalletCore>(() => Promise.resolve(local.runtime));
   const params: CoreRuntimeBootParams = {
     readWallet: () => Promise.resolve(pending.length > 1 ? (pending.shift() ?? null) : (pending[0] ?? null)),
+    preparePermissions: () => Promise.resolve(),
     loadHostRuntime: () =>
       Promise.resolve({
         createWebWorkerPairingHostRuntime: create,
@@ -105,6 +106,19 @@ function createHarness({ reads = [] }: Params = {}) {
 }
 
 describe('core runtime boot', () => {
+  it.each([null, WALLET])('does not construct a runtime if permission migration fails (wallet: %j)', async wallet => {
+    const { params, create, bootLocalWalletCore } = createHarness({ reads: [wallet] });
+    const failure = new DOMException('Storage access blocked.', 'SecurityError');
+    const prepared = createDeferred<undefined>();
+    params.preparePermissions = () => prepared.promise;
+
+    const boot = createCoreRuntimeBoot(params)(context);
+    prepared.reject(failure);
+    await expect(boot).rejects.toBe(failure);
+    expect(create).not.toHaveBeenCalled();
+    expect(bootLocalWalletCore).not.toHaveBeenCalled();
+  });
+
   it('As a Polkadot App user, I boot the pairing host on the web worker and it keeps my paired session', async () => {
     // Given a boot with no stored wallet
     const { params, create, callbackOptions, bootLocalWalletCore, pairing } = createHarness({ reads: [null] });

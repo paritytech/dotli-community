@@ -38,6 +38,8 @@ export type BootedCoreRuntime = {
 export type CoreRuntimeBootParams = {
   /** The local wallet the page boots on, or null to boot the pairing host. Never rejects. */
   readWallet: () => Promise<LocalWalletBoot | null>;
+  /** Retires legacy permissions before constructing either runtime. Rejects when local permission storage fails. */
+  preparePermissions: () => Promise<void>;
   /** Loads the published host runtime. Rejects when it fails to load. */
   loadHostRuntime: () => Promise<{
     createWebWorkerPairingHostRuntime: typeof createWebWorkerPairingHostRuntime;
@@ -56,6 +58,7 @@ export type BootCoreRuntime = ReturnType<typeof createCoreRuntimeBoot>;
 /** Returns the boot of one core's runtime. Never throws. */
 export function createCoreRuntimeBoot({
   readWallet,
+  preparePermissions,
   loadHostRuntime,
   loadStack,
   createCallbacks,
@@ -79,6 +82,7 @@ export function createCoreRuntimeBoot({
       readWallet(),
       loadHostRuntime(),
       loadStack(),
+      preparePermissions(),
     ]);
     const hostConfig = createTruapiRuntimeConfig(stack);
     if (wallet !== null) {
