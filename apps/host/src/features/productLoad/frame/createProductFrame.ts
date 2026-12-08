@@ -6,6 +6,7 @@
 // joins the TrUAPI channel, so any nested iframe it loads is opaque to the host.
 
 import { createMessagePortProvider, type ProductId } from '@parity/truapi';
+import type { ReceivingAuthority } from '@parity/truapi-host/browser-receiving';
 import type { IframeHost, IframeHostOptions } from '@parity/truapi-host/web';
 import type { SandboxChannel, SandboxContractMessage, SandboxSender } from '@dotli/sandbox-wire';
 import { createReporter, defineCount, m } from '@dotli/metrics';
@@ -36,6 +37,7 @@ import type { ProductFacts } from '../resolve/getProductFacts.js';
 import { openLanding } from '../../../kit/getLandingUrl.js';
 import { markAndReload } from '../../../kit/createContinuation.js';
 import { startNativeFrameInput } from '../../productRuntime/index.js';
+import { createReceivingExecution, type ReceivingExecution } from '../../receiving/index.js';
 import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 
 const walletReport = createReporter({ flow: 'wallet' });
@@ -160,6 +162,8 @@ type Attempt = {
   frame: Side;
   nativeInput?: { renew: () => void; stop: () => void };
   profile?: ProfilePresentation;
+  receiving?: ReceivingExecution;
+  loaded?: boolean;
 };
 
 /** The product's connection, as its frame is built on it. */
@@ -172,6 +176,7 @@ type Link = {
 
 type FrameExecution = {
   provider: CoreProvider;
+  receiving: ReceivingExecution;
   stop: () => void;
 };
 
@@ -344,7 +349,7 @@ export function createProductFrame({
             attempt.profile = profile;
             attempt.core.hold(() => profile.dispose());
           }
-          const open = (): Promise<FrameExecution> => openFrameExecution({ lease, attempt, label: product.label });
+          const open = (): Promise<FrameExecution> => openFrameExecution({ lease, attempt, product });
           update(
             runStepWork(attempt, open, first => ({
               kind: 'opened',
@@ -670,6 +675,7 @@ export function createProductFrame({
           return;
         case 'unsubscribed':
           stopPermissionChanges();
+          stopReceivingReady();
           stopContractAsks();
           stopNavigateAsks();
           return;
@@ -733,6 +739,14 @@ export function createProductFrame({
     shown.iframeHost.iframe.contentWindow?.postMessage(contract, { targetOrigin: sender.origin });
   });
 
+  const stopReceivingReady = channel.on('dotli:loading-status', ({ outcome }, sender) => {
+    const shown = findAskingFrame(sender);
+    if (outcome === 'loaded' && shown?.core === 'live') {
+      shown.attempt.loaded = true;
+      shown.attempt.receiving?.ready();
+    }
+  });
+
   // An error page in the sandbox offers the visitor a way on, which only the host page can take.
   const stopNavigateAsks = channel.on('dotli:sandbox-navigate', ({ to }, sender) => {
     if (findAskingFrame(sender) === null) {
@@ -752,24 +766,29 @@ export function createProductFrame({
   async function openFrameExecution({
     lease,
     attempt,
-    label,
+    product,
   }: {
     lease: CoreLease;
     attempt: Attempt;
-    label: string;
+    product: FrameProduct;
   }): Promise<FrameExecution> {
+    const archiveCid = product.mode === 'subdomain' ? product.cid : undefined;
+    const receiving = createReceivingExecution(lease.productId, archiveCid);
+    const releaseReceiving = attempt.core.hold(receiving.close);
     const connection = await lease.connect({
       executionKind: 'App',
+      frameNotifications: { archiveCid, receiving },
       ...(attempt.profile === undefined ? {} : { presentation: attempt.profile }),
     });
     const provider = lease.own(connection);
     const execution = createSide();
+    execution.hold(releaseReceiving);
     execution.hold(() => provider.dispose());
     const stop = attempt.core.hold(() => execution.end());
     try {
       // The current execution is registered before the initial allow attribute is read.
-      execution.hold(permissions.register(label, provider));
-      return { provider, stop };
+      execution.hold(permissions.register(product.label, provider));
+      return { provider, receiving, stop };
     } catch (error) {
       stop();
       throw error;
@@ -822,6 +841,37 @@ export function createProductFrame({
   }
 
   return {
+    permissionCommitted(scope: string): void {
+      const state = machine.state.get();
+      if (state.kind !== 'connected' || state.shown.link.productId !== scope) {
+        return;
+      }
+      const { label } = state.target;
+      void permissions.getAllowAttribute(label).then(
+        allow => {
+          if (
+            machine.state.get() === state &&
+            `${allow}; cross-origin-isolated` !== state.shown.iframeHost.iframe.allow
+          ) {
+            machine.update({ kind: 'permissionsChanged', change: { label, permissions: [], allowChanged: true } });
+          }
+        },
+        (error: unknown) => reportRerenderFailure(error, 'permission'),
+      );
+    },
+    focusReceiving(authority: ReceivingAuthority): boolean {
+      const state = machine.state.get();
+      if (state.kind !== 'connected' || state.shown.core !== 'live') {
+        return false;
+      }
+      const { attempt, iframeHost } = state.shown;
+      if (attempt.receiving?.matches(authority) !== true || !iframeHost.iframe.isConnected) {
+        return false;
+      }
+      window.focus();
+      iframeHost.iframe.focus();
+      return true;
+    },
     /**
      * Replaces the product on screen once the new one has connected. Resolves when it is on screen or a newer render
      * superseded it, and rejects when it could not be shown.
@@ -1202,6 +1252,10 @@ function connectProductPorts({
       framePort.hold(execution.stop);
       if (!ended.signal.aborted) {
         const product = createMessagePortProvider(port);
+        attempt.receiving = execution.receiving;
+        if (attempt.loaded === true) {
+          execution.receiving.ready();
+        }
         framePort.hold(() => product.dispose());
         framePort.hold(pipeProviders({ ...pipe, product, core: execution.provider, productId: link.productId }));
       }

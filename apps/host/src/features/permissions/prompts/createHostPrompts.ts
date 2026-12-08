@@ -9,6 +9,7 @@ import { isGranted, isRetry, type BrowserBlockAnswer, type GrantAnswer, type Hos
 import { modals, showNotification, type ModalHandoff, type ModalOutcome, type ModalView } from '@dotli/ui';
 import { hostAccessDialog, permissionRequestDialog } from './permissionDialog.js';
 import { browserBlockDialog } from './browserBlockDialog.js';
+import { jamPeersDialog } from './jamPeersDialog.js';
 
 type Params = {
   /** Where the dialogs queue. The page's overlays by default. */
@@ -40,6 +41,9 @@ export function createHostPrompts({ present = modals.open, notify = showNotifica
         return undefined;
       }
       return (await ask({ view: dialog, signal, handoff })).result;
+    },
+    async askJamPeers({ label, genesis, signal }) {
+      return (await ask({ view: jamPeersDialog({ app: withActiveTld(label), genesis }), signal })).result;
     },
     async askHostAccess({ label, host, signal }) {
       return (await ask({ view: hostAccessDialog({ app: withActiveTld(label), host }), signal })).result;

@@ -5,9 +5,9 @@
 // platform-local types cross as SCALE bytes (`.enc`/`.dec`); strings,
 // primitives and byte blobs pass through unchanged.
 import * as S from "@parity/truapi/scale";
-import { ChatRoomRegistrationStatus, HostChatCreateRoomRequest, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostDevicePermissionRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostProfilePresentRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostWorkerBeginOperationResponse, RemotePermissionRequest, } from "@parity/truapi";
-import { AuthState, ContactSelection, CoreStorageKey, DevicePermissionStatus, ExtensionVersionMap, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostContactsPick, HostScan, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageRequest, NativeCoinageResponse, PermissionDecision, PlacedAvatars, PlacedContactLabels, PresentedContactProfile, ProductContext, UserConfirmationReview, } from "./host-callbacks.js";
-import { chainConnectAdapter, coinageWalletHostAdapter, contactsHostAdapter, driveResultStream, hopConnectAdapter, profileHostAdapter, unavailableHopProvider, unavailableNativeChatFilesHost, } from "../adapter-support.js";
+import { ChatRoomRegistrationStatus, HostChatCreateRoomRequest, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostDevicePermissionRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostProfilePresentRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostWorkerBeginOperationResponse, NotificationActivationAcknowledgeRequest, NotificationActivations, ReceivingWatch, RemotePermissionRequest, } from "@parity/truapi";
+import { AuthState, ContactSelection, CoreStorageKey, DevicePermissionStatus, ExtensionVersionMap, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostContactsPick, HostScan, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageRequest, NativeCoinageResponse, PermissionDecision, PlacedAvatars, PlacedContactLabels, PresentedContactProfile, ProductContext, ReceivingAuthority, UserConfirmationReview, } from "./host-callbacks.js";
+import { chainConnectAdapter, coinageWalletHostAdapter, contactsHostAdapter, driveResultStream, hopConnectAdapter, notificationsHostAdapter, profileHostAdapter, unavailableHopProvider, unavailableNativeChatFilesHost, } from "../adapter-support.js";
 const allowedHopEndpointsResultCodec = S.Vector(S.str);
 const identityUsernameCandidatesResultCodec = S.Vector(S.Bytes(32));
 const pickChatFilesResultCodec = S.Vector(NativeChatPickedFile);
@@ -25,6 +25,7 @@ export function createWasmRawCallbacks(callbacks) {
     const scanner = callbacks.scanner;
     const hop = callbacks.hop ?? unavailableHopProvider;
     const nativeChatFiles = callbacks.nativeChatFiles ?? unavailableNativeChatFilesHost;
+    const notifications = notificationsHostAdapter(callbacks.notifications);
     return {
         authStateChanged: async (state) => await callbacks.auth.authStateChanged(AuthState.dec(state)),
         chainConnect: chainConnectAdapter(callbacks.chain),
@@ -79,8 +80,14 @@ export function createWasmRawCallbacks(callbacks) {
         finishChatFileExport: async (exportId) => await nativeChatFiles.finishChatFileExport(exportId),
         cancelChatFileExport: async (exportId) => await nativeChatFiles.cancelChatFileExport(exportId),
         navigateTo: async (url) => await callbacks.navigation.navigateTo(url),
-        pushNotification: async (notification) => HostPushNotificationResponse.enc(await callbacks.notifications.pushNotification(HostPushNotificationRequest.dec(notification))),
-        cancelNotification: async (id) => await callbacks.notifications.cancelNotification(id),
+        pushNotification: async (notification) => HostPushNotificationResponse.enc(await notifications.pushNotification(HostPushNotificationRequest.dec(notification))),
+        cancelNotification: async (id) => await notifications.cancelNotification(id),
+        receiverAuthority: async (productId) => { const value = await notifications.receiverAuthority(productId); return value == null ? undefined : ReceivingAuthority.enc(value); },
+        receiverConsent: async (authority, watches) => await notifications.receiverConsent(ReceivingAuthority.dec(authority), S.Vector(ReceivingWatch).dec(watches)),
+        receiverChanged: async () => await notifications.receiverChanged(),
+        receiverCommand: async (productId, action, payload) => await notifications.receiverCommand(productId, action, payload),
+        activationEvents: async () => NotificationActivations.enc(await notifications.activationEvents()),
+        acknowledgeActivation: async (request) => await notifications.acknowledgeActivation(NotificationActivationAcknowledgeRequest.dec(request)),
         ...(permissionStatus
             ? {
                 devicePermissionStatus: async (request) => DevicePermissionStatus.enc(await permissionStatus.devicePermissionStatus(HostDevicePermissionRequest.dec(request))),

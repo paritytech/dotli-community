@@ -15,6 +15,8 @@ export type RetireShellWorkerParams = {
   };
   /** The origin's Cache Storage. */
   caches: Pick<CacheStorage, 'keys' | 'delete'>;
+  /** Keep an existing registration when it now handles notifications rather than intercepting shell fetches. */
+  keepRegistration?: boolean;
   /** Logs a failed step. Tests pass a fake, and the worker uses `console.error`. */
   logError?: (reason: string, error: unknown) => void;
 };
@@ -26,7 +28,12 @@ const PRECACHE_PREFIX = 'workbox-precache-';
  * Makes the worker take over at once and, on activation, unregister itself, delete the precache and reload the old
  * shell's tabs. Never throws.
  */
-export function retireShellWorker({ scope, caches, logError = logToConsole }: RetireShellWorkerParams): void {
+export function retireShellWorker({
+  scope,
+  caches,
+  keepRegistration = false,
+  logError = logToConsole,
+}: RetireShellWorkerParams): void {
   scope.addEventListener('install', event => {
     event.waitUntil(
       scope.skipWaiting().catch((error: unknown) => {
@@ -36,8 +43,11 @@ export function retireShellWorker({ scope, caches, logError = logToConsole }: Re
   });
 
   scope.addEventListener('activate', event => {
-    // Unregistering first, so a reloaded tab loads from the network with no worker in control.
-    event.waitUntil(Promise.all([deletePrecache(), unregisterWorker().then(reloadTabs)]));
+    event.waitUntil(
+      keepRegistration
+        ? deletePrecache().then(deleted => (deleted ? reloadTabs() : undefined))
+        : Promise.all([deletePrecache(), unregisterWorker().then(reloadTabs)]),
+    );
   });
 
   async function unregisterWorker(): Promise<void> {
@@ -48,20 +58,25 @@ export function retireShellWorker({ scope, caches, logError = logToConsole }: Re
     }
   }
 
-  async function deletePrecache(): Promise<void> {
+  async function deletePrecache(): Promise<boolean> {
     try {
       const cacheNames = await caches.keys();
       const precaches = cacheNames.filter(name => name.startsWith(PRECACHE_PREFIX));
       await Promise.all(precaches.map(name => caches.delete(name)));
+      return precaches.length > 0;
     } catch (error) {
       logError("Failed to delete the old shell's precache:", error);
+      return false;
     }
   }
 
   async function reloadTabs(): Promise<void> {
     try {
       const tabs = await scope.clients.matchAll({ type: 'window' });
-      await Promise.all(tabs.map(tab => reloadTab(tab)));
+      for (const tab of tabs) {
+        // Navigations that wait on this activation cannot also be awaited by it.
+        void reloadTab(tab);
+      }
     } catch (error) {
       logError("Failed to list the old shell's tabs:", error);
     }

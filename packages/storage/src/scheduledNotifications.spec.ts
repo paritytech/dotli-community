@@ -265,6 +265,36 @@ describe('cancel', () => {
     expect(removed).toBe(false);
     expect(await listRecordsOf('acme.dot')).toHaveLength(1);
   });
+
+  it('As a user, I can cancel my app alert but a different account cannot cancel it', async () => {
+    // Given
+    const activation = {
+      product: 'acme.dot',
+      account: '01'.repeat(32),
+      network: 'testnet',
+      artifact: 'verified-archive',
+      entryUrl: 'https://host.example/',
+    };
+    await queue.schedule({
+      productId: 'acme.dot',
+      title: 'Acme',
+      text: 'A private reminder',
+      deeplink: '/inbox',
+      scheduledAt: getTimeFromNow(60_000),
+      activation,
+    });
+
+    // When
+    const unowned = await queue.cancel('acme.dot', 1);
+    const other = await queue.cancel('acme.dot', 1, { ...activation, account: '02'.repeat(32) });
+
+    // Then
+    expect(unowned).toBe(false);
+    expect(other).toBe(false);
+    expect(await listRecordsOf('acme.dot')).toEqual([expect.objectContaining({ activation })]);
+    await expect(queue.cancel('acme.dot', 1, activation)).resolves.toBe(true);
+    expect(await listRecordsOf('acme.dot')).toEqual([]);
+  });
 });
 
 describe('allocateId', () => {

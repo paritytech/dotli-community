@@ -11,6 +11,7 @@ import { isGranted, isRetry, type BrowserBlockAnswer, type GrantAnswer, type Hos
 
 export type FakePrompt =
   | { kind: 'permission'; label: string; permission: EnforceablePermissionName }
+  | { kind: 'jamPeers'; label: string; genesis: string }
   | { kind: 'hostAccess'; label: string; host: string }
   | { kind: 'browserBlock'; label: string; permission: EnforceablePermissionName; retried: boolean }
   | { kind: 'review'; dialog: ModalView<string> };
@@ -36,6 +37,8 @@ export function createFakePrompts() {
           onApprove();
         }
       }),
+    askJamPeers: ({ label, genesis, signal }) =>
+      ask(present<GrantAnswer>({ kind: 'jamPeers', label, genesis }, 'dismissed'), signal, () => undefined),
     askHostAccess: ({ label, host, signal }) =>
       ask(present<GrantAnswer>({ kind: 'hostAccess', label, host }, 'dismissed'), signal, () => undefined),
     askBrowserBlock: ({ label, permission, signal, retried, onRetry }) =>
@@ -78,6 +81,9 @@ export function createFakePrompts() {
      * permission prompt is on screen.
      */
     decide,
+    decideJamPeers: (decision: GrantAnswer): void => {
+      modals.settle(getShownOf('jamPeers').id, decision);
+    },
     /** Answers the host access prompt on screen. Throws when no host access prompt is on screen. */
     decideHostAccess,
     /**

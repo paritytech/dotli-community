@@ -20,6 +20,7 @@ import { startMainThreadMonitor } from '../features/debug/index.js';
 import { startShellState as startChromeState } from './startShellState.js';
 import { urlPillState } from '../features/productIdentity/index.js';
 import { watchSandboxLoad } from '../features/productLoad/index.js';
+import { registerReceivingWorker } from '../features/notifications/index.js';
 
 /** What every route opens on once the host is up. */
 export type Shell = Awaited<ReturnType<typeof startShell>>;
@@ -31,6 +32,7 @@ export type Shell = Awaited<ReturnType<typeof startShell>>;
  */
 export async function startShell(route: Exclude<ShellRoute, { kind: 'nested' }>, role: PageRole) {
   log.debug(`[dot.li perf] main() started (${formatElapsed(PAGE_START)})`);
+  registerReceivingWorker();
   // From the URL alone, before any await, so the URL bar paints with the page.
   if (isLocalTarget(route)) {
     urlPillState.showLocalhost(route.host);

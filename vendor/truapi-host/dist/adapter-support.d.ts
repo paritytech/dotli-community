@@ -1,6 +1,6 @@
 import { type GenericError, type Result } from "@parity/truapi";
 import type { ChainConnect, HopConnect } from "./runtime.js";
-import type { ChainProvider, CoinageWalletHost, ContactsPlatform, HopProvider, NativeChatFilesHost, ProfilePlatform } from "./generated/host-callbacks.js";
+import type { ChainProvider, CoinageWalletHost, ContactsPlatform, HopProvider, NativeChatFilesHost, Notifications, ProfilePlatform } from "./generated/host-callbacks.js";
 /** Missing Contacts UI is unsupported, not a confirmed empty result. */
 export declare function contactsHostAdapter(host: ContactsPlatform | undefined): Required<ContactsPlatform> | undefined;
 type WireResult<T, E> = {
@@ -27,6 +27,8 @@ export declare function driveResultStream<T>(stream: MaybeAsyncIterable<StreamRe
 export declare function chainConnectAdapter(host: Pick<ChainProvider, "connect">): ChainConnect;
 /** A missing HOP embedding is unavailable, never a successful no-op socket. */
 export declare const unavailableHopProvider: Required<HopProvider>;
+/** A basic delivery host is not a background receiver or activation owner. */
+export declare function notificationsHostAdapter(host: Notifications): Required<Notifications>;
 /** Native exceptions may contain bearer material; preserve only typed failure values. */
 export declare function coinageWalletHostAdapter(host: Required<CoinageWalletHost> | undefined): Required<CoinageWalletHost> | undefined;
 /**

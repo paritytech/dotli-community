@@ -5,7 +5,7 @@ import type { ExecutableKind, TrUApiProductProvider } from '@parity/truapi-host'
 import { createReporter } from '@dotli/metrics';
 import { log } from '@dotli/shared';
 import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
-import type { BootedCoreRuntime, ConnectionCallbacks } from './createCoreRuntimeBoot.js';
+import type { BootedCoreRuntime, ConnectionCallbacks, FrameNotificationConnection } from './createCoreRuntimeBoot.js';
 import type { CoreConnection, CoreDownReason } from './createPageCore.js';
 import type { PhoneRequestTracker } from '../../signing/index.js';
 import { tapPhoneRequests } from '../../signing/index.js';
@@ -20,6 +20,7 @@ type Params = {
   /** What the product runs as. */
   executionKind: ExecutableKind;
   presentation?: ProfilePresentation | undefined;
+  frameNotifications?: FrameNotificationConnection | undefined;
   createScope: () => BlockingModalScope;
   /** Told when the core refuses the connection, or closes it without being asked. */
   onDown: (reason: Extract<CoreDownReason, 'refused' | 'closed'>) => void;
@@ -31,6 +32,7 @@ export async function connectCore({
   phoneRequests,
   executionKind,
   presentation,
+  frameNotifications,
   createScope,
   onDown,
 }: Params): Promise<CoreConnection> {
@@ -41,11 +43,12 @@ export async function connectCore({
   function disposeCallbacks(): void {
     connection?.dispose();
     connection = undefined;
+    frameNotifications?.receiving.close();
     scope?.dispose();
   }
   try {
     if (scope !== undefined) {
-      connection = booted.connectionCallbacks?.(scope, presentation);
+      connection = booted.connectionCallbacks?.(scope, presentation, frameNotifications);
     }
     const execution = { productId, executionKind };
     provider = await (connection === undefined

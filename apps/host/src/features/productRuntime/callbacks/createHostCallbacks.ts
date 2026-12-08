@@ -51,6 +51,7 @@ export type HostAsks = (core: CoreContext) => {
 
 /** One core's params, plus what the callbacks ask the page for. */
 type Params = CoreCallbacksParams & {
+  onPermissionCommitted?: (scope: string) => void;
   /** Where push notifications and game reminders wait until due. */
   notifications: NotificationScheduler & GameReminderScheduler;
   /** Builds the callbacks that answer the core's permission and confirmation asks. */
@@ -62,6 +63,7 @@ export function createHostCallbacks({
   core,
   getProductId,
   sessionInMemory,
+  onPermissionCommitted,
   notifications,
   createAsks,
 }: Params): RequiredHostCallbacks {
@@ -81,7 +83,7 @@ export function createHostCallbacks({
     extrinsicVersion: { transactionExtensionVersions: () => Promise.resolve({ chains: [] }) },
     productStorage: localStorageCallbacks,
     productOperations: createProductOperations({ core }),
-    coreStorage: coreStorage.createAdapters({ sessionInMemory }),
+    coreStorage: coreStorage.createAdapters({ sessionInMemory, onPermissionCommitted }),
     auth: {
       authStateChanged: createAuthStateChanged(pairing?.label ?? label, {
         dotSuffix: pairing?.dotSuffix,

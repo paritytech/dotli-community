@@ -28,6 +28,8 @@ import { TransportChoices } from './TransportChoices.js';
 import type { ThemePreference } from './themeState.js';
 import { isResetRunning, type ApplySettings, type SavedSettings, type SettingsResetStatus } from './settings.js';
 import { readPolkaVmAppsEnabled, writePolkaVmAppsEnabled } from './polkaVmApps.js';
+import { ReceivingContent } from './ReceivingContent.js';
+import { isReceivingOrigin } from '../receiving/index.js';
 import s from './SettingsContent.module.css';
 
 type Category = 'general' | 'network' | 'advanced';
@@ -146,6 +148,9 @@ function SettingsPanel(props: SettingsContentProps & { saved: SavedSettings }): 
             </Well>
             <Hint>Applies the next time you open an app.</Hint>
           </Stack>
+          <Show when={isReceivingOrigin()}>
+            <ReceivingContent />
+          </Show>
         </Show>
         <Show when={category() === 'network'}>
           <Show when={severalNetworks}>

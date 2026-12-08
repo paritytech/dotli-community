@@ -42,6 +42,7 @@ const PERMISSION_SLOT_PREFIX = `${CORE_LOCAL_STORAGE_PREFIX}permission:`;
 const PERMISSION_STORAGE_LOCK = `${CORE_LOCAL_STORAGE_PREFIX}permissions`;
 const PERMISSION_TAG_MIGRATIONS = [
   { marker: 'dotli:core:chat-authority-permission-tags/v033', migrate: migrateChatAuthority },
+  { marker: 'dotli:core:jam-peers-permission-tags/v033', migrate: purgeLegacyRemotePermission(0x05) },
 ];
 
 // Marks a secret slot's value as ciphertext. A value without it does not decrypt and is dropped.
@@ -224,30 +225,49 @@ function migrateChatAuthority(storage: Storage, key: string): void {
 const fatalUtf8 = new TextDecoder('utf-8', { fatal: true });
 
 function isLegacyChatAuthority(encodedKey: string): boolean {
-  if (!encodedKey.startsWith('02') || !encodedKey.endsWith('04')) {
+  if (!encodedKey.endsWith('04')) {
     return false;
+  }
+  const slot = readPermissionRequest(encodedKey);
+  return slot?.bytes[slot.request] === 0x04 && slot.request === slot.bytes.length - 1;
+}
+
+function purgeLegacyRemotePermission(tag: number): (storage: Storage, key: string) => void {
+  return (storage, key) => {
+    const slot = readPermissionRequest(key.slice(PERMISSION_SLOT_PREFIX.length));
+    // Do not decode the current enum or require the legacy tail. A bare tag 5 is ambiguous too.
+    if (slot?.bytes[slot.request] === 0x01 && slot.bytes[slot.request + 1] === tag) {
+      storage.removeItem(key);
+    }
+  };
+}
+
+/** Read the request offset from the raw SCALE authorization key without interpreting request discriminants. */
+function readPermissionRequest(encodedKey: string): { bytes: Uint8Array; request: number } | undefined {
+  if (!encodedKey.startsWith('02')) {
+    return undefined;
   }
   try {
     const bytes = fromHex(encodedKey);
     const first = bytes[1];
     if (first === undefined) {
-      return false;
+      return undefined;
     }
-    // PermissionAuthorization (2), canonical Compact<u32> UTF-8 byte length, scope, and exactly the unit tag 4.
     const mode = first & 3;
     const width = mode === 3 ? 5 : 1 << mode;
-    if ((mode === 3 && first !== 3) || bytes.length < 2 + width) {
-      return false;
+    const scopeStart = 1 + width;
+    if ((mode === 3 && first !== 3) || bytes.length <= scopeStart) {
+      return undefined;
     }
     const length = decodeScopeLength(bytes, first, width);
-    const scopeStart = 1 + width;
-    if (length === undefined || scopeStart + length !== bytes.length - 1) {
-      return false;
+    if (length === undefined || scopeStart + length >= bytes.length) {
+      return undefined;
     }
-    fatalUtf8.decode(bytes.subarray(scopeStart, scopeStart + length));
-    return true;
+    const request = scopeStart + length;
+    fatalUtf8.decode(bytes.subarray(scopeStart, request));
+    return { bytes, request };
   } catch {
-    return false; // Invalid hex or UTF-8 cannot encode a deployed permission key.
+    return undefined; // Invalid hex or UTF-8 cannot encode a deployed permission key.
   }
 }
 
@@ -293,6 +313,8 @@ function getSlotName(key: LocalCoreKey): string {
       return `${CORE_LOCAL_STORAGE_PREFIX}ring-vrf-registry:${formatHexNoPrefix(encodeCoreStorageKey(key))}`;
     case 'StatementRenewalTargets':
       return `${CORE_LOCAL_STORAGE_PREFIX}statement-renewal-targets`;
+    case 'NotificationReceiving':
+      return `${CORE_LOCAL_STORAGE_PREFIX}notification-receiving`;
     case 'LastProcessedPairingStatement':
       return `${CORE_LOCAL_STORAGE_PREFIX}last-processed-pairing-statement`;
     // Peers address this device by the public counterpart, so the slot must not move with the session.
@@ -338,6 +360,7 @@ function isSecretMaterialSlot(key: LocalCoreKey): boolean {
     case 'AutoSigningKey':
     case 'AutoSigningKeys':
     case 'DeviceEncryptionKey':
+    case 'NotificationReceiving':
     case 'MainPurseCoinage':
     case 'NativeChatDevice':
     case 'NativeChatFileChunk':

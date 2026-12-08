@@ -64,6 +64,8 @@ export type PageSignOutParams = {
   cores: Pick<PageCore, 'resetSession'>;
   /** Where the page reports itself signed out. */
   session: Pick<SessionState, 'reportSignedOut'>;
+  /** Revokes background updates locally before explicit sign-out. Remote synchronization runs separately. */
+  revokeReceiving: () => Promise<void>;
   /**
    * Leaves local wallet mode, which reloads the page, forgetting the wallet through `forget`. A failure is reported
    * there and answered as `failed`.
@@ -103,7 +105,7 @@ export type PageSignOutParams = {
 };
 
 /** A closed set, so the metric's `reason` tag stays bounded. */
-type SignOutFailureReason = 'end' | 'reset' | 'drop' | 'grants';
+type SignOutFailureReason = 'end' | 'reset' | 'drop' | 'grants' | 'receiving';
 
 const TOLD: LogoutOutcome = { phone: 'told' };
 
@@ -115,6 +117,7 @@ export function createPageSignOut({
   endSession,
   cores,
   session,
+  revokeReceiving,
   leaveLocalWallet,
   forgetGrants,
   wallet,
@@ -175,6 +178,14 @@ export function createPageSignOut({
     }
   }
 
+  async function revokeBackgroundUpdates(): Promise<void> {
+    try {
+      await revokeReceiving();
+    } catch (error) {
+      reportLetGoFailure(error, 'receiving');
+    }
+  }
+
   /** Ends `blob` on the phone. A retry runs one at a time with the page's other sign-outs. */
   async function tell(blob: string): Promise<LogoutOutcome> {
     try {
@@ -189,10 +200,10 @@ export function createPageSignOut({
   }
 
   /** Reads the copy and signs out what it holds. */
-  function signOutPairedCopy(): Promise<LogoutOutcome> {
+  function signOutPairedCopy({ revoke }: { revoke: boolean }): Promise<LogoutOutcome> {
     // Before any wait, so the read is ahead of the window's restore rule and of a visible check.
     const held = copy.readSession();
-    return signOuts.call(() => runOnCore(() => signOutPaired(held)));
+    return signOuts.call(() => runOnCore(() => signOutPaired(held, { revoke })));
   }
 
   /**
@@ -200,11 +211,14 @@ export function createPageSignOut({
    * it in memory and follows no store, so no clear takes it first. The copy clears through the flag keeper, which moves
    * the flag as the page's role says.
    */
-  async function signOutPaired(held: Promise<SessionRead>): Promise<LogoutOutcome> {
+  async function signOutPaired(held: Promise<SessionRead>, { revoke }: { revoke: boolean }): Promise<LogoutOutcome> {
     // What there is to end is what the page read, not what a core reports, as a core that follows the store may read
     // signed out once the window cleared it.
     const read = await held;
     const blob = read.status === 'ok' ? read.blob : null;
+    if (revoke) {
+      await revokeBackgroundUpdates();
+    }
     await letGo(blob);
     await forgetSiteGrants();
     if (read.status === 'failed') {
@@ -243,6 +257,7 @@ export function createPageSignOut({
    * Each sign-out is counted once, under its most specific reason.
    */
   async function signOutLocalInPlace(heldWallet: Promise<WalletRead>): Promise<LogoutOutcome> {
+    await revokeBackgroundUpdates();
     const untold = await dropCopyUntold();
     // Before the switch, which reloads the page.
     await forgetSiteGrants();
@@ -289,6 +304,7 @@ export function createPageSignOut({
    * has read the paired session, then leaves local mode.
    */
   async function signOutLocal(heldWallet: Promise<WalletRead>): Promise<LogoutOutcome> {
+    await revokeBackgroundUpdates();
     // A sign-out ends the paired session too. A local wallet core cannot tell the phone, so the sign-out window does,
     // having read the session from the main store, which in a browser that shares the store is this page's copy. A
     // flag that reads gone has the restore rule clear the copy on the reload, and one set again covers a new sign-in.
@@ -309,7 +325,7 @@ export function createPageSignOut({
   function signOut(): Promise<LogoutOutcome> {
     report.log.event('logout requested');
     if (!isLocalWallet()) {
-      return signOutPairedCopy();
+      return signOutPairedCopy({ revoke: true });
     }
     // Before any wait, so it is the wallet the user signed out of. It never rejects, so it is answered whenever the
     // sign-out gets to it.
@@ -336,7 +352,7 @@ export function createPageSignOut({
         return signOuts.call(() => tell(blob));
       }
       case 'read':
-        return signOutPairedCopy();
+        return signOutPairedCopy({ revoke: false });
       case 'no_window':
         return Promise.resolve(untold);
     }

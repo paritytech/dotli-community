@@ -7,10 +7,12 @@ import { createSandboxBlockRelay, type SandboxBlockRelay } from '@dotli/bitswap'
 import { loadVerify } from '@dotli/content';
 import { createReporter } from '@dotli/metrics';
 import { getProtocolClient } from '@dotli/protocol';
+import { createAsyncTaskPool } from '@dotli/shared';
 import { blockCache as pageBlockCache, type CachedCid } from '@dotli/storage';
 import { debugBus } from '@dotli/truapi-debug';
 import { runWhenIdle } from '@dotli/ui';
 import { createBlockVerifier } from '../features/productLoad/index.js';
+import { assertLaunchable } from '../features/productLoad/index.js';
 import { bootTracker } from './createBootTracker.js';
 import { recentLabels } from '../features/landing/index.js';
 import { createLoadTelemetry } from '../features/productLoad/index.js';
@@ -18,7 +20,7 @@ import { pageLoading } from '../features/productLoad/index.js';
 import { getPageNameSource } from '../features/productLoad/index.js';
 import { createPageCidCache } from '../features/productLoad/index.js';
 import { createProductAuthor } from '../features/productIdentity/index.js';
-import { createProductLoader } from './createProductLoader.js';
+import { createProductLoader, resolvedFrameProduct } from './createProductLoader.js';
 import type { H160Address } from '../kit/h160Address.js';
 import { updateReload } from '../kit/createUpdateReload.js';
 import { loadFailureScreen } from '../features/productLoad/index.js';
@@ -31,6 +33,8 @@ import type { Shell } from './startShell.js';
 import type { PageProductWorkerParams } from '../features/productWorker/pageProductWorker.js';
 import { startSandboxContent } from '../features/productLoad/index.js';
 import { productCardState } from '../features/productIdentity/index.js';
+import { toProductId } from '../kit/getAskedProductId.js';
+import { isReceivingOrigin, startReceivingActivation } from '../features/receiving/index.js';
 
 const contentReport = createReporter({ flow: 'content' });
 const workerReport = createReporter({ flow: 'product_worker' });
@@ -87,7 +91,33 @@ export async function openProduct(route: ProductToOpen, shell: Shell): Promise<v
     updateReload,
     onProtocolVersionMismatch: getProtocolClient().frame.subscribeVersionMismatch,
   });
-  await loader.load(label);
+  const initial = loader.load(label);
+  if (isReceivingOrigin()) {
+    const reopens = createAsyncTaskPool({ poolSize: 1 });
+    startReceivingActivation({
+      focusCurrent: authority => shell.productFrame.focusReceiving(authority),
+      openVerified: ({ productId, archiveCid }, signal) =>
+        reopens.call(async () => {
+          if (toProductId(label) !== productId) {
+            throw new Error('The saved update belongs to another app');
+          }
+          await initial;
+          signal.throwIfAborted();
+          const shown = productState.store.get();
+          if (shown.status === 'loaded' && shown.productId === productId && shown.cid === archiveCid) {
+            return;
+          }
+          const [cid, manifests] = await Promise.all([names.resolveProduct(label), names.readManifests(label)]);
+          signal.throwIfAborted();
+          if (cid !== archiveCid) {
+            throw new Error('This update is for a previous version of the app');
+          }
+          assertLaunchable(manifests.root, manifests.app);
+          await shell.productFrame.render(resolvedFrameProduct({ label, cid, base, manifests }));
+        }),
+    });
+  }
+  await initial;
 }
 
 /**

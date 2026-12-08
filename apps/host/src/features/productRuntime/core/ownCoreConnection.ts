@@ -9,6 +9,7 @@ import { createReporter } from '@dotli/metrics';
 import { createListenerSet, noop } from '@dotli/shared';
 import type { CoreConnection } from './createPageCore.js';
 import { emitWireFrameDebug } from '../../debug/index.js';
+import { revokeReceivingProduct } from '../../receiving/index.js';
 
 const report = createReporter({ flow: 'wallet' });
 
@@ -57,8 +58,11 @@ export function ownCoreConnection(connection: CoreConnection): CoreProvider {
     getPermissionAuthorizationStatuses(requests) {
       return provider.getPermissionAuthorizationStatuses(requests);
     },
-    setPermissionAuthorizationStatus(request, status) {
-      return provider.setPermissionAuthorizationStatus(request, status);
+    async setPermissionAuthorizationStatus(request, status) {
+      await provider.setPermissionAuthorizationStatus(request, status);
+      if (request.tag === 'Device' && request.value === 'Notifications' && status !== 'Authorized') {
+        await revokeReceivingProduct(productId);
+      }
     },
     dispose() {
       if (disposed) {

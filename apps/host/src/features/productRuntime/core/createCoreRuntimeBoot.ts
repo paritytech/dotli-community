@@ -5,6 +5,7 @@
 // pairing host that waits for Polkadot App.
 
 import type { ProductId } from '@parity/truapi';
+import type { AuthState } from '@parity/truapi-host';
 import type {
   createWebWorkerPairingHostRuntime,
   WebWorkerHostCallbacks,
@@ -20,11 +21,23 @@ import { createTruapiRuntimeConfig } from './createTruapiRuntimeConfig.js';
 import { getAskedProductId } from '../../../kit/getAskedProductId.js';
 import { ERRORS } from '../../../kit/errors.js';
 import type { LocalWalletBoot, LocalWalletChat } from '../../account/index.js';
+import {
+  createNotificationExecution,
+  setPageNotificationAccount,
+  type NotificationExecution,
+} from '../../notifications/index.js';
+import { setReceivingAccount } from '../../receiving/index.js';
+import type { ReceivingExecution } from '../../receiving/createReceivingExecution.js';
 import { createProfilePlatform } from '../callbacks/Profile.js';
 import type { ProfilePresentation } from '../profile/createProfilePresentation.js';
 import { createProfileSession } from '../profile/createProfileSession.js';
 
 const report = createReporter({ flow: 'wallet' });
+
+export type FrameNotificationConnection = {
+  archiveCid: string | undefined;
+  receiving: ReceivingExecution;
+};
 
 export type ConnectionCallbacks = {
   callbacks: WebWorkerHostCallbacks;
@@ -38,7 +51,11 @@ export type BootedCoreRuntime = {
   /** A local wallet core holds its session in memory, so it has no pairing and no stored session to follow. */
   local: boolean;
   /** A provider owns its interactive scope; custody and the signer stay on the core. */
-  connectionCallbacks?: (scope: BlockingModalScope, presentation?: ProfilePresentation) => ConnectionCallbacks;
+  connectionCallbacks?: (
+    scope: BlockingModalScope,
+    presentation?: ProfilePresentation,
+    frameNotifications?: FrameNotificationConnection,
+  ) => ConnectionCallbacks;
   /** Retires profile presentations when the paired session store changes. */
   resetProfiles?: () => void;
   /**
@@ -90,6 +107,8 @@ export function createCoreRuntimeBoot({
       return productId;
     }
     const profiles = createProfileSession(core.ended);
+    let lastAuth: AuthState | undefined;
+    const notifications = new Set<NotificationExecution>();
     const makeCallbacks = (scope: BlockingModalScope, local: boolean): WebWorkerHostCallbacks =>
       createCallbacks({
         core: scope === core.blockingModalScope ? core : { ...core, blockingModalScope: scope },
@@ -103,6 +122,15 @@ export function createCoreRuntimeBoot({
         profile: createProfilePlatform({ signal: profiles.signal, contactsDirectory: chat?.contactsDirectory }),
         auth: {
           authStateChanged(state) {
+            lastAuth = state;
+            if (core.isInService()) {
+              const account = state.tag === 'Connected' ? state.value.identityAccountId : undefined;
+              setReceivingAccount(account);
+              setPageNotificationAccount(account);
+            }
+            for (const execution of notifications) {
+              execution.observeAuth(state);
+            }
             profiles.authChanged(state);
             chat?.authStateChanged(state);
             callbacks.auth.authStateChanged(state);
@@ -110,17 +138,50 @@ export function createCoreRuntimeBoot({
         },
       };
     }
+    function openNotifications(
+      { archiveCid, receiving }: FrameNotificationConnection,
+      lifetime: AbortSignal,
+      base: WebWorkerHostCallbacks['notifications'],
+    ): WebWorkerHostCallbacks['notifications'] {
+      const notification = createNotificationExecution({
+        productId: getProductId(),
+        label: core.product.label,
+        archiveCid: archiveCid ?? crypto.randomUUID(),
+        lifetime,
+      });
+      notifications.add(notification);
+      lifetime.addEventListener(
+        'abort',
+        () => {
+          notifications.delete(notification);
+        },
+        { once: true },
+      );
+      if (lastAuth !== undefined) {
+        notification.observeAuth(lastAuth);
+      }
+      return { ...base, ...notification.callbacks, receiverCommand: receiving.command };
+    }
     function connectThrough(callbacks: WebWorkerHostCallbacks, chat?: LocalWalletChat) {
-      return (scope: BlockingModalScope, presentation?: ProfilePresentation): ConnectionCallbacks => {
+      return (
+        scope: BlockingModalScope,
+        presentation?: ProfilePresentation,
+        frameNotifications?: FrameNotificationConnection,
+      ): ConnectionCallbacks => {
         const { permissions, userConfirmation } = makeCallbacks(scope, chat !== undefined);
         const contacts = chat?.openContacts(scope, presentation?.labels);
         const lifetime = new AbortController();
         const untrack = presentation === undefined ? undefined : profiles.track(() => presentation.clear());
+        const notificationsForProvider =
+          frameNotifications === undefined
+            ? callbacks.notifications
+            : openNotifications(frameNotifications, lifetime.signal, callbacks.notifications);
         return {
           callbacks: {
             ...callbacks,
             permissions,
             userConfirmation,
+            notifications: notificationsForProvider,
             ...(contacts === undefined ? {} : { contacts: contacts.callbacks }),
             profile: createProfilePlatform({
               avatars: presentation?.avatars,

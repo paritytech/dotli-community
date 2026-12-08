@@ -12,6 +12,7 @@ type Params = {
   record: ScheduledNotificationRecord;
   /** Once it aborts, the record is left in the store. */
   signal: AbortSignal;
+  canClaim: () => boolean;
 };
 
 /**
@@ -19,7 +20,7 @@ type Params = {
  * while the lock only spares a sibling tab redundant work. Resolves whether this tab removed it. Rejects with
  * `signal`'s reason once it aborted, and when the store cannot remove it.
  */
-export function claimScheduledNotification({ store, locks, record, signal }: Params): Promise<boolean> {
+export function claimScheduledNotification({ store, locks, record, signal, canClaim }: Params): Promise<boolean> {
   if (locks === undefined) {
     return removeRecord();
   }
@@ -33,6 +34,6 @@ export function claimScheduledNotification({ store, locks, record, signal }: Par
   async function removeRecord(): Promise<boolean> {
     // A disposed scheduler leaves the record in the store for another tab or the next load to fire.
     signal.throwIfAborted();
-    return store.removeById(record.hostId);
+    return canClaim() ? store.removeById(record.hostId) : false;
   }
 }

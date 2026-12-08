@@ -200,6 +200,9 @@ export function createBridge({
      * before it. A repeated call keeps the first frame.
      */
     startProductFrame,
+    permissionCommitted(scope: string) {
+      productFrame?.permissionCommitted(scope);
+    },
     /**
      * The page core, to lease, and to cancel a pairing or reset the session of the cores it runs. Before `initBridge` a
      * lease throws a named error, and there is no core to cancel or reset.

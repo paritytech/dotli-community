@@ -13,6 +13,7 @@ import {
 } from './schema.js';
 import { unsafe_readStoredRecord } from './unsafe_readStoredRecord.js';
 import { runIdbTransaction, waitForIdbRequest } from '@dotli/shared';
+import { sameNotificationScope, type NotificationScope } from './notification-activations.js';
 
 /** Pending scheduled pushes per product before `schedule` returns ScheduleLimitReached. */
 const SCHEDULED_NOTIFICATIONS_PER_PRODUCT_CAP = 20;
@@ -25,6 +26,7 @@ type ScheduledPushRecord = {
   title: string;
   text: string;
   deeplink: string | null;
+  activation?: NotificationScope & { entryUrl: string };
   scheduledAt: number;
 };
 
@@ -159,7 +161,7 @@ export function createScheduledNotifications({ idb = pageIdb }: Params = {}) {
     return allocated;
   }
 
-  async function cancel(productId: string, perProductId: number): Promise<boolean> {
+  async function cancel(productId: string, perProductId: number, scope?: NotificationScope): Promise<boolean> {
     const db = await idb.connect();
     let deleted = false;
     await runIdbTransaction({
@@ -175,7 +177,13 @@ export function createScheduledNotifications({ idb = pageIdb }: Params = {}) {
             return;
           }
           const record = readRecord(cursor.value);
-          if (record.kind === 'push' && record.perProductId === perProductId) {
+          if (
+            record.kind === 'push' &&
+            record.perProductId === perProductId &&
+            (record.activation === undefined
+              ? scope === undefined
+              : scope !== undefined && sameNotificationScope(record.activation, scope))
+          ) {
             cursor.delete();
             deleted = true;
             return;

@@ -56,6 +56,8 @@ type CreateAdaptersParams = {
    * session or the signed-in flag. For a core that must never write either.
    */
   sessionInMemory?: boolean | undefined;
+  /** Observes a durable permission commit. Must not await another call into the core. */
+  onPermissionCommitted?: ((scope: string) => void) | undefined;
 };
 
 /** The page's core storage, as its factory builds it. */
@@ -227,7 +229,7 @@ export function createCoreStorage({ shared, flag }: Params) {
   return {
     preparePermissions: slots.preparePermissions,
     /** Builds the slots one core reads and writes. Its clear drops only the session it last read or wrote. */
-    createAdapters({ sessionInMemory = false }: CreateAdaptersParams = {}): CoreStorage {
+    createAdapters({ sessionInMemory = false, onPermissionCommitted }: CreateAdaptersParams = {}): CoreStorage {
       const session = sessionInMemory ? null : createSessionSlot();
       return {
         async readCoreStorage(key) {
@@ -242,6 +244,9 @@ export function createCoreStorage({ shared, flag }: Params) {
             return;
           }
           await slots.write(key, value);
+          if (key.tag === 'PermissionAuthorization') {
+            onPermissionCommitted?.(key.value.scope);
+          }
         },
         async clearCoreStorage(key) {
           if (key.tag === 'AuthSession') {
@@ -249,6 +254,9 @@ export function createCoreStorage({ shared, flag }: Params) {
             return;
           }
           await slots.clear(key);
+          if (key.tag === 'PermissionAuthorization') {
+            onPermissionCommitted?.(key.value.scope);
+          }
         },
       };
     },

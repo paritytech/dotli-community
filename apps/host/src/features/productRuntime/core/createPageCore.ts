@@ -22,7 +22,7 @@ import {
   type Transition,
 } from '@dotli/shared';
 import type { BlockingModalCoordinator, BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
-import type { BootCoreRuntime, BootedCoreRuntime } from './createCoreRuntimeBoot.js';
+import type { BootCoreRuntime, BootedCoreRuntime, FrameNotificationConnection } from './createCoreRuntimeBoot.js';
 import { CoreRedialError } from '../../../kit/coreRedialError.js';
 import { connectCore } from './connectCore.js';
 import { ownCoreConnection } from './ownCoreConnection.js';
@@ -140,6 +140,7 @@ type ConnectParams = {
   /** What the product runs as. An app by default. */
   executionKind?: ExecutableKind | undefined;
   presentation?: ProfilePresentation;
+  frameNotifications?: FrameNotificationConnection | undefined;
 };
 
 export type PageCore = ReturnType<typeof createPageCore>;
@@ -658,12 +659,13 @@ export function createPageCore({
     return {
       runtime: core.booted.runtime,
       productId: core.booted.productId,
-      connect: ({ executionKind = 'App', presentation } = {}) =>
+      connect: ({ executionKind = 'App', presentation, frameNotifications } = {}) =>
         connectCore({
           booted: core.booted,
           phoneRequests: core.phoneRequests,
           executionKind,
           presentation,
+          frameNotifications,
           createScope: () => coordinator.createScope(),
           onDown: reason => {
             machine.update({ kind: 'wentDown', coreId: core.id, reason });

@@ -21,6 +21,7 @@ import { blockCache, cidCache } from '@dotli/storage';
 import { isResetRunning, type SettingsResetStatus } from './settings.js';
 import { pendingResets, type PendingResetTarget } from '../../kit/createPendingResets.js';
 import { settleSharedWrites, writeSharedSettings } from '../../kit/sharedMode.js';
+import { revokeReceivingOnLogout } from '../receiving/index.js';
 import { wipeOriginState, type WipeFailure } from './wipeOriginState.js';
 
 const storageReport = createReporter({ flow: 'storage' });
@@ -52,6 +53,7 @@ export type SettingsActionsParams = {
   /** The page URL, which carries the settings into the reload. */
   url: SettingsUrl;
   /** The settings a backend switch keeps, this context's own unless given. */
+  revokeReceiving?: (() => Promise<void>) | undefined;
   readSettings?: () => Settings;
 };
 
@@ -84,6 +86,7 @@ export function createSettingsActions({
   settleSharedWrites: settleShared,
   url,
   readSettings = getSettings,
+  revokeReceiving,
 }: SettingsActionsParams) {
   const resetStatus = atom<SettingsResetStatus>('idle');
   const reset: ReadableAtom<SettingsResetStatus> = resetStatus;
@@ -101,6 +104,15 @@ export function createSettingsActions({
         return;
       }
       resetStatus.set(forceFullWipe ? 'clearing' : 'applying');
+      if (revokeReceiving !== undefined && (forceFullWipe || next.network !== prior.network)) {
+        // Do not apply the new settings or reload until the old scope has been revoked locally.
+        try {
+          await revokeReceiving();
+        } catch (error: unknown) {
+          resetStatus.set('idle');
+          throw error;
+        }
+      }
       try {
         await (forceFullWipe ? wipeAndSave(next) : saveAndClear(next, prior));
       } catch (error: unknown) {
@@ -200,6 +212,7 @@ export const pageSettingsActions: SettingsActions = createSettingsActions({
   clearCidCache: cidCache.clear,
   clearBlockCache: blockCache.clear,
   wipeOrigin: wipeOriginState,
+  revokeReceiving: revokeReceivingOnLogout,
   schedulePendingReset: pendingResets.schedule,
   reload: markAndReload,
   save: saveSettings,

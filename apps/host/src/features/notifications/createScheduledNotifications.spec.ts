@@ -267,17 +267,55 @@ describe('scheduled notifications poller', () => {
     expect(show).toHaveBeenCalledWith(expect.objectContaining({ label: 'Acme', browserNotification: true }));
   });
 
-  it('As a user, I load a page with a notification that fell due an hour ago and it shows once without an OS notification', async () => {
+  it('As an app user, I receive a past-due alert without opening the URL the app supplied', async () => {
     // Given a notification that fell due an hour before the page loads
     const { timers, start, advanceTicks } = createPollerHarness();
-    const store = createRecordStore({ records: [{ ...DUE, scheduledAt: timers.now() - 3_600_000 }] });
+    const store = createRecordStore({
+      records: [
+        {
+          ...DUE,
+          scheduledAt: timers.now() - 3_600_000,
+          deeplink: 'https://example.net/untrusted',
+        },
+      ],
+    });
 
     // When the page loads and its scheduler starts
     const { show } = start({ store });
     await advanceTicks(1);
 
     // Then it shows once, with no OS notification, since the user missed it
-    expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ browserNotification: false }));
+    expect(show).toHaveBeenCalledExactlyOnceWith({ label: 'Acme', text: 'x', browserNotification: false });
+  });
+
+  it('As a user, I do not see another account’s app alert and my alert stays queued for me', async () => {
+    // Given
+    const { start, advanceTicks } = createPollerHarness();
+    const activation = {
+      product: DUE.productId,
+      account: '01'.repeat(32),
+      network: 'paseo-next-v2',
+      artifact: 'archive',
+      entryUrl: 'https://host.example/',
+    };
+    const store = createRecordStore({ records: [{ ...DUE, activation }] });
+    let activeAccount = '02'.repeat(32);
+    const presentPush = vi.fn(() => Promise.resolve());
+    const { notifications } = start({
+      store,
+      overrides: { canDeliver: scope => scope.account === activeAccount, presentPush },
+    });
+    await advanceTicks(1);
+    expect(presentPush).not.toHaveBeenCalled();
+
+    // When
+    activeAccount = activation.account;
+    notifications.wake();
+    await advanceTicks(1);
+
+    // Then
+    expect(presentPush).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ activation }), true);
+    expect(await store.listAll()).toEqual([]);
   });
 
   it('As a user, I keep a page open while a round is slow and a tick that comes meanwhile starts no second round', async () => {
@@ -455,7 +493,7 @@ describe('scheduled notifications poller', () => {
 
     // Then
     expect(result).toEqual({ ok: true, id: 3 });
-    expect(show).toHaveBeenCalledExactlyOnceWith({ label: 'Acme', text: 'x', deeplink: 'https://acme.dot/inbox' });
+    expect(show).toHaveBeenCalledExactlyOnceWith({ label: 'Acme', text: 'x' });
     expect(store.schedule).not.toHaveBeenCalled();
   });
 

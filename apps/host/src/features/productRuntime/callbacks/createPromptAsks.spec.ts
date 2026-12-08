@@ -9,8 +9,6 @@ import { createBlockingModalCoordinator } from '../../../kit/createBlockingModal
 import { createFakePrompts } from '../../permissions/prompts/hostPrompts.fake.js';
 import { createPhoneRequestTracker } from '../../signing/index.js';
 import { createPermissionAuthorizations } from '../../permissions/index.js';
-import { createProductPermissions } from '../../permissions/index.js';
-import { productState } from '../../page/index.js';
 import { createPromptAsks } from './createPromptAsks.js';
 
 const PRODUCT: ProductContext = {
@@ -43,7 +41,7 @@ describe('one core asks', () => {
     );
     const asks = createPromptAsks({
       prompts: page.prompts,
-      permissions: { registry, product: createProductPermissions({ registry, product: productState.store }) },
+      permissions: { registry },
       browser: { read: () => Promise.resolve('unknown'), request: () => null },
     })({
       product: { label: 'localhost:3000' },

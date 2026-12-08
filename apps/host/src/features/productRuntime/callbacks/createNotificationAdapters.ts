@@ -32,7 +32,11 @@ type Params = {
  * product has reached its schedule limit. A push or cancel rejects before the core has parsed the product's id, and
  * touches nothing.
  */
-export function createNotificationAdapters({ label, getProductId, scheduler }: Params): Required<Notifications> {
+export function createNotificationAdapters({
+  label,
+  getProductId,
+  scheduler,
+}: Params): Pick<Required<Notifications>, 'pushNotification' | 'cancelNotification'> {
   async function pushNotification({
     text,
     deeplink,

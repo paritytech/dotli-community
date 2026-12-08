@@ -37,7 +37,7 @@ import type { CachedCopy, ServedCopy } from '../features/productLoad/index.js';
 import type { loadFailureScreen } from '../features/productLoad/index.js';
 import type { HostBridge } from '../features/productRuntime/index.js';
 import type { CoreLease } from '../features/productRuntime/index.js';
-import type { ProductFrame } from '../features/productLoad/index.js';
+import type { FrameProduct, ProductFrame } from '../features/productLoad/index.js';
 import { authState } from '../features/account/index.js';
 import { productState } from '../features/page/index.js';
 import { startShieldAutoHide } from '../features/productIdentity/index.js';
@@ -177,6 +177,27 @@ type Params = {
   /** The page path ahead of the product's own, which its frame does not get. */
   base?: string | undefined;
 };
+
+export function resolvedFrameProduct({
+  label,
+  cid,
+  base,
+  manifests,
+}: {
+  label: string;
+  cid: string;
+  base: string | undefined;
+  manifests: ProductManifests;
+}): FrameProduct {
+  return {
+    mode: 'subdomain',
+    label,
+    cid,
+    base,
+    executableManifest: manifests.app.kind === 'ok' && manifests.app.value.$v === 2 ? manifests.app.raw : undefined,
+    facts: getProductFacts(manifests),
+  };
+}
 
 /** Builds the page's loader. Never throws. */
 export function createProductLoader(params: Params) {
@@ -325,15 +346,9 @@ export function createProductLoader(params: Params) {
           update(
             runStep(
               () =>
-                params.productFrame.render({
-                  mode: 'subdomain',
-                  label: run.label,
-                  cid,
-                  base: params.base,
-                  executableManifest:
-                    manifests.app.kind === 'ok' && manifests.app.value.$v === 2 ? manifests.app.raw : undefined,
-                  facts: getProductFacts(manifests),
-                }),
+                params.productFrame.render(
+                  resolvedFrameProduct({ label: run.label, cid, base: params.base, manifests }),
+                ),
               () => ({ kind: 'rendered' }),
             ),
           );

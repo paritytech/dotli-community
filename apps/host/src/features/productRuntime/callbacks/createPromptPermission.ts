@@ -15,17 +15,14 @@ import { throwIfModalAborted } from '../../../kit/throwIfModalAborted.js';
 import { createSubmitRateLimiter } from './createSubmitRateLimiter.js';
 import type { CoreContext } from '../core/createPageCore.js';
 import { ERRORS } from '../../../kit/errors.js';
-import type { ProductPermissions } from '../../permissions/index.js';
 import { servedRequests, type ServeRule } from './servedRequests.js';
-import { getLastingStatus, isGranted, toPermissionDecision, type HostPrompts } from '../../permissions/index.js';
+import { isGranted, toPermissionDecision, type HostPrompts } from '../../permissions/index.js';
 import { isRemotePermission, isRestricted, resolveBrowserBlock } from '../../permissions/index.js';
 
-/** The page's permissions, which a prompt reads before it asks and records the answer in. */
+/** The permission statuses a prompt reads before it asks. The core owns the commit. */
 export type PromptPermissionStores = {
   /** The core's permission store, whose status decides whether the user is asked at all. */
   registry: Pick<PermissionAuthorizations, 'getStatus'>;
-  /** The product's permissions, which store the answer and show it in the menu. */
-  product: Pick<ProductPermissions, 'recordPromptDecision'>;
 };
 
 type Params = {
@@ -35,7 +32,7 @@ type Params = {
    * Shows the permission dialog, the dialog that the browser blocks a device grant, and the notice that a stored denial
    * blocks the permission.
    */
-  prompts: Pick<HostPrompts, 'askPermission' | 'askBrowserBlock' | 'notify'>;
+  prompts: Pick<HostPrompts, 'askPermission' | 'askJamPeers' | 'askBrowserBlock' | 'notify'>;
   /** The stored statuses a prompt reads first and the store its answer is recorded in. */
   permissions: PromptPermissionStores;
   /**
@@ -72,7 +69,19 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
     _product: ProductContext,
     request: RemotePermissionRequest,
   ): Promise<PermissionDecision> {
-    return answerFromRule(servedRequests.getRemoteRule(request.permission.tag));
+    const { permission } = request;
+    if (permission.tag === 'JamPeers') {
+      const { genesis } = permission.value;
+      return core.blockingModalScope.enqueue(async signal => {
+        if (!limiter.allow()) {
+          throw new Error(ERRORS.PERMISSION_PROMPT_RATE_LIMITED);
+        }
+        const answer = await prompts.askJamPeers({ label, genesis, signal });
+        throwIfModalAborted(signal);
+        return toPermissionDecision(answer);
+      });
+    }
+    return answerFromRule(servedRequests.getRemoteRule(permission.tag));
   }
 
   async function answerFromRule(rule: ServeRule): Promise<PermissionDecision> {
@@ -165,17 +174,11 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
         signal,
         prompts,
         browser,
-        record: permissions.product.recordPromptDecision,
       });
       if (isRestricted(resolution)) {
-        // Allowed once or for good, a restriction has stored a lasting denial.
+        // The core records the restriction against the permission revision it requested.
         return 'Deny';
       }
-    }
-    const lasting = getLastingStatus(answer);
-    // The core keeps a one-time grant for this execution itself, so only a lasting answer is recorded.
-    if (lasting !== null) {
-      await permissions.product.recordPromptDecision({ label, name, decision: lasting, signal });
     }
     return toPermissionDecision(answer);
   }

@@ -131,38 +131,25 @@ describe('remote permissions without a prompt', () => {
 });
 
 describe('three-way permission prompts', () => {
-  it.each<{ button: PromptButton; answer: string; status: string; changes: PermissionsChange[] }>([
-    { button: 'Allow once', answer: 'AllowOnce', status: 'ask', changes: [] },
-    {
-      button: 'Always allow',
-      answer: 'AllowAlways',
-      status: 'granted',
-      changes: [{ label: 'myapp', permissions: ['ChainSubmit'], allowChanged: false }],
-    },
-    {
-      button: 'Deny',
-      answer: 'Deny',
-      status: 'denied',
-      changes: [{ label: 'myapp', permissions: ['ChainSubmit'], allowChanged: false }],
-    },
-  ])(
-    'As a user, I press $button on a transaction prompt and the product hears $answer while the stored status is $status',
-    async ({ button, answer, status, changes }) => {
-      // Given
-      const recorded = recordChanges();
-      const response = createPrompts().remotePermission(PRODUCT, {
-        permission: { tag: 'ChainSubmit' },
-      });
+  it.each([
+    { button: 'Allow once', answer: 'AllowOnce' },
+    { button: 'Always allow', answer: 'AllowAlways' },
+    { button: 'Deny', answer: 'Deny' },
+  ] as const)('returns $answer for $button without committing the core-owned grant', async ({ button, answer }) => {
+    // Given
+    const recorded = recordChanges();
+    const response = createPrompts().remotePermission(PRODUCT, {
+      permission: { tag: 'ChainSubmit' },
+    });
 
-      // When
-      await clickPromptButton(button);
-      const heard = await response;
-      const stored = await registry.getStatus('myapp', 'ChainSubmit');
+    // When
+    await clickPromptButton(button);
+    const heard = await response;
+    const stored = await registry.getStatus('myapp', 'ChainSubmit');
 
-      // Then
-      expect({ heard, stored, recorded }).toEqual({ heard: answer, stored: status, recorded: changes });
-    },
-  );
+    // Then
+    expect({ heard, stored, recorded }).toEqual({ heard: answer, stored: 'ask', recorded: [] });
+  });
 
   it('As a user with a stored notification denial, I am asked for notifications and it is denied with a quiet blocked notice and no prompt', async () => {
     // Given
@@ -213,23 +200,6 @@ describe('queued permission prompts', () => {
     await expect(response).resolves.toBe('AllowOnce');
     expect(page.getShown()).toMatchObject({ permission: 'ChainSubmit' });
   });
-
-  it('As a dotli integrator, I queue a duplicate permission prompt and the host rechecks the permission before showing it', async () => {
-    // Given
-    const permissions = createPrompts();
-
-    // When the same permission is asked twice and the user grants the first prompt
-    const first = permissions.devicePermission(PRODUCT, 'Notifications');
-    const second = permissions.devicePermission(PRODUCT, 'Notifications');
-    await page.waitForPrompt();
-    page.decide('granted');
-
-    // Then the duplicate reads the saved grant instead of prompting, and
-    // answers without upgrading what it found
-    await expect(Promise.all([first, second])).resolves.toEqual(['AllowAlways', 'AllowOnce']);
-    expect(page.listPending()).toEqual([]);
-    await expect(registry.getStatus('myapp', 'Notifications')).resolves.toBe('granted');
-  });
 });
 
 describe('the browser asked at approval', () => {
@@ -268,7 +238,7 @@ describe('the browser asked at approval', () => {
     expect(browser.request).not.toHaveBeenCalled();
   });
 
-  it('As a dotli user, I always allow notifications my browser blocks and restrict it, and the product is denied and the denial stored', async () => {
+  it('returns a core-owned denial when the user restricts blocked notifications', async () => {
     // Given a browser that blocks notifications
     const recorded = recordChanges();
     const browser = createFakeBrowser({ request: () => Promise.resolve('denied') });
@@ -282,8 +252,7 @@ describe('the browser asked at approval', () => {
     const stored = await registry.getStatus('myapp', 'Notifications');
 
     // Then
-    expect({ heard, stored }).toEqual({ heard: 'Deny', stored: 'denied' });
-    expect(recorded).toMatchObject([{ label: 'myapp', permissions: ['Notifications'] }]);
+    expect({ heard, stored, recorded }).toEqual({ heard: 'Deny', stored: 'ask', recorded: [] });
   });
 
   it('As a dotli user, I allow notifications my browser blocks and close the warning, and the grant stands', async () => {
@@ -317,6 +286,35 @@ describe('the browser asked at approval', () => {
   });
 });
 
+describe('JAM peer permission prompts', () => {
+  const genesis = `0x${'35'.repeat(31)}ff` as const;
+  const request = { permission: { tag: 'JamPeers', value: { genesis } } } as const;
+
+  it.each([
+    ['granted', 'AllowAlways'],
+    ['granted-once', 'AllowOnce'],
+    ['denied', 'Deny'],
+  ] as const)('returns %s for the requested JAM network without an administrative write', async (answer, decision) => {
+    const recorded = recordChanges();
+    const response = createPrompts().remotePermission(PRODUCT, request);
+    await expect(page.waitForPrompt()).resolves.toEqual({ kind: 'jamPeers', label: 'myapp', genesis });
+    page.decideJamPeers(answer);
+
+    await expect(response).resolves.toBe(decision);
+    expect(recorded).toEqual([]);
+  });
+
+  it('leaves JAM consent undetermined after dismissal', async () => {
+    const recorded = recordChanges();
+    const response = createPrompts().remotePermission(PRODUCT, request);
+    await page.waitForPrompt();
+    page.dismiss();
+
+    await expect(response).rejects.toThrow('User dismissed permission dialog');
+    expect(recorded).toEqual([]);
+  });
+});
+
 describe('prompt rate limiting', () => {
   it('As a dotli integrator, I spend the prompt budget on one permission and a prompt for another is rate limited', async () => {
     // Given notification prompts granted once, so each one asks again, until they spend the whole window budget
@@ -345,7 +343,7 @@ function createPrompts({
   return createPromptPermission({
     core: { product: { label }, blockingModalScope: scope },
     prompts: page.prompts,
-    permissions: { registry, product: store },
+    permissions: { registry },
     browser,
   });
 }

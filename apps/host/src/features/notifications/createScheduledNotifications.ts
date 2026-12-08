@@ -6,6 +6,7 @@
 
 import type { ProductId } from '@parity/truapi';
 import type { scheduledNotifications, ScheduledNotificationRecord } from '@dotli/storage';
+import type { NotificationScope } from '@dotli/storage/notification-activations';
 import { createReporter, defineCount } from '@dotli/metrics';
 import {
   createStateMachine,
@@ -31,11 +32,14 @@ const notificationsTransitionMetric = defineCount<'error'>('notifications.transi
 
 export type ScheduleNotificationResult = { ok: true; id: number } | { ok: false; error: 'ScheduleLimitReached' };
 
+type ScheduledPush = Extract<ScheduledNotificationRecord, { kind: 'push' }>;
+
 type ScheduleRequest = {
   productId: ProductId;
   title: string;
   text: string;
   deeplink: string | null;
+  activation?: ScheduledPush['activation'];
   scheduledAt: number | null;
 };
 
@@ -48,6 +52,10 @@ export type ScheduledNotificationsParams = {
   store: ScheduledNotificationStore;
   /** Shows a notification that is due. */
   show: ShowNotification;
+  /** Whether this tab can claim a notification owned by an authenticated account. */
+  canDeliver?: (scope: NotificationScope) => boolean;
+  /** Displays a push whose route stays opaque to the host. */
+  presentPush?: (record: Omit<ScheduledPush, 'hostId' | 'kind'>, browserNotification: boolean) => Promise<void>;
   /** Undefined where the browser has no Web Locks. */
   locks: Pick<LockManager, 'request'> | undefined;
   /** Opens a channel to the other tabs of this origin. */
@@ -149,6 +157,8 @@ export const SCHEDULED_NOTIFICATIONS_POLL_INTERVAL_MS = 1_000;
 export function createScheduledNotifications({
   store,
   show,
+  canDeliver,
+  presentPush,
   locks,
   openChannel,
   visibility,
@@ -182,7 +192,8 @@ export function createScheduledNotifications({
       return;
     }
     transition.emitSideEffect({ kind: 'stepSucceeded', step: 'list_pending' });
-    if (records.length === 0 && !state.rescan) {
+    const eligible = records.filter(record => record.kind !== 'push' || owns(record.activation));
+    if (eligible.length === 0 && !state.rescan) {
       transition.emitState({ kind: 'idle', page: state.page, channel: state.channel });
       transition.emitSideEffect({ kind: 'stopped', stop: state.stopPoll });
       return;
@@ -191,7 +202,7 @@ export function createScheduledNotifications({
     const cutoff = timers.now() - (visibility.visibilityState === 'visible' ? 0 : 300);
     claimNext(
       state,
-      records.filter(r => r.scheduledAt <= cutoff),
+      eligible.filter(r => r.scheduledAt <= cutoff),
       transition,
     );
   };
@@ -340,10 +351,19 @@ export function createScheduledNotifications({
           return;
         case 'fired': {
           const { record, missed } = effect;
+          if (record.kind === 'push' && presentPush !== undefined) {
+            void presentPush(record, !missed).catch((error: unknown) => {
+              report.defect(error, {
+                step: 'scheduled_notification',
+                metric: notificationsTransitionMetric,
+                message: 'Could not show a scheduled notification',
+              });
+            });
+            return;
+          }
           show({
             label: record.title,
             text: record.text,
-            deeplink: record.deeplink ?? undefined,
             // An OS toast for an event the user was not around for is intrusive.
             browserNotification: !missed,
           });
@@ -408,6 +428,9 @@ export function createScheduledNotifications({
      * after a failed round and never throws.
      */
     dispose,
+    wake() {
+      machine.update({ kind: 'woken' });
+    },
   };
 
   function init(): void {
@@ -416,19 +439,33 @@ export function createScheduledNotifications({
 
   async function schedule(request: ScheduleRequest): Promise<ScheduleNotificationResult> {
     const now = timers.now();
+    const { scheduledAt, activation, ...notification } = request;
+    if (!owns(activation)) {
+      throw new Error('The account changed before the notification was scheduled');
+    }
 
-    if (request.scheduledAt === null || request.scheduledAt <= now) {
+    if (scheduledAt === null || scheduledAt <= now) {
       const id = await store.allocateId(request.productId);
-      show({ label: request.title, text: request.text, deeplink: request.deeplink ?? undefined });
+      if (presentPush === undefined) {
+        show({ label: request.title, text: request.text });
+      } else if (owns(activation)) {
+        await presentPush(
+          {
+            ...notification,
+            ...(activation === undefined ? {} : { activation }),
+            perProductId: id,
+            scheduledAt: now,
+          },
+          true,
+        );
+      }
       return { ok: true, id };
     }
 
     const result = await store.schedule({
-      productId: request.productId,
-      title: request.title,
-      text: request.text,
-      deeplink: request.deeplink,
-      scheduledAt: request.scheduledAt,
+      ...notification,
+      ...(activation === undefined ? {} : { activation }),
+      scheduledAt,
     });
 
     if (result.ok) {
@@ -437,8 +474,12 @@ export function createScheduledNotifications({
     return result;
   }
 
-  function cancel(productId: ProductId, perProductId: number): Promise<boolean> {
-    return store.cancel(productId, perProductId);
+  function cancel(productId: ProductId, perProductId: number, scope?: NotificationScope): Promise<boolean> {
+    return store.cancel(productId, perProductId, scope);
+  }
+
+  function owns(scope: NotificationScope | undefined): boolean {
+    return scope === undefined || canDeliver?.(scope) === true;
   }
 
   async function holdGameReminder(request: GameReminderRequest): Promise<void> {
@@ -486,7 +527,13 @@ export function createScheduledNotifications({
       case 'claiming': {
         const [record] = round.due;
         update(
-          claimScheduledNotification({ store, locks, record, signal: state.page.lifetime.signal }).then(
+          claimScheduledNotification({
+            store,
+            locks,
+            record,
+            signal: state.page.lifetime.signal,
+            canClaim: () => record.kind !== 'push' || owns(record.activation),
+          }).then(
             removed => ({ kind: 'claimed', round, record, removed, claimedAt: timers.now() }),
             (error: unknown) => ({ kind: 'claimFailed', round, error }),
           ),

@@ -7,7 +7,7 @@ export { RELOAD_BTN_LABEL } from './failure/errorCopy.js';
 export { loadFailureScreen } from './failure/loadFailureScreen.js';
 export type { LoadFailure } from './failure/presentLoadFailure.js';
 export { showNoContentError } from './failure/showNoContentError.js';
-export type { ProductFrame, ProductFrameParams } from './frame/createProductFrame.js';
+export type { FrameProduct, ProductFrame, ProductFrameParams } from './frame/createProductFrame.js';
 export { createProductFrame } from './frame/createProductFrame.js';
 export { createProductFrameView, getProductFrameContainer, productFrameView } from './frame/createProductFrameView.js';
 export { pipeProviders } from './frame/pipeProviders.js';

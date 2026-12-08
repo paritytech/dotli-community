@@ -18,6 +18,7 @@ import { SHARED_AUTH_KEY_PREFIX, SHARED_MODE_KEY_PREFIX } from '@dotli/protocol'
 import { SMOLDOT_DB_NAME } from '@dotli/chains';
 import { SITE_GRANTS_DB_NAME, WALLET_DB_NAME } from '@dotli/storage';
 import { THEME_KEY } from './themeKey.js';
+import { isReceivingOrigin } from '../receiving/index.js';
 
 const report = createReporter({ flow: 'storage' });
 
@@ -34,6 +35,7 @@ export type WipeParts = {
   stores: OriginStores;
   local: ListableStorage;
   session: SafeStorage;
+  receivingOrigin?: string;
 };
 
 /** The databases other layers own on the origin the landing page shares with them, which a wipe there keeps. */
@@ -52,7 +54,21 @@ const FRAME_KEY_PREFIXES: readonly string[] = [SHARED_AUTH_KEY_PREFIX, SHARED_MO
 export async function wipeOriginState(parts: WipeParts = getBrowserWipeParts()): Promise<readonly WipeFailure[]> {
   let failed: WipeFailure[] = [];
   try {
-    await wipeOriginStores(parts.stores, { keepDatabases: OTHER_LAYERS_DATABASES });
+    const origin = parts.receivingOrigin;
+    await wipeOriginStores(
+      parts.stores,
+      origin === undefined
+        ? { keepDatabases: OTHER_LAYERS_DATABASES }
+        : {
+            // Preserve relay revocation tombstones and the same registration that owns the push subscription.
+            keepDatabases: [...OTHER_LAYERS_DATABASES, 'truapi-browser-receiving'],
+            keepRegistration: registration =>
+              registration.scope === `${origin}/` &&
+              [registration.active, registration.waiting, registration.installing].some(
+                worker => worker?.scriptURL === `${origin}/host-sw.js`,
+              ),
+          },
+    );
   } catch (error: unknown) {
     if (!(error instanceof OriginWipeError)) {
       throw error;
@@ -87,5 +103,6 @@ function getBrowserWipeParts(): WipeParts {
     },
     local: pageLocalStorage,
     session: pageSessionStorage,
+    ...(isReceivingOrigin() ? { receivingOrigin: location.origin } : {}),
   };
 }

@@ -14,6 +14,8 @@ import { listDependencyVersions } from '@config/vite/dependency-versions';
 import { PROTOCOL_PREFIX } from '@config/vite/serving';
 import { spaFallback } from '@config/vite/spa-fallback';
 import { truapiSigningWorker } from '@config/vite/truapi-signing-worker';
+import { receivingWorker } from './receiving-build.js';
+import { notificationWorker } from './notification-build.js';
 
 const app = createDotliApp({ appDir: import.meta.dirname, site: 'host', roots: LOCAL_ROOTS });
 
@@ -41,7 +43,8 @@ export default defineConfig({
   integrations: [
     solid(),
     astroModulePreload(),
-    // Builds the worker that retires the shell's precaching worker from earlier releases, and emits the web manifest.
+    receivingWorker(),
+    notificationWorker(),
     astroPwa({
       strategies: 'injectManifest',
       srcDir: 'src/shell',
@@ -67,9 +70,9 @@ export default defineConfig({
         ],
       },
       injectManifest: {
-        // An empty injection point skips the precache manifest, which this worker does not use.
+        // The host worker owns receiving but does not intercept shell fetches.
         injectionPoint: '',
-        rollupFormat: 'es',
+        rollupFormat: 'iife',
         sourcemap: false,
       },
     }),

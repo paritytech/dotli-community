@@ -31,6 +31,7 @@ type StartWorldParams = {
   navigateFirst?: (url: string | URL) => Promise<WindowClient | null>;
   /** The origin's cache names. */
   cacheNames?: string[];
+  keepRegistration?: boolean;
 };
 
 /** The activation calls the worker made: unregisters, deleted cache names and navigated URLs. */
@@ -49,6 +50,7 @@ function startWorld({
   deleteCache = () => Promise.resolve(true),
   navigateFirst = () => Promise.resolve(null),
   matchAll,
+  keepRegistration = false,
 }: StartWorldParams = {}) {
   const listeners = new Map<LifecycleType, Listener>();
   const order: string[] = [];
@@ -87,6 +89,7 @@ function startWorld({
       clients: { matchAll: spies.matchAll },
     },
     caches: { keys: spies.keys, delete: spies.deleteCache },
+    keepRegistration,
     logError: spies.logError,
   };
   retireShellWorker(params);
@@ -133,6 +136,30 @@ describe('retireShellWorker', () => {
     expect(world.first.navigate.mock.calls).toEqual([[FIRST_TAB_URL]]);
     expect(world.second.navigate.mock.calls).toEqual([[SECOND_TAB_URL]]);
     expect(world.logError).not.toHaveBeenCalled();
+  });
+
+  it('retires the cached shell without losing its receiving registration or delaying activation on navigation', async () => {
+    const world = startWorld({
+      keepRegistration: true,
+      navigateFirst: () => new Promise(() => undefined),
+    });
+
+    await world.dispatch('activate');
+
+    expect(world.unregister).not.toHaveBeenCalled();
+    expect(world.deleteCache.mock.calls).toEqual([[PRECACHE]]);
+    expect(world.first.navigate).toHaveBeenCalledWith(FIRST_TAB_URL);
+    expect(world.second.navigate).toHaveBeenCalledWith(SECOND_TAB_URL);
+  });
+
+  it('does not reload the app on an ordinary receiving worker update', async () => {
+    const world = startWorld({ keepRegistration: true, cacheNames: ['app-data'] });
+
+    await world.dispatch('activate');
+
+    expect(world.unregister).not.toHaveBeenCalled();
+    expect(world.first.navigate).not.toHaveBeenCalled();
+    expect(world.second.navigate).not.toHaveBeenCalled();
   });
 
   it('As a visitor whose browser fails to take over at once, I see it logged', async () => {

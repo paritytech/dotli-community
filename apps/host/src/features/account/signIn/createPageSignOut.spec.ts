@@ -42,6 +42,7 @@ type CreateHarnessParams = {
   coreFree?: Promise<void>;
   /** A product's sign-out window that already read the paired session by default. */
   signOutWindow?: PageSignOutParams['signOutWindow'];
+  revokeReceiving?: PageSignOutParams['revokeReceiving'];
 };
 
 type CreateFakeCopyParams = {
@@ -60,6 +61,7 @@ function createHarness({
   wallet: walletVersion = 1,
   coreFree,
   signOutWindow = createProductWindow(Promise.resolve()),
+  revokeReceiving = () => Promise.resolve(),
 }: CreateHarnessParams = {}) {
   const { captures, counted } = bindReports();
   const changes = createChanges();
@@ -104,6 +106,7 @@ function createHarness({
     endSession,
     cores: { resetSession },
     session: { reportSignedOut },
+    revokeReceiving,
     leaveLocalWallet,
     forgetGrants,
     wallet: {
@@ -203,6 +206,71 @@ function saveElsewhere(wallet: FakeWallet): void {
 function openNoWindow(): null {
   return null;
 }
+
+describe('background updates on sign-out', () => {
+  it.each([{ local: false }, { local: true }, { local: true, signOutWindow: openNoWindow }])(
+    'As a user, I sign out and background updates are revoked before my account is cleared ($#)',
+    async opts => {
+      // Given a durable revocation still in progress
+      const revoked = createDeferred<undefined>();
+      const started = createDeferred<undefined>();
+      const fakes = createHarness({
+        ...opts,
+        revokeReceiving: () => {
+          started.resolve(undefined);
+          return revoked.promise;
+        },
+      });
+
+      // When I sign out
+      const signedOut = fakes.signOut.signOut();
+      await started.promise;
+
+      // Then my account isn't cleared until the revocation settles
+      expect(fakes.copy.held).toBe('0xsession');
+      expect(fakes.wallet.version).toBe(1);
+      expect(fakes.resetSession).not.toHaveBeenCalled();
+      expect(fakes.leaveLocalWallet).not.toHaveBeenCalled();
+      revoked.resolve(undefined);
+      await signedOut;
+      if (opts.local) {
+        expect(fakes.wallet.version).toBeNull();
+      } else {
+        expect(fakes.copy.held).toBeNull();
+      }
+    },
+  );
+
+  it('As a reader in a second tab, I lose my local session without revoking updates again', async () => {
+    // Given a paired page with a background update registration
+    const revokeReceiving = vi.fn(() => Promise.resolve());
+    const fakes = createHarness({ revokeReceiving });
+
+    // When the page observes that I signed out elsewhere
+    await fakes.signOut.signOutLocally();
+
+    // Then the page drops only its own session
+    expect(fakes.reportSignedOut).toHaveBeenCalledOnce();
+    expect(revokeReceiving).not.toHaveBeenCalled();
+  });
+
+  it('As a user, I still sign out if the browser cannot revoke background updates', async () => {
+    // Given an unavailable receiving store
+    const failure = new Error('Receiving store unavailable');
+    const fakes = createHarness({ revokeReceiving: () => Promise.reject(failure) });
+
+    // When I sign out
+    const outcome = await fakes.signOut.signOut();
+
+    // Then sign-out succeeds and the failure is reported separately
+    expect(outcome).toEqual({ phone: 'told' });
+    expect(fakes.copy.held).toBeNull();
+    expect(fakes.captures.exception).toHaveBeenCalledWith(
+      failure,
+      expect.objectContaining({ step: 'logout', tags: { reason: 'receiving' } }),
+    );
+  });
+});
 
 describe('paired sign-out', () => {
   it('As a user in paired mode, I sign out and my cores and copy let the session go, which a core of my own then ends on the phone', async () => {

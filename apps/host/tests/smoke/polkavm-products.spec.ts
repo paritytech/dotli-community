@@ -324,7 +324,6 @@ async function openProduct(page: Page, hostUrl: string): Promise<void> {
       name: 'Settings',
       exact: true,
     });
-    await settings.getByTestId('settings-category-advanced').click();
     const nativeApps = settings.getByRole('switch', {
       name: 'Native apps',
       exact: true,

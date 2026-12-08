@@ -18,13 +18,17 @@ export type OriginStores = {
 
 type Params = {
   keepDatabases?: readonly string[];
+  keepRegistration?: (registration: ServiceWorkerRegistration) => boolean;
 };
 
 /**
  * Empties each store in turn, except the databases in `keepDatabases`, whatever happened to the one before, then
  * rejects with an `OriginWipeError` naming every part that failed.
  */
-export async function wipeOriginStores(stores: OriginStores, { keepDatabases = [] }: Params = {}): Promise<void> {
+export async function wipeOriginStores(
+  stores: OriginStores,
+  { keepDatabases = [], keepRegistration }: Params = {},
+): Promise<void> {
   const failures = new Map<OriginWipePart, unknown>();
   const { indexedDB: idb, caches, serviceWorker } = stores;
   if (idb !== null) {
@@ -39,7 +43,11 @@ export async function wipeOriginStores(stores: OriginStores, { keepDatabases = [
   if (serviceWorker !== null) {
     await run('service_worker', async () => {
       const registrations = await serviceWorker.getRegistrations();
-      await Promise.all(registrations.map(registration => registration.unregister()));
+      await Promise.all(
+        registrations
+          .filter(registration => keepRegistration?.(registration) !== true)
+          .map(registration => registration.unregister()),
+      );
     });
   }
   if (failures.size > 0) {

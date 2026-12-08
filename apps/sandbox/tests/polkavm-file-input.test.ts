@@ -53,6 +53,7 @@ function fixture(): {
     canvas,
     controls: [],
     hasFileInput: false,
+    grants: () => [],
     pause: vi.fn(),
     retry: vi.fn(),
     launcher: vi.fn(),

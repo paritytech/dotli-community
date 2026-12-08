@@ -60,6 +60,7 @@ import { pageWalletBoot } from '../../account/index.js';
 import { walletSwitch } from '../../account/index.js';
 import { installProfileDebugTrigger } from '../callbacks/Profile.js';
 import { createProfilePresentation } from '../profile/createProfilePresentation.js';
+import { revokeReceivingOnLogout } from '../../receiving/index.js';
 
 /** Dynamic import of the container chunk. */
 const BRIDGE_CHUNK_LOAD = 'bridge.chunk_load';
@@ -92,12 +93,16 @@ const bootRuntime = createCoreRuntimeBoot({
     createHostCallbacks({
       ...options,
       notifications: pageNotifications(),
+      onPermissionCommitted(scope) {
+        bridge.permissionCommitted(scope);
+        void productPermissions.refresh();
+      },
       createAsks:
         pageRole.get() === 'signin-window'
           ? getWindowAsks
           : createPromptAsks({
               prompts: hostPrompts,
-              permissions: { registry: pagePermissions, product: productPermissions },
+              permissions: { registry: pagePermissions },
               browser: browserPermissions,
             }),
     }),
@@ -207,6 +212,7 @@ const pageSignOut = createPageSignOut({
   cores: bridge.core,
   session: sessionState,
   leaveLocalWallet: forget => walletSwitch.usePolkadotApp(forget),
+  revokeReceiving: revokeReceivingOnLogout,
   // Read per sign-out, as the page's role may be chosen after this is built.
   forgetGrants: () => (isSiteGrantForgotten(pageRole.get()) ? siteGrants.forgetAll() : Promise.resolve()),
   wallet: siteWallet,

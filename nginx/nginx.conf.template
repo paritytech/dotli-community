@@ -130,6 +130,7 @@ server {
 
     include /etc/nginx/snippets/dotli-assets-host.conf;
     include /etc/nginx/snippets/dotli-sw-host.conf;
+    include /etc/nginx/snippets/dotli-receiving-proxy.conf;
     include /etc/nginx/snippets/dotli-session-file.conf;
 
     ${SENTRY}set $sentry_ingest  "${SENTRY_INGEST}";

@@ -26,6 +26,7 @@ export default defineConfig([
         '@dotli/sandbox-wire',
         '@dotli/truapi-debug',
         '@parity/polkavm-browser-runtime',
+        '@parity/truapi',
         '@dotli/shared',
         '@dotli/ui',
         '@config/eslint',
@@ -50,6 +51,29 @@ export default defineConfig([
     {
       regex: '^@parity/polkavm-browser-runtime/(?!file-input-router$)',
       message: 'Only the public file input router is bundled by the sandbox.',
+    },
+    {
+      regex: '^@parity/truapi$',
+      allowImportNames: [
+        'decodeWireMessage',
+        'encodeWireMessage',
+        'MESSAGE_TYPE_REQUEST',
+        'MESSAGE_TYPE_RESPONSE',
+        'TRUAPI_CODEC_VERSION',
+        'VersionedHostHandshakeRequest',
+        'VersionedHostJamPeerTransportDialError',
+        'VersionedHostJamPeerTransportDialRequest',
+        'VersionedHostJamPeerTransportDialResponse',
+        'VersionedHostJamPeerTransportEventsRequest',
+        'VersionedRemotePermissionError',
+        'VersionedRemotePermissionRequest',
+        'VersionedRemotePermissionResponse',
+      ],
+      message: 'Only the wire envelope and the codecs needed for JAM peer consent cross into the sandbox.',
+    },
+    {
+      regex: '^@parity/truapi/(?!jam-peer-transport$|scale$|wire-table$)',
+      message: 'Only the execution-local JAM session and its wire helpers run in the sandbox.',
     },
   ]),
 ]);

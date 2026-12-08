@@ -37,8 +37,8 @@ type Params = {
   signal: AbortSignal;
   prompts: Pick<HostPrompts, 'askBrowserBlock'>;
   browser: Pick<BrowserPermissions, 'read' | 'request'>;
-  /** Stores the denial when the user restricts the product. */
-  record: ProductPermissions['recordPromptDecision'];
+  /** Stores host-owned denials. A core-owned prompt returns the denial for the core to commit. */
+  record?: ProductPermissions['recordPromptDecision'];
 };
 
 /**
@@ -76,7 +76,7 @@ export async function resolveBrowserBlock({
     });
     switch (answer) {
       case 'restrict':
-        await record({ label, name: permission, decision: 'denied', signal });
+        await record?.({ label, name: permission, decision: 'denied', signal });
         return 'restricted';
       case 'dismissed':
         return 'kept';
