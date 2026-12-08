@@ -18,7 +18,13 @@ import { getActiveServicesConfig } from '@dotli/config';
 import { getHostChainProvider } from '../../chains/index.js';
 import { loadPolkadotApi } from '../../../kit/lazy.js';
 import { readNetworkLiteUsername } from './createLiteUsernameRefresh.js';
-import { identityKeypair, indexBytes, junctionChainCode, type Sr25519Pair } from './local-wallet-keys.js';
+import {
+  identityKeypair,
+  indexBytes,
+  junctionChainCode,
+  personhoodProductId,
+  type Sr25519Pair,
+} from './local-wallet-keys.js';
 
 /** What the People pallet accepts as a lite base: the backend appends the digits. */
 export const LITE_USERNAME_BASE = /^[a-z]{6,29}$/;
@@ -208,7 +214,10 @@ export type LiteRegistrationInput = {
 export async function liteRegistrationBody(input: LiteRegistrationInput): Promise<string> {
   const { entropy, keys, base, verifier, signedAt } = input;
   await initVerifiable();
-  const domain = keyedHash(keyedHash(entropy, RING_VRF_ROOT_KEY), junctionChainCode(`peopl.${input.networkSuffix}`));
+  const domain = keyedHash(
+    keyedHash(entropy, RING_VRF_ROOT_KEY),
+    junctionChainCode(personhoodProductId(input.networkSuffix)),
+  );
   const vrfEntropy = keyedHash(domain, indexBytes(LITE_PERSON_INDEX));
   const ringVrfKey = decoded(MemberResult.dec(ringVrfMember(vrfEntropy)), 'Ring-VRF member');
   const proofMessage = new Uint8Array([...REGISTER_PREFIX, ...keys.publicKey, ...ringVrfKey]);
