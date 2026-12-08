@@ -5,4 +5,11 @@
 
 export type { TruapiDebugMountModule } from './lazy.js';
 export { loadTruapiDebugMount } from './lazy.js';
-export type { DebugPanelHost, DiagnosticsRow, DiagnosticsSnapshot, DiagnosticsSource, PackageVersion } from './host.js';
+export type {
+  DebugLocalAccount,
+  DebugPanelHost,
+  DiagnosticsRow,
+  DiagnosticsSnapshot,
+  DiagnosticsSource,
+  PackageVersion,
+} from './host.js';

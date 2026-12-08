@@ -36,8 +36,7 @@ type BuildBootParamsParams = {
   create: ReturnType<typeof createFakeRuntimeFactory>;
   /** Where the callbacks record each auth state, none by default. */
   states?: AuthState[];
-  /** Whether the core is still live, true by default. */
-  isLive?: boolean;
+  ended?: AbortSignal;
 };
 
 const PUBLIC_KEY = `0x${'01'.repeat(32)}` as const;
@@ -55,6 +54,10 @@ const HOST_CONFIG = { host: { name: 'Polkadot Web' } } as WebWorkerHostConfig;
 
 class FakeSigningWorker {
   readonly role = 'signing';
+  readonly terminated = vi.fn();
+  terminate(): void {
+    this.terminated();
+  }
 }
 
 function createFakeRuntime({ activate = () => Promise.resolve() }: CreateFakeRuntimeParams = {}) {
@@ -94,18 +97,21 @@ function buildParams(overrides: Partial<LocalWalletCoreBootParams> = {}): LocalW
     loadSigningWorker: () => Promise.resolve({ default: FakeSigningWorker as unknown as new () => Worker }),
     refreshLiteUsername: () => Promise.resolve(undefined),
     reportFailure: vi.fn(),
+    acquireOwnership: () => Promise.resolve(new AbortController().signal),
     ...overrides,
   };
 }
 
 /** One core to boot over `create`, with the test wallet and host config. */
-function buildBootParams({ create, states = [], isLive = true }: BuildBootParamsParams) {
+function buildBootParams({ create, states = [], ended }: BuildBootParamsParams) {
+  const lifecycle = new AbortController();
+  onTestFinished(() => lifecycle.abort());
   return {
     create,
-    callbacks: createRecordingCallbacks(states),
+    callbacks: () => createRecordingCallbacks(states),
     hostConfig: HOST_CONFIG,
     wallet: WALLET,
-    isLive: () => isLive,
+    ended: ended ?? lifecycle.signal,
   };
 }
 
@@ -180,15 +186,30 @@ describe('local wallet core', () => {
   it('As a local wallet user whose core is gone before my new name arrives, I boot it and am not activated again', async () => {
     // Given a network that holds a new name
     const runtimes: FakeRuntime[] = [];
-    const renamed = Promise.resolve('bob.7');
-    const boot = createLocalWalletCoreBoot(buildParams({ refreshLiteUsername: () => renamed }));
+    const renamed = createDeferred<string>();
+    const boot = createLocalWalletCoreBoot(buildParams({ refreshLiteUsername: () => renamed.promise }));
+    const ended = new AbortController();
 
-    // When a core that is already gone boots and the new name arrives
-    await boot(buildBootParams({ create: createFakeRuntimeFactory({ runtimes }), isLive: false }));
-    await renamed;
+    // When the runtime ends while the name read is in flight
+    await boot(buildBootParams({ create: createFakeRuntimeFactory({ runtimes }), ended: ended.signal }));
+    ended.abort();
+    renamed.resolve('bob.7');
+    await renamed.promise;
 
     // Then the core is activated once
     expect(runtimes[0]?.activateLocalSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops the signing worker as soon as this tab gives up its lease', async () => {
+    const runtimes: FakeRuntime[] = [];
+    const owner = new AbortController();
+    const boot = createLocalWalletCoreBoot(buildParams({ acquireOwnership: () => Promise.resolve(owner.signal) }));
+    const create = createFakeRuntimeFactory({ runtimes });
+    await boot(buildBootParams({ create }));
+    const signingWorker = create.mock.calls[0]?.[0] as unknown as FakeSigningWorker;
+    owner.abort();
+    expect(signingWorker.terminated).toHaveBeenCalledTimes(1);
+    expect(runtimes[0]?.dispose).toHaveBeenCalledTimes(1);
   });
 
   it('As a local wallet user on a page with two cores, I change my username once and both cores are activated again', async () => {

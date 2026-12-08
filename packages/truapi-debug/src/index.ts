@@ -6,3 +6,14 @@ export { debugBus } from './debugBus.js';
 export type { DebugMode, DebugModePage } from './debugMode.js';
 export { getDebugModeUrl, isDebugModeOn, leaveDebugMode, resolveDebugMode } from './debugMode.js';
 export type { DotliDebugEvent, TruapiDebugMessageEvent } from './dotliDebugTypes.js';
+export {
+  formatAuthorization,
+  formatChainTime,
+  formatInteger,
+  formatTokenBalance,
+  type AllowanceObservation,
+  type AllowanceResult,
+  type BulletinQuota,
+  type PgasBalanceSnapshot,
+  type WalletAllowanceSnapshot,
+} from './wallet-allowances.js';

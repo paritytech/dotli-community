@@ -32,6 +32,7 @@ export type CoreCallbacksParams = {
    * the session in memory for a core on the local wallet, so it wins over `core.sessionInMemory`.
    */
   sessionInMemory: boolean;
+  localSigner?: boolean;
 };
 
 /**
@@ -56,6 +57,7 @@ export function createHostCallbacks({
   core,
   getProductId,
   sessionInMemory,
+  localSigner = false,
   notifications,
   createAsks,
 }: Params): RequiredHostCallbacks {
@@ -87,7 +89,7 @@ export function createHostCallbacks({
     theme: { subscribeTheme: createThemeSubscribe() },
     locale: { subscribeLocale: createLocaleSubscribe() },
     preimage: createPreimageAdapters(label),
-    chain: { connect: createChainConnect() },
+    chain: { connect: createChainConnect({ localSigner, lifetime: core.ended }) },
     // Always served, since the core serves game calls to the game product alone.
     game: createGameAdapters({ label, scheduler: notifications }),
     // Always served, since the core denies chat calls on non-Chat executions and without a session.

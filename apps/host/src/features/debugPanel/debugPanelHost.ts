@@ -14,19 +14,23 @@ import { authState } from '../account/index.js';
 import { pageDiagnostics } from './createPageDiagnostics.js';
 import { productState } from '../page/index.js';
 import { walletModeState } from '../account/index.js';
+import { loadDebugLocalAccount, testAccountEnabled } from '../account/index.js';
 
 type Params = {
   /** The frame layout the panel's dock takes its room from. */
   layout: Pick<ProductFrameLayout, 'setDockInset'>;
+  localAccount: DebugPanelHost['localAccount'];
 };
 
 /** Builds the page as the debug panel reads it, with the panel's dock reserved on `layout`. */
-export function createDebugPanelHost({ layout }: Params): DebugPanelHost {
+export function createDebugPanelHost({ layout, localAccount }: Params): DebugPanelHost {
   return {
     product: productState.store,
     auth: authState.store,
     walletMode: walletModeState.store,
     walletSwitch: { importPhrase: authControl.importPhrase, usePolkadotApp: authControl.logout },
+    testAccountEnabled,
+    localAccount,
     diagnostics: pageDiagnostics,
     archive: cid => hostArchiveReader.read(cid),
     contentInsets: { top: 'var(--content-top)', bottom: 'var(--content-bottom)' },
@@ -39,4 +43,6 @@ export function createDebugPanelHost({ layout }: Params): DebugPanelHost {
 }
 
 /** The page's, docked on the page's product frame layout. */
-export const debugPanelHost = createDebugPanelHost({ layout: productFrameLayout });
+export async function loadDebugPanelHost(): Promise<DebugPanelHost> {
+  return createDebugPanelHost({ layout: productFrameLayout, localAccount: await loadDebugLocalAccount() });
+}

@@ -32,10 +32,11 @@ RUN if [ -n "${RELEASE_VERSION:-}" ]; then node scripts/setVersion.ts "$RELEASE_
  && npm run build:prod
 
 FROM nginx:alpine@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72
-ENV DOMAIN=localhost WEBROOT=/srv/dotli PORT=5173
+# The image exports the container's nameservers for the identity proxy rather than assuming Docker's embedded DNS.
+ENV DOMAIN=localhost WEBROOT=/srv/dotli PORT=5173 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
-# jq: the entrypoint validates the runtime network config before nginx starts.
-RUN apk add --no-cache jq
+# jq validates the runtime network config before nginx starts; CA roots verify the identity backend upstream.
+RUN apk add --no-cache jq ca-certificates
 
 COPY --from=build /src/apps/host/dist     /srv/dotli/host
 COPY --from=build /src/apps/sandbox/dist  /srv/dotli/app

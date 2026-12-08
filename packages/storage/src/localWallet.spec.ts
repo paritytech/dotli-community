@@ -172,6 +172,20 @@ describe('local wallet record', () => {
     expect(await store.load()).toMatchObject({ entropy: OTHER_ENTROPY, identity: null });
   });
 
+  it('does not overwrite the account that another tab saved first', async () => {
+    await store.save(ENTROPY, null);
+    expect(await store.saveNew(OTHER_ENTROPY, null)).toBe(false);
+    expect(await store.load()).toMatchObject({ entropy: ENTROPY, identity: null });
+  });
+
+  it('does not attach an old account’s name to a replacement account', async () => {
+    await store.save(ENTROPY, null);
+    const previous = await store.load();
+    await store.save(OTHER_ENTROPY, null);
+    expect(await store.updateIdentityIf(IDENTITY, previous?.version ?? new Uint8Array())).toBe(false);
+    expect(await store.load()).toMatchObject({ entropy: OTHER_ENTROPY, identity: null });
+  });
+
   it('As a page dropping a dead wallet, I keep the same phrase imported again after my read', async () => {
     // Given a wallet the page read, imported again since
     await store.save(ENTROPY, null);

@@ -19,6 +19,7 @@ export type { LocalWalletBoot } from './session/createWalletBoot.js';
 export { walletSwitch } from './session/createWalletSwitch.js';
 export { getLocalSessionUiState } from './session/getLocalSessionUiState.js';
 export { listenForSiteWalletChange } from './session/listenForLocalWalletChange.js';
+export { walletPause, type WalletPauseReason } from './session/localSignerOwnership.js';
 export type { BootLocalWalletCore } from './session/localWalletCore.js';
 export type { PageRole } from './session/pageRole.js';
 export {
@@ -36,6 +37,13 @@ export { reconcilePage, reconcileWithPresence } from './session/restoreRule.js';
 export type { SignInFlag } from './session/signInFlag.js';
 export { createNonOwnerSignInFlag, createOwnerSignInFlag } from './session/signInFlag.js';
 export { siteWallet } from './session/siteWallet.js';
+export { setTestAccountEnabled, testAccountEnabled } from './session/testAccountPreference.js';
+
+/** Debug-only: keep the account proof code out of the shell's normal boot. */
+export async function loadDebugLocalAccount() {
+  const { localAccount } = await import('./session/localWalletDebug.js');
+  return localAccount;
+}
 export type { CoreReport, DotliAuthState, Presence, SessionPresence } from './session/types.js';
 export { reportLocalWalletFailure, reportWalletFailure } from './session/walletFailure.js';
 export { walletModeState } from './session/walletModeState.js';

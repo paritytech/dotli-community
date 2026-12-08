@@ -29,6 +29,7 @@ export type ErrorKind =
   | 'light-client-timeout'
   | 'rpc-timeout'
   | 'sandbox-silent'
+  | 'wallet-owner-busy'
   | 'unknown';
 
 export type ErrorDescription = {
@@ -82,6 +83,16 @@ const MANIFEST_REJECTIONS = {
  * broad match that would mask it.
  */
 const CLASSIFIERS: readonly ((failure: Failure) => ClassifiedError | null)[] = [
+  ({ error }) =>
+    getErrorName(error) === 'LocalWalletOwnerBusyError'
+      ? {
+          kind: 'wallet-owner-busy',
+          title: ERROR_TITLES.WALLET_IN_OTHER_TAB,
+          message: HOST_ERRORS.WALLET_IN_OTHER_TAB,
+          recovery: 'reload',
+          tips: [],
+        }
+      : null,
   // The app's origin never answered, which a blocker or a filtered network causes, not the network the app is on.
   ({ error }) =>
     error instanceof SandboxSilentError

@@ -236,6 +236,11 @@ export function createSharedStore({ frame, rpc, timers = realTimers }: Params) {
        */
       forgetIf: (siteId: SiteId, version: Uint8Array): Promise<boolean> =>
         rpc.request(walletMethods.forgetIf, { siteId, version }),
+      takeOwnership: (siteId: SiteId) => rpc.request(walletMethods.take, { siteId }),
+      releaseOwnership: (siteId: SiteId, lease: string) => rpc.request(walletMethods.release, { siteId, lease }),
+      saveNew: (params: SaveParams) => rpc.request(walletMethods.saveNew, params),
+      updateIdentityIf: (siteId: SiteId, version: Uint8Array, identity: LocalWalletIdentity) =>
+        rpc.request(walletMethods.identityIf, { siteId, version, identity }),
     },
   };
 }

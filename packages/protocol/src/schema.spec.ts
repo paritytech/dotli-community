@@ -265,6 +265,7 @@ const cases: Cases = {
       values: [
         { tag: 'session', value: siteKeyValue },
         { tag: 'wallet', value: { siteId: siteKey.siteId } },
+        { tag: 'walletOwnerRevoked', value: { siteId: siteKey.siteId, lease: 'old-lease' } },
       ],
       interrupts: [ok()],
     }),
@@ -305,6 +306,20 @@ const cases: Cases = {
     forget: createRequestCase(wallet.forget, { request: { siteId: 'app.dot' }, responses: [ok()] }),
     forgetIf: createRequestCase(wallet.forgetIf, {
       request: { siteId: 'app.dot', version: Uint8Array.of(9, 8, 7) },
+      responses: [ok(true), ok(false)],
+    }),
+    take: createRequestCase(wallet.take, { request: { siteId: 'app.dot' }, responses: [ok('lease')] }),
+    release: createRequestCase(wallet.release, { request: { siteId: 'app.dot', lease: 'lease' }, responses: [ok()] }),
+    saveNew: createRequestCase(wallet.saveNew, {
+      request: { siteId: 'app.dot', entropy: Uint8Array.of(9, 8, 7), identity: null },
+      responses: [ok(true), ok(false)],
+    }),
+    identityIf: createRequestCase(wallet.identityIf, {
+      request: {
+        siteId: 'app.dot',
+        version: Uint8Array.of(7),
+        identity: { identityAccountId: '5Grwva', liteUsername: 'alice' },
+      },
       responses: [ok(true), ok(false)],
     }),
   },

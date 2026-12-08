@@ -71,8 +71,13 @@ export function createCoreRuntimeBoot({
       }
       return productId;
     }
-    const createCoreCallbacks = (local: boolean): WebWorkerHostCallbacks =>
-      createCallbacks({ core, getProductId, sessionInMemory: local || core.sessionInMemory });
+    const createCoreCallbacks = (local: boolean, ended = core.ended): WebWorkerHostCallbacks =>
+      createCallbacks({
+        core: ended === core.ended ? core : { ...core, ended },
+        getProductId,
+        sessionInMemory: local || core.sessionInMemory,
+        localSigner: local,
+      });
     // The wallet read, the host chunk and the stack load in parallel, so a Polkadot App boot waits on whichever is
     // slowest. The worker wrapper fetches its worker script only when constructed, so local mode pays nothing for it.
     const [wallet, { createWebWorkerPairingHostRuntime, HostWorker }, stack] = await Promise.all([
@@ -85,10 +90,10 @@ export function createCoreRuntimeBoot({
       const { bootLocalWalletCore } = await loadLocalWalletCore();
       const runtime = await bootLocalWalletCore({
         create: createWebWorkerPairingHostRuntime,
-        callbacks: createCoreCallbacks(true),
+        callbacks: lifetime => createCoreCallbacks(true, lifetime),
         hostConfig,
         wallet,
-        isLive: () => !core.ended.aborted,
+        ended: core.ended,
       });
       productId = await parseProductId(runtime, core.product);
       report.log.event('wallet core booted', { local: true });

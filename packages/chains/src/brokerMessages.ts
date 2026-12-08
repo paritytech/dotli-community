@@ -9,6 +9,10 @@ import {
   CHAIN_HEAD_FOLLOW,
   CHAIN_HEAD_FOLLOW_EVENT,
   CHAIN_HEAD_UNFOLLOW,
+  LEGACY_SUBMIT_AND_WATCH,
+  LEGACY_UNWATCH,
+  LEGACY_WATCH_EVENT,
+  LEGACY_TERMINAL_WATCH_EVENTS,
   STATEMENT_SUBSCRIBE,
   STATEMENT_UNSUBSCRIBE,
   SUBMIT_AND_WATCH,
@@ -98,6 +102,7 @@ export const TOKEN_METHODS = new Map<string, string>([
   [CHAIN_HEAD_FOLLOW, CHAIN_HEAD_UNFOLLOW],
   [TRANSACTION_BROADCAST, TRANSACTION_STOP],
   [SUBMIT_AND_WATCH, UNWATCH],
+  [LEGACY_SUBMIT_AND_WATCH, LEGACY_UNWATCH],
   [STATEMENT_SUBSCRIBE, STATEMENT_UNSUBSCRIBE],
 ]);
 export const RELEASE_METHODS = new Set<string>(TOKEN_METHODS.values());
@@ -160,7 +165,12 @@ export function getReleaseResult(method: string): unknown {
 }
 
 /** Whether `event` ends its subscription on the node's side, so nothing is sent upstream to end it again. */
-export function isSubscriptionEnd(method: unknown, event: unknown): boolean {
+export function isSubscriptionEnd(method: unknown, result: unknown): boolean {
+  if (method === LEGACY_WATCH_EVENT) {
+    const kind = typeof result === 'string' ? result : isRecord(result) ? Object.keys(result)[0] : undefined;
+    return kind !== undefined && LEGACY_TERMINAL_WATCH_EVENTS.has(kind);
+  }
+  const event = isRecord(result) ? result['event'] : undefined;
   if (event === 'stop') {
     return true;
   }

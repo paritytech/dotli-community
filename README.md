@@ -183,6 +183,10 @@ With `E2E_ORIGIN` set, `npm run test:e2e` from `apps/host` needs no build and st
 
 - **Debug panel:** auto-mounts collapsed on `paseoli.dev` and `npm run preview:debug`. The choice lasts for the tab.
   `?debug=off` ends it. See [the panel's README](packages/truapi-debug-ui/README.md).
+- **Test accounts:** in **Settings**, under **Advanced**, enable **Test account creation**. Then open the debug panel's
+  **Wallet** tab. Back up the recovery phrase before saving. The most recent tab to open the account can use it. Return
+  to an earlier tab and interact with it to move the account back. The panel can check or claim a username on supported
+  test networks and read the open app's usage and allowances.
 - **Sandbox checker:** logs network, worker, storage, iframe and wallet API calls, and lets them through. It is not in
   production builds.
 

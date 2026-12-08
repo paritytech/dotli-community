@@ -94,6 +94,11 @@ On success the last line is `Provisioning complete for ENV=<env>.` and the site 
 - To renew a certificate by hand, `make renew-cert ENV=<env>`, or run the **Renew certificate** workflow the same way.
   certbot renews only when the cert is within 30 days of expiry, and nginx reloads so it serves the new one.
 
+The identity proxy lets the local account in the debug panel check and claim a test-network username. To roll out the
+proxy with the host build on `paseoli.dev` or `paseo.fyi`, opt in with `DEPLOY_NGINX=true` in the corresponding Actions
+environment. The deployment installs per-site nginx snippets and checks the public attester endpoint. Roll out nginx on
+`paseo.fyi` only through its integration branch's full deployment, not the manual nginx workflow.
+
 ## Checking what is deployed
 
 Every origin serves its own build's `host_version.json` at the root:

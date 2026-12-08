@@ -519,7 +519,7 @@ export function createChainBroker({ provider, warn = createBrokerWarner() }: Par
 
     // Released before anyone hears the final event, as a stopped follow is, so a release sent from inside that
     // delivery is answered locally instead of going upstream for a subscription the node already ended.
-    const ends = isRecord(eventResult) && isSubscriptionEnd(message.method, eventResult['event']);
+    const ends = isSubscriptionEnd(message.method, eventResult);
     if (ends) {
       logBrokerTraffic(`Token ended by upstream: ${upstreamToken}`);
       for (const { localToken } of owners) {
