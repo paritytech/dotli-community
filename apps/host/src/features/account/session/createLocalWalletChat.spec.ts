@@ -10,6 +10,11 @@ import * as config from '@dotli/config';
 import { createDeferred } from '@dotli/shared';
 import { createLocalWalletChat } from './createLocalWalletChat.js';
 import type { LocalWalletBoot } from './createWalletBoot.js';
+import {
+  profileDisclosureKey as PROFILE_DISCLOSURE,
+  profileStorageAddresses,
+  stackRecordKey,
+} from './profileStorageAddresses.fake.js';
 
 const custody = vi.hoisted(() => ({
   operations: [] as CoreCustodyOperation[],
@@ -68,12 +73,7 @@ const CHAT_ACCESS = {
   tag: 'PermissionAuthorization',
   value: { scope: 'echat.paseo', request: { tag: 'ChatAuthority' } },
 } satisfies CoreStorageKey;
-const PROFILE_DISCLOSURE = { tag: 'ProfileDisclosure', value: PURSE.value } satisfies CoreStorageKey;
-const PROFILE_KEYS = [
-  PROFILE_DISCLOSURE,
-  { tag: 'ProfileReferencesReceived', value: { ...PURSE.value, productId: 'echat.paseo' } },
-  { tag: 'ProfilePersonalReferencesReceived', value: PURSE.value },
-] satisfies CoreStorageKey[];
+const PROFILE_KEYS = profileStorageAddresses.map(({ key }) => key);
 
 function memoryKey(key: CoreStorageKey): string {
   return bytesToHex(encodeCoreStorageKey(key));
@@ -196,41 +196,57 @@ describe('native Chat beside the local wallet core', () => {
     expect(await chatPage.coreStorage(memoryStorage()).readCoreStorage(disclosure)).toEqual(new Uint8Array([6]));
   });
 
-  it.each(PROFILE_KEYS)('As a returning person, I keep my $tag across product pages after upgrading', async key => {
-    // Given
-    const legacy = memoryStorage();
-    const bytes = new Uint8Array([7, 8, 9]);
-    await legacy.writeCoreStorage(key, bytes);
-    const earlierPage = openChat();
-    expect(await earlierPage.coreStorage(memoryStorage()).readCoreStorage(key)).toBeUndefined();
+  it.each(profileStorageAddresses)(
+    'As a returning person, I keep my $key.tag across product pages after upgrading',
+    async ({ key, custodySlot, wireTag }) => {
+      // Given a legacy origin-local value and an earlier page that has no copy
+      const legacy = memoryStorage();
+      const bytes = new Uint8Array([7, 8, 9]);
+      await legacy.writeCoreStorage(key, bytes);
+      const earlierPage = openChat();
+      expect(await earlierPage.coreStorage(memoryStorage()).readCoreStorage(key)).toBeUndefined();
 
-    // When
-    const firstPage = openChat();
-    // Then
-    expect(await firstPage.coreStorage(legacy).readCoreStorage(key)).toEqual(bytes);
-    expect(await legacy.readCoreStorage(key)).toBeUndefined();
+      // When the owner page reads with the new typed key
+      const firstPage = openChat();
+      expect(bytesToHex(encodeCoreStorageKey(key))).toBe(`0x${wireTag}${custodySlot.slice(2)}`);
+      expect(await firstPage.coreStorage(legacy).readCoreStorage(key)).toEqual(bytes);
 
-    const otherPage = openChat();
-    expect(await otherPage.coreStorage(memoryStorage()).readCoreStorage(key)).toEqual(bytes);
-  });
+      // Then the deployed keys that bind the custody ciphertext and its retirement marker are unchanged
+      expect(custody.records.get(custodySlot)).toEqual(bytes);
+      expect(custody.records.get(`ff${custodySlot}`)).toEqual(Uint8Array.of(1));
+      expect(custody.records.size).toBe(2);
+      expect(await legacy.readCoreStorage(key)).toBeUndefined();
+      const otherPage = openChat();
+      expect(await otherPage.coreStorage(memoryStorage()).readCoreStorage(key)).toEqual(bytes);
+    },
+  );
 
-  it.each(PROFILE_KEYS)('As a person, I keep newer $tag state and stale copies cannot undo a withdrawal', async key => {
-    // Given
-    const chat = openChat();
-    const newer = chat.coreStorage(memoryStorage());
-    await newer.writeCoreStorage(key, new Uint8Array([9]));
-    const stale = memoryStorage();
-    await stale.writeCoreStorage(key, new Uint8Array([1]));
-    // When
-    expect(await chat.coreStorage(stale).readCoreStorage(key)).toEqual(new Uint8Array([9]));
+  it.each(profileStorageAddresses)(
+    'As a person, I keep newer $key.tag state and stale copies cannot undo a withdrawal',
+    async ({ key, custodySlot }) => {
+      // Given the deployed custody address and an old copy in another origin
+      const chat = openChat();
+      const base = memoryStorage();
+      await base.writeCoreStorage(stackRecordKey, Uint8Array.of(0xa1));
+      const newer = chat.coreStorage(base);
+      const bytes = Uint8Array.of(9);
+      custody.records.set(custodySlot, bytes);
+      const stale = memoryStorage();
+      await stale.writeCoreStorage(key, Uint8Array.of(1));
 
-    await newer.clearCoreStorage(key);
-    const anotherOrigin = memoryStorage();
-    await anotherOrigin.writeCoreStorage(key, new Uint8Array([2]));
-    // Then
-    expect(await chat.coreStorage(anotherOrigin).readCoreStorage(key)).toBeUndefined();
-    expect(await anotherOrigin.readCoreStorage(key)).toBeUndefined();
-  });
+      // When I read the current data and then withdraw it
+      expect(await chat.coreStorage(stale).readCoreStorage(key)).toEqual(bytes);
+      await newer.clearCoreStorage(key);
+      const anotherOrigin = memoryStorage();
+      await anotherOrigin.writeCoreStorage(key, Uint8Array.of(2));
+
+      // Then only the deployed tombstone survives, no stale copy returns, and the stack record stays local
+      expect(await chat.coreStorage(anotherOrigin).readCoreStorage(key)).toBeUndefined();
+      expect(await anotherOrigin.readCoreStorage(key)).toBeUndefined();
+      expect([...custody.records]).toEqual([[`ff${custodySlot}`, Uint8Array.of(1)]]);
+      expect(await newer.readCoreStorage(stackRecordKey)).toEqual(Uint8Array.of(0xa1));
+    },
+  );
 
   it('As a returning person, I can retry a failed profile read without losing my old data', async () => {
     // Given

@@ -1,15 +1,15 @@
-import type { GenericError } from "@parity/truapi";
+import type { GenericError, ProductId } from "@parity/truapi";
 import type { RequiredHostCallbacks } from "./host-callbacks.js";
 import type { ChainConnect, HopConnect } from "../runtime.js";
 /**
  * Byte-oriented callback surface the WASM core invokes. Members of an
  * optional capability are absent when the host omits the capability;
- * the core then answers the matching product calls with `Unsupported`.
+ * the core then applies that capability's absence behavior.
  */
 export interface RawCallbacks {
     authStateChanged(state: Uint8Array): void;
     chainConnect: ChainConnect;
-    createChatRoom?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
+    createChatRoom?(product: Uint8Array, roomId: string, request: Uint8Array): Promise<Uint8Array>;
     registerChatBot?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
     postChatMessage?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
     setChatRoomFooter?(product: Uint8Array, request: Uint8Array): Promise<void>;
@@ -17,13 +17,14 @@ export interface RawCallbacks {
     nativeCoinage?(request: Uint8Array): Promise<Uint8Array>;
     contacts?(lookup: Uint8Array): Promise<Uint8Array>;
     pickContact?(product: Uint8Array): Promise<Uint8Array>;
+    contactUsernames?(product: Uint8Array): Promise<Uint8Array>;
     pickContacts?(product: Uint8Array, selection: Uint8Array): Promise<Uint8Array>;
     placeContactLabels?(product: Uint8Array, placed: Uint8Array): Promise<boolean>;
     readCoreStorage(key: Uint8Array): Promise<Uint8Array | null | undefined>;
     writeCoreStorage(key: Uint8Array, value: Uint8Array): Promise<void>;
     clearCoreStorage(key: Uint8Array): Promise<void>;
+    transactionExtensionVersions(): Promise<Uint8Array>;
     featureSupported(request: Uint8Array): Promise<Uint8Array>;
-    supportedChains(): Promise<Uint8Array>;
     scheduleGameReminder?(product: Uint8Array, startsAt: bigint): Promise<void>;
     cancelGameReminder?(product: Uint8Array): Promise<void>;
     allowedHopEndpoints(bulletinGenesisHash: Uint8Array): Promise<Uint8Array>;
@@ -52,6 +53,7 @@ export interface RawCallbacks {
     read(key: string): Promise<Uint8Array | null | undefined>;
     write(key: string, value: Uint8Array): Promise<void>;
     clear(key: string): Promise<void>;
+    clearProduct(productId: ProductId): Promise<void>;
     subscribeStorage(key: string, sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
     presentProfile?(product: Uint8Array, request: Uint8Array): Promise<void>;
     presentContactProfile?(product: Uint8Array, presented: Uint8Array): Promise<void>;

@@ -1,17 +1,24 @@
+import type { ProductId } from "@parity/truapi";
 import type { Page, FrameLocator } from "@playwright/test";
-import { type ChainStatus, type ChatMessageRecord, type MockHostConfig, type NotificationLogEntry, type PermissionLogEntry, type PermissionPolicy, type PermissionPolicyAlias, type SigningLogEntry, type StatementEntry } from "../web/create-mock-host.js";
+import { type ChainStatus, type ChatMessageRecord, type MockHostConfig, type MockRuntimeConfig, type NotificationLogEntry, type PermissionLogEntry, type PermissionPolicy, type PermissionPolicyAlias, type SigningLogEntry, type StatementEntry } from "../web/create-mock-host.js";
 import type { HostScan } from "../generated/host-callbacks.js";
+import type { HostPaymentStatusSubscribeItem } from "@parity/truapi";
 import type { StatementInput } from "../web/loopback-statements.js";
 export type { StatementEntry } from "../web/create-mock-host.js";
 export type { StatementInput } from "../web/loopback-statements.js";
 export { productAccountAddress } from "./product-account.js";
 export type { ProductAccountQuery } from "./product-account.js";
+import { type NetworkConfig } from "./networks.js";
+export { fromNetworks } from "./networks.js";
+export type { LoopbackStatements, NetworkConfig } from "./networks.js";
+import type { LoginRequestBehavior } from "./login-requests.js";
 export { DEFAULT_CHAIN, DEV_ACCOUNTS, LIVE_CHAINS, PASEO_ASSET_HUB, liveChain, } from "./dev-accounts.js";
 export { DEV_ACCOUNT_NAMES } from "./dev-accounts.js";
 export type { DevAccount, DevAccountName } from "./dev-accounts.js";
 export type { HexString } from "@parity/truapi";
 export type { ChatMessageRecord as ChatMessageLogEntry, NotificationLogEntry, PermissionLogEntry, PermissionPolicy as PermissionBehavior, SigningLogEntry, } from "../web/create-mock-host.js";
 export type { LoginBehavior } from "./host-page.js";
+export type { LoginRequestBehavior } from "./login-requests.js";
 /** Options for {@link createTestHostFixture}. */
 export interface TestHostFixtureOptions {
     /** URL of the product under test. */
@@ -27,10 +34,10 @@ export interface TestHostFixtureOptions {
     /**
      * Chains to serve, in `@parity/host-api-test-sdk`'s `NetworkConfig` shape.
      *
-     * A convenience over spelling out `mock.chainProxies`, `mock.supportedChains`
-     * and `runtimeConfig` separately, which have to agree. The chain's role is
-     * read from the `id` suffix (`-asset-hub`, `-people`, `-bulletin`, else the
-     * relay) and the rest of the id is the network name.
+     * A convenience over spelling out `mock.chainProxies`, `mock.servedChains`
+     * and `runtimeConfig.testStack` separately, which have to agree. The chain's
+     * role is read from the `id` suffix (`-asset-hub`, `-people`, `-bulletin`,
+     * else the relay) and the rest of the id is the network name.
      *
      * Explicit `mock` or `runtimeConfig` values win, so a suite can start here
      * and override one piece.
@@ -56,7 +63,7 @@ export interface TestHostFixtureOptions {
      * signing request whose account is scoped to a different product, so a
      * mismatch surfaces as `PermissionDenied` rather than as a config error.
      */
-    productId?: string;
+    productId?: ProductId;
     /** Behaviour knobs forwarded to the mock host, including `chainProxies`. */
     mock?: MockHostConfig;
     /**
@@ -66,7 +73,7 @@ export interface TestHostFixtureOptions {
      * hash the config declares, so that hash has to be the real one rather than
      * a {@link MOCK_GENESIS} placeholder.
      */
-    runtimeConfig?: Record<string, unknown>;
+    runtimeConfig?: Partial<MockRuntimeConfig>;
     /**
      * Accounts the host can sign as. Defaults to `["alice"]`.
      *
@@ -140,6 +147,13 @@ export interface TestHostFixtureOptions {
      * `topology: "main-thread"` to read those lines from a test.
      */
     logLevel?: string;
+    /**
+     * Product storage the host holds before the product loads, by the product's
+     * own keys, stored as UTF-8. Use it for state a product reads once at
+     * startup, which `seedProductStorage` can land too late for. A reload of
+     * the host page and `reset()` both start from it again.
+     */
+    productStorage?: Record<string, string>;
     /** How long to wait for the host page to publish its control surface. */
     readyTimeoutMs?: number;
 }
@@ -180,6 +194,14 @@ export interface TestHost {
      */
     findProductStorage(key: string): Promise<Uint8Array | undefined>;
     /**
+     * Store `value` under the product's own `key`, where the core will read it,
+     * as an entry persisted from an earlier session would be. It reaches a
+     * product that subscribes to the key or reads it afterwards, not a read the
+     * product already made at startup; boot-time state goes in `productStorage`.
+     * A string is stored as UTF-8.
+     */
+    seedProductStorage(key: string, value: Uint8Array | string, productId?: ProductId): Promise<void>;
+    /**
      * The SS58 address of a product account, at the prefix the core mandates.
      *
      * A product account is derived from the active session's root, so this
@@ -194,7 +216,7 @@ export interface TestHost {
      * rendering by decoding both, and pass this to a faucet or a transfer as it
      * stands.
      */
-    getProductAccountAddress(productId?: string, index?: number): Promise<string | undefined>;
+    getProductAccountAddress(productId?: ProductId, index?: number): Promise<string | undefined>;
     /**
      * The value the product stored under `key`, decoded as UTF-8.
      *
@@ -208,6 +230,21 @@ export interface TestHost {
     setTheme(variant: string): Promise<void>;
     /** Set the next scan's answer. Throws unless created with a `scanner` answer. */
     setScanAnswer(answer: HostScan): Promise<void>;
+    /**
+     * Open the product at `link`, a path with an optional query and hash such
+     * as `/notes/1?view=raw#top`, as a link opened from outside the product
+     * would. The host page loads again with the fixture's configuration, so the
+     * host starts fresh: only state the configuration carries, such as
+     * `productStorage`, is there again.
+     */
+    openDeepLink(link: string): Promise<void>;
+    /**
+     * Confirm or decline reviews, such as a signature, from now on. One test
+     * can decline a signature without a fixture booted with
+     * `confirmUserActions: false`. A permission the core has cached keeps its
+     * answer.
+     */
+    setConfirmUserActions(confirm: boolean): Promise<void>;
     getIsAuthenticated(): Promise<boolean>;
     getChainStatus(): Promise<ChainStatus>;
     getConnectionStatus(): Promise<ChainStatus>;
@@ -286,7 +323,10 @@ export interface TestHost {
      * against that surface is still valid here.
      */
     dispose(): Promise<void>;
-    /** Set the spendable balance. Always throws; payments are unimplemented. */
+    /**
+     * Set the spendable balance. Always throws: this host cannot serve
+     * payments, and answers every payment call `Unsupported`.
+     */
     setPaymentBalance(amount: bigint): Promise<never>;
     /** Payment operations the product performed. Always throws; see above. */
     getPaymentLog(): Promise<never>;
@@ -294,8 +334,12 @@ export interface TestHost {
     clearPaymentLog(): Promise<never>;
     /** How top-ups resolve. Always throws; see above. */
     setPaymentTopUpBehavior(behavior: unknown): Promise<never>;
-    /** Force a payment's status. Always throws; see above. */
-    simulatePaymentStatus(paymentId: string, status: {
+    /**
+     * Force the status of the payment with this 32-byte id. Always throws; see
+     * above. The string id and loose status are `@parity/host-api-test-sdk`'s
+     * shapes, still accepted so a suite written against it type-checks.
+     */
+    simulatePaymentStatus(id: Uint8Array | string, status: HostPaymentStatusSubscribeItem | {
         tag: string;
         value?: string;
     }): Promise<never>;
@@ -316,22 +360,16 @@ export interface TestHost {
      */
     injectChatAction(action: unknown): Promise<void>;
     /**
-     * Change the login behaviour after boot.
-     *
-     * Always throws, and says what to do instead: the host page reads it once at
-     * start, so it is a `loginBehavior` option on `createTestHostFixture`.
+     * Answer a product's login request while the host is signed out, as a user
+     * would on a real host. `"success"` signs in `account`, or the first account
+     * when none is named, and the product gets `Success`. `"reject"` answers
+     * `Rejected`. Unset, a signed-out host answers `Rejected`, and a signed-in
+     * one answers `AlreadyConnected` either way, as does a second request made
+     * while the first is signing in. A withdrawn request gets `Cancelled`.
+     * `reset` unsets it. Whether the host starts signed in is the
+     * `loginBehavior` fixture option.
      */
-    setLoginBehavior(behavior: "auto" | "manual"): Promise<never>;
-}
-/** One chain, in `@parity/host-api-test-sdk`'s shape. */
-export interface NetworkConfig {
-    /** e.g. `paseo-asset-hub`; the suffix names the chain's role. */
-    id: string;
-    name?: string;
-    genesisHash: string;
-    rpcUrl: string;
-    tokenSymbol?: string;
-    tokenDecimals?: number;
+    setLoginBehavior(behavior: LoginRequestBehavior, account?: string): Promise<void>;
 }
 /**
  * The product-storage entry `key` names, or `undefined` when nothing holds it.
@@ -343,31 +381,6 @@ export interface NetworkConfig {
  * through the core's namespacing.
  */
 export declare function productStorageEntry(stored: Record<string, Uint8Array>, key: string): Uint8Array | undefined;
-/**
- * Whether the loopback statement store is served, and on whose say-so.
- *
- * `"default"` is the store turned on because allocation is granted rather than
- * because a suite named it. The distinction decides what happens when no
- * declared proxy can carry the store: a suite that asked for it is told, a
- * suite that never mentioned it gets no store and builds.
- */
-export type LoopbackStatements = boolean | "default";
-/**
- * Expand `networks` into the three settings that have to agree.
- *
- * A single proxy carries no genesis hash: an unhashed proxy takes every
- * request, so routing survives a chain reset while only the DECLARED hash --
- * which the product checks against its descriptor bundle -- needs re-pinning.
- *
- * Several proxies have to be hashed, because an unhashed one would answer the
- * other chain's requests too. That is not hypothetical: with a hub and a People
- * chain both unhashed, the hub took the People reads and allowance registration
- * failed looking for personhood collections on a chain that has none.
- */
-export declare function fromNetworks(networks: NetworkConfig[], loopbackStatements?: LoopbackStatements): {
-    mock: Pick<MockHostConfig, "chainProxies" | "supportedChains">;
-    runtimeConfig: Record<string, unknown>;
-};
 /**
  * Build the `testHost` fixture.
  *

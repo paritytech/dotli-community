@@ -6,6 +6,7 @@
 import { createSandboxBlockRelay, type SandboxBlockRelay } from '@dotli/bitswap';
 import { loadVerify } from '@dotli/content';
 import { createReporter } from '@dotli/metrics';
+import { getProtocolClient } from '@dotli/protocol';
 import { blockCache as pageBlockCache, type CachedCid } from '@dotli/storage';
 import { debugBus } from '@dotli/truapi-debug';
 import { runWhenIdle } from '@dotli/ui';
@@ -84,7 +85,7 @@ export async function openProduct(route: ProductToOpen, shell: Shell): Promise<v
     recents: recentLabels,
     failureScreen: loadFailureScreen,
     updateReload,
-    onProtocolVersionMismatch: protocol.frame.subscribeVersionMismatch,
+    onProtocolVersionMismatch: getProtocolClient().frame.subscribeVersionMismatch,
   });
   await loader.load(label);
 }

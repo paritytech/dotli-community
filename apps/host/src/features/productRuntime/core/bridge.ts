@@ -82,6 +82,7 @@ void markHandled(hostRuntime());
 const stackReader = createStackReader();
 const bootRuntime = createCoreRuntimeBoot({
   readWallet: pageWalletBoot.read,
+  preparePermissions: coreStorage.preparePermissions,
   async loadHostRuntime() {
     const { web, HostWorker } = await hostRuntime();
     return { createWebWorkerPairingHostRuntime: web.createWebWorkerPairingHostRuntime, HostWorker };

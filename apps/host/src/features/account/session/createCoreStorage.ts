@@ -225,6 +225,7 @@ export function createCoreStorage({ shared, flag }: Params) {
   }
 
   return {
+    preparePermissions: slots.preparePermissions,
     /** Builds the slots one core reads and writes. Its clear drops only the session it last read or wrote. */
     createAdapters({ sessionInMemory = false }: CreateAdaptersParams = {}): CoreStorage {
       const session = sessionInMemory ? null : createSessionSlot();
@@ -247,7 +248,7 @@ export function createCoreStorage({ shared, flag }: Params) {
             await session?.clear();
             return;
           }
-          slots.clear(key);
+          await slots.clear(key);
         },
       };
     },

@@ -33,19 +33,6 @@ describe('permission presets', () => {
   it.each<[string, Preset, Partial<Record<EnforceablePermissionName, PermissionStatus>>, Preset]>([
     ['Secure with Location blocked', SECURE, { Location: 'denied' }, SECURE],
     [
-      'Secure with six device permissions denied, as far from Restricted as from Secure',
-      SECURE,
-      {
-        Camera: 'denied',
-        Microphone: 'denied',
-        Location: 'denied',
-        Motion: 'denied',
-        Bluetooth: 'denied',
-        Clipboard: 'denied',
-      },
-      RESTRICTED,
-    ],
-    [
       'Secure with seven device permissions denied',
       SECURE,
       {

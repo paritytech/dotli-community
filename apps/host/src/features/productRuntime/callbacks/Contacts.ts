@@ -3,6 +3,7 @@
 
 import { blake2b } from '@noble/hashes/blake2.js';
 import { getActiveTldSuffix } from '@dotli/config';
+import { createDeferred } from '@dotli/shared';
 import { isValidDotName } from '@dotli/resolver';
 import type { Bytes32 } from '@parity/truapi';
 import { bytesToHex, hexToBytes } from '@parity/truapi/scale';
@@ -13,7 +14,6 @@ import type {
   NativeChatContactsSnapshot,
   PlacedContactLabels,
 } from '@parity/truapi-host';
-import { createDeferred } from '@dotli/shared';
 import type { WorkerPairingHostRuntime } from '@parity/truapi-host/web';
 import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 import { throwIfModalAborted, toBlockingModalAbortError } from '../../../kit/throwIfModalAborted.js';

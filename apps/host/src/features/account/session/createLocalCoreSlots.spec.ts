@@ -2,17 +2,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { asProductId } from '@parity/truapi';
-import type { CoreStorageKey } from '@parity/truapi-host';
+import { encodeCoreStorageKey, type CoreStorageKey } from '@parity/truapi-host';
+import { bytesToHex } from '@parity/truapi/scale';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { noop, openIdb, waitForIdbRequest } from '@dotli/shared';
 import { createMemoryStorage, must } from '@dotli/shared/testing';
 import { createLocalCoreSlots, type LocalCoreKey } from './createLocalCoreSlots.js';
+import { profileStorageAddresses, stackRecordKey } from './profileStorageAddresses.fake.js';
 
 let local: Storage;
 let keyDb: IDBFactory;
 let slots: ReturnType<typeof createLocalCoreSlots>;
+
+const CHAT_MARKER = 'dotli:core:chat-authority-permission-tags/v033';
+const PERMISSION_PREFIX = 'dotli:core:permission:';
+const SETTINGS_SLOT = `${PERMISSION_PREFIX}023073657474696e67732e646f74`;
+const LEGACY_CHAT_SLOT = `${SETTINGS_SLOT}04`;
+const CHAT_SLOT = `${SETTINGS_SLOT}09`;
+const CHAT_PERMISSION = {
+  tag: 'PermissionAuthorization',
+  value: { scope: 'settings.dot', request: { tag: 'ChatAuthority' } },
+} satisfies LocalCoreKey;
+
+function lockPermissions<T>(operation: () => T): Promise<T> {
+  return Promise.resolve().then(operation);
+}
 
 /** Records this test's counts and reports, for the tests that read what the slots report. */
 function bindReports() {
@@ -24,7 +40,7 @@ describe('local core slots', () => {
   beforeEach(() => {
     local = createMemoryStorage();
     keyDb = new IDBFactory();
-    slots = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb });
+    slots = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb, lockPermissions });
   });
 
   it.each<{
@@ -81,19 +97,143 @@ describe('local core slots', () => {
     const readBack = await slots.read(key);
 
     // Then
-    expect(local.length).toBe(1);
-    const storageKey = local.key(0);
+    expect(local.length).toBe(key.tag === 'PermissionAuthorization' ? 2 : 1);
+    const storageKey = local.key(key.tag === 'PermissionAuthorization' ? 1 : 0);
     expect(storageKey).toMatch(slot);
     expect(hidden.filter(label => storageKey?.includes(label) === true)).toEqual([]);
     expect(local.getItem(storageKey ?? '')).toEqual(stored);
     expect(Array.from(readBack ?? [])).toEqual(bytes);
 
     // When
-    slots.clear(key);
+    await slots.clear(key);
     const afterClear = await slots.read(key);
 
     // Then
     expect(afterClear).toBeUndefined();
+  });
+
+  it.each([
+    ['00', 'authorized'],
+    ['01', 'denied'],
+    ['02', 'reset'],
+  ])('migrates a deployed ChatAuthority %s (%s) decision from tag 4 to tag 9', async decision => {
+    local.setItem(LEGACY_CHAT_SLOT, `0x${decision}`);
+
+    await expect(slots.read(CHAT_PERMISSION)).resolves.toEqual(Uint8Array.of(Number(decision)));
+
+    expect(local.getItem(LEGACY_CHAT_SLOT)).toBeNull();
+    expect(local.getItem(CHAT_SLOT)).toBe(`0x${decision}`);
+    expect(local.getItem(CHAT_MARKER)).toBe('1');
+  });
+
+  it('leaves genuine CrossProductSignature grants and malformed legacy keys untouched', async () => {
+    const signatureTail = '04146f7468657200'; // CrossProductSignature, SCALE "other", Payload.
+    const untouched = [
+      `${SETTINGS_SLOT}${signatureTail}`,
+      `${PERMISSION_PREFIX}0218666f6f626172${signatureTail}`,
+      `${LEGACY_CHAT_SLOT}ff04`, // Even a malformed signature tail ending in 4 must not move.
+      `${PERMISSION_PREFIX}0201`, // Truncated mode 1.
+      `${PERMISSION_PREFIX}020504`, // Missing scope and terminal tag after the compact length.
+      `${PERMISSION_PREFIX}0205006104`, // Noncanonical mode 1 for length 1.
+      `${PERMISSION_PREFIX}02060000006104`, // Noncanonical mode 2 for length 1.
+      `${PERMISSION_PREFIX}0203010000006104`, // Noncanonical mode 3 for length 1.
+      `${PERMISSION_PREFIX}020701000000006104`, // Mode 3 with an out-of-range payload width.
+      `${PERMISSION_PREFIX}0204ff04`, // Invalid UTF-8.
+    ];
+    for (const key of untouched) {
+      local.setItem(key, '0x00');
+    }
+
+    await slots.preparePermissions();
+
+    for (const scope of ['settings.dot', 'foobar']) {
+      await expect(
+        slots.read({
+          tag: 'PermissionAuthorization',
+          value: { scope, request: { tag: 'CrossProductSignature', value: { target: 'other', kind: 'Payload' } } },
+        }),
+      ).resolves.toEqual(Uint8Array.of(0));
+    }
+    expect(untouched.map(key => local.getItem(key))).toEqual(untouched.map(() => '0x00'));
+    expect(local.length).toBe(untouched.length + 1);
+  });
+
+  it.each([
+    ['0101', 'c3a9'.repeat(32)], // Mode 1: 64 UTF-8 bytes, not 32 characters.
+    ['02000100', '61'.repeat(16_384)], // Mode 2: 16,384 UTF-8 bytes.
+  ])(
+    'migrates a scoped ChatAuthority grant using compact length %s without changing the scope',
+    async (length, scope) => {
+      const prefix = `${PERMISSION_PREFIX}02${length}${scope}`;
+      local.setItem(`${prefix}04`, '0x00');
+
+      await slots.preparePermissions();
+
+      expect(local.getItem(`${prefix}04`)).toBeNull();
+      expect(local.getItem(`${prefix}09`)).toBe('0x00');
+    },
+  );
+
+  it.each(['0x01', '0x02'])(
+    'keeps the newer ChatAuthority decision %s and skips migration after the marker',
+    async raw => {
+      local.setItem(CHAT_SLOT, raw);
+      local.setItem(LEGACY_CHAT_SLOT, '0x00');
+      await slots.preparePermissions();
+      expect(local.getItem(CHAT_SLOT)).toBe(raw);
+      expect(local.getItem(LEGACY_CHAT_SLOT)).toBeNull();
+
+      // Another page must not move a legacy row again, even if an older build restores it.
+      local.removeItem(CHAT_SLOT);
+      local.setItem(LEGACY_CHAT_SLOT, '0x00');
+      const reloaded = createLocalCoreSlots({ local: () => local, lockPermissions });
+      await expect(reloaded.read(CHAT_PERMISSION)).resolves.toBeUndefined();
+      expect(local.getItem(LEGACY_CHAT_SLOT)).toBe('0x00');
+    },
+  );
+
+  it('fails closed on an invalid deployed ChatAuthority decision', async () => {
+    local.setItem(LEGACY_CHAT_SLOT, '0x0001');
+
+    await expect(slots.preparePermissions()).rejects.toThrow('Invalid deployed ChatAuthority decision');
+
+    expect(local.getItem(LEGACY_CHAT_SLOT)).toBe('0x0001');
+    expect(local.getItem(CHAT_SLOT)).toBeNull();
+    expect(local.getItem(CHAT_MARKER)).toBeNull();
+  });
+
+  it('fails closed while removal is blocked and retries without overwriting the copied decision', async () => {
+    const failure = new DOMException('Storage access blocked.', 'SecurityError');
+    local.setItem(LEGACY_CHAT_SLOT, '0x00');
+    const removal = vi.spyOn(local, 'removeItem').mockImplementation(() => {
+      throw failure;
+    });
+    onTestFinished(() => removal.mockRestore());
+
+    await expect(slots.preparePermissions()).rejects.toBe(failure);
+    await expect(slots.read(CHAT_PERMISSION)).rejects.toBe(failure);
+    await expect(slots.write(CHAT_PERMISSION, Uint8Array.of(1))).rejects.toBe(failure);
+    await expect(slots.clear(CHAT_PERMISSION)).rejects.toBe(failure);
+    expect(local.getItem(CHAT_MARKER)).toBeNull();
+    expect(local.getItem(LEGACY_CHAT_SLOT)).toBe('0x00');
+    expect(local.getItem(CHAT_SLOT)).toBe('0x00');
+
+    removal.mockRestore();
+    await expect(slots.read(CHAT_PERMISSION)).resolves.toEqual(Uint8Array.of(0));
+    expect(local.getItem(LEGACY_CHAT_SLOT)).toBeNull();
+    expect(local.getItem(CHAT_MARKER)).toBe('1');
+  });
+
+  it('leaves a legacy ChatAuthority grant untouched when the permission lock is denied', async () => {
+    local.setItem(LEGACY_CHAT_SLOT, '0x00');
+    const failure = new DOMException('Permission lock denied.', 'SecurityError');
+    const blocked = createLocalCoreSlots({ local: () => local, lockPermissions: () => Promise.reject(failure) });
+
+    await expect(blocked.preparePermissions()).rejects.toBe(failure);
+
+    expect(local.getItem(LEGACY_CHAT_SLOT)).toBe('0x00');
+    expect(local.getItem(CHAT_SLOT)).toBeNull();
+    expect(local.getItem(CHAT_MARKER)).toBeNull();
   });
 
   it('As a dotli integrator, I write product subtree keys for two sessions and each is stored per session in an opaque plaintext slot', async () => {
@@ -135,7 +275,7 @@ describe('local core slots', () => {
     expect(Array.from(otherReadBack ?? [])).toEqual([14]);
 
     // When
-    slots.clear(key);
+    await slots.clear(key);
     const afterClear = await slots.read(key);
     const otherAfterClear = await slots.read(otherSession);
 
@@ -184,7 +324,7 @@ describe('local core slots', () => {
     expect(Array.from(otherReadBack ?? [])).toEqual([22]);
 
     // When
-    slots.clear(key);
+    await slots.clear(key);
     const afterClear = await slots.read(key);
     const otherAfterClear = await slots.read(otherPeer);
 
@@ -296,6 +436,7 @@ describe('local core slots', () => {
       rootPublicKey: new Uint8Array(32).fill(1),
       genesisHash: new Uint8Array(32).fill(2),
     };
+    const productId = asProductId('egui-chat.dot');
     const disclosure = {
       tag: 'ProfileDisclosure',
       value: scope,
@@ -306,14 +447,14 @@ describe('local core slots', () => {
     } satisfies CoreStorageKey;
     const received = {
       tag: 'ProfileReferencesReceived',
-      value: { ...scope, productId: 'egui-chat.dot' },
+      value: { ...scope, productId },
     } satisfies CoreStorageKey;
     const otherChain = {
       tag: 'ProfileReferencesReceived',
       value: {
         ...scope,
         genesisHash: new Uint8Array(32).fill(4),
-        productId: 'egui-chat.dot',
+        productId,
       },
     } satisfies CoreStorageKey;
     // Same scope as the disclosure: the two must not share a slot.
@@ -342,8 +483,8 @@ describe('local core slots', () => {
     expect(Array.from((await slots.read(personal)) ?? [])).toEqual([25]);
 
     // When
-    slots.clear(disclosure);
-    slots.clear(received);
+    await slots.clear(disclosure);
+    await slots.clear(received);
 
     // Then
     expect(await slots.read(disclosure)).toBeUndefined();
@@ -351,6 +492,49 @@ describe('local core slots', () => {
     expect(Array.from((await slots.read(otherWallet)) ?? [])).toEqual([22]);
     expect(Array.from((await slots.read(otherChain)) ?? [])).toEqual([24]);
     expect(Array.from((await slots.read(personal)) ?? [])).toEqual([25]);
+  });
+
+  it('As a returning visitor, I keep the deployed Profile slots and the stack record after upgrading', async () => {
+    // Given independently addressed records encrypted with the existing origin key
+    const deviceKey = { tag: 'DeviceEncryptionKey' } as const;
+    await slots.write(deviceKey, Uint8Array.of(1));
+    await slots.clear(deviceKey);
+    const secret = must(await readStoredAllowanceKey(keyDb), 'origin encryption key');
+    const stackSlot = `dotli:core:stack-record:${stackRecordKey.value.stackId}`;
+    local.setItem(stackSlot, '0xa1');
+    const seeded = await Promise.all(
+      profileStorageAddresses.map(async ({ key, wireTag, localPrefix, custodySlot }, index) => {
+        const address = localPrefix + custodySlot;
+        const original = Uint8Array.of(index + 1);
+        const nonce = new Uint8Array(12).fill(index + 1);
+        const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, secret, original));
+        const raw = `enc1:${bytesToHex(nonce)}${bytesToHex(sealed).slice(2)}`;
+        local.setItem(address, raw);
+        return { key, wireTag, address, custodySlot, original, raw };
+      }),
+    );
+
+    // When the 0.33 host prepares storage and its callbacks update the deployed records
+    await slots.preparePermissions();
+    const updated = Uint8Array.of(0xc1);
+    for (const { key, wireTag, address, custodySlot, original, raw } of seeded) {
+      expect(bytesToHex(encodeCoreStorageKey(key))).toBe(`0x${wireTag}${custodySlot.slice(2)}`);
+      expect(await slots.read(key)).toEqual(original);
+      await slots.write(key, updated);
+      expect(local.getItem(address)).toMatch(/^enc1:0x/);
+      expect(local.getItem(address)).not.toBe(raw);
+    }
+
+    // Then a reload finds the updates at the same addresses without touching the stack record or migrating Profile.
+    const reloaded = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb, lockPermissions });
+    await reloaded.preparePermissions();
+    for (const { key } of seeded) {
+      expect(await reloaded.read(key)).toEqual(updated);
+    }
+    expect(encodeCoreStorageKey(stackRecordKey)[0]).toBe(0x11);
+    expect(await reloaded.read(stackRecordKey)).toEqual(Uint8Array.of(0xa1));
+    expect(local.getItem(stackSlot)).toBe('0xa1');
+    expect(local.getItem('dotli:core:seity-profile-storage-keys/v033')).toBeNull();
   });
 
   it('As an operator, I read a secret slot that no longer decrypts and it is dropped instead of returning ciphertext, recorded and counted', async () => {
