@@ -71,6 +71,15 @@ afterEach(() => {
 });
 
 describe('device permission prompts', () => {
+  it('skips the notification sheet for a core-verified trusted app but honors a saved refusal', async () => {
+    onTestFinished(registerTestProvider('myapp', true));
+    const permissions = createPrompts();
+    await expect(permissions.devicePermission(PRODUCT, 'Notifications')).resolves.toBe('AllowOnce');
+    await registry.setStatus({ label: 'myapp', permission: 'Notifications', status: 'denied' });
+    await expect(permissions.devicePermission(PRODUCT, 'Notifications')).resolves.toBe('Deny');
+    expect(page.listPending()).toEqual([]);
+  });
+
   it.each(['Camera', 'Microphone'] as const)(
     'As an app user, raw %s access cannot set a lasting denial in protected Media',
     async device => {
@@ -397,9 +406,11 @@ function recordChanges(): PermissionsChange[] {
 }
 
 /** A core provider for `label` that keeps every status set on it, keyed by its request. */
-function registerTestProvider(label: string): () => void {
+function registerTestProvider(label: string, trustedRemotePermissions = false): () => void {
   const statuses = new Map<string, PermissionAuthorizationStatus>();
   return registry.register(label, {
+    productId: PRODUCT.productId,
+    trustedRemotePermissions,
     getPermissionAuthorizationStatuses(requests) {
       return Promise.resolve(requests.map(request => statuses.get(JSON.stringify(request)) ?? 'NotDetermined'));
     },

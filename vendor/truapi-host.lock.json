@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
   "upstreamRepository": "https://github.com/paritytech/trinity-user-agents",
-  "upstreamBranch": "port/033/jam-peer-transport-on-seity",
-  "upstreamRevision": "61d690584e97d14d3beb11025721a1698e715424",
+  "upstreamBranch": "port/033/media-on-jam-seity",
+  "upstreamRevision": "bb27de8386ac818f5cb91f8b282bf9880c6c2594",
   "packages": {
     "vendor/truapi": {
       "name": "@parity/truapi",
       "version": "0.33.0",
-      "sourceArchiveSha256": "67c6f3b4ffc26b927124cd1d9cb728696e7704e91a1538f20a7fb000a241e956",
-      "clientSha256": "df55964b94090a94bb732b844c30e3c1d276cd69b40aca95f34f1777eaee13f9"
+      "sourceArchiveSha256": "7ea15dd74c312018d01d348c1a2188599ca1bab87ab379c862d0a938f52e21d3",
+      "clientSha256": "7cb5dc8d190f25e889790555d3c409a22b089198e95a9a2a9871f71c2bf3e455"
     },
     "vendor/truapi-host": {
       "name": "@parity/truapi-host",
       "version": "0.33.0",
-      "sourceArchiveSha256": "7028ff38cf6876cc9846f6dec3b141aa0b29360dda66f544c3826ef8ebac3df3",
+      "sourceArchiveSha256": "63be234bec59aeeefbf5aa8da8f9cba1f3335451e23d3fba997fba59bb513373",
       "dependencyOverride": "@parity/truapi=file:../truapi",
       "wasm": {
         "web": {
-          "sha256": "dc89af5c08b1785d55f8364b62ceee96e513b8eecfbc45f7601fb87de7c8796c",
+          "sha256": "7f6e5d6b9666c8789f504a28c20de9f52a1e7323d1956c31239c256d8af80ac3",
           "features": ["runtime"]
         },
         "testing": {
-          "sha256": "30b5a385363f6c75612c235a2cec182ce99d845c81df6715cf014765378a2db4",
+          "sha256": "828cb12e3ac7550e98c4f6a67fa5646d65b8eeb8b149830bf7d549395ddae2b4",
           "features": ["wasm-signing-host", "test-host"]
         }
       }
     }
   },
-  "wasmUpstreamRevision": "61d690584e97d14d3beb11025721a1698e715424",
-  "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/1011"
+  "wasmUpstreamRevision": "bb27de8386ac818f5cb91f8b282bf9880c6c2594",
+  "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/1217"
 }

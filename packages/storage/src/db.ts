@@ -5,6 +5,7 @@
 
 import { openIdb } from '@dotli/shared';
 import { createDbConnection } from './createDbConnection.js';
+import { migrateLegacyWallet, openLegacyWalletDb } from './migrateLegacyWallet.js';
 import {
   DB_NAME,
   DB_VERSION,
@@ -37,8 +38,23 @@ const getDb = createDbConnection({
 export const pageIdb: DotliIdb = { connect: getDb, keyRange: () => IDBKeyRange };
 
 const getWalletDb = createDbConnection({
-  open: () =>
-    openIdb({ factory: indexedDB, name: WALLET_DB_NAME, version: WALLET_DB_VERSION, upgrade: upgradeWalletDb }),
+  async open() {
+    const db = await openIdb({
+      factory: indexedDB,
+      name: WALLET_DB_NAME,
+      version: WALLET_DB_VERSION,
+      upgrade: upgradeWalletDb,
+    });
+    try {
+      await navigator.locks.request('dotli:wallet-layout-v033', { mode: 'exclusive' }, () =>
+        migrateLegacyWallet(db, () => openLegacyWalletDb(indexedDB)),
+      );
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  },
 });
 
 /** The frame's wallet database, apart from the page's so no cleanup of that one can reach it. */

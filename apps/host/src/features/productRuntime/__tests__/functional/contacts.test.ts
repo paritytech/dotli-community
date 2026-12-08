@@ -305,6 +305,11 @@ describe('native Chat contacts', () => {
       readCoreStorage: () => Promise.resolve(undefined),
       writeCoreStorage: () => stored.promise,
       clearCoreStorage: () => Promise.resolve(),
+      compareExchangeCoreStorage: async () => {
+        await stored.promise;
+        return true;
+      },
+      coreStorageChanged() {},
     };
     const storage = state.directory.observeStorage(backing);
     const picked = state.adapter.callbacks.pickContact(product);

@@ -835,6 +835,7 @@ function getPermissionName(request: PermissionAuthorizationRequest): string {
     case 'StatementStoreAllowance':
     case 'Calling':
     case 'CrossProductSignature':
+    case 'AutomaticPreimageSubmit':
       return request.tag;
   }
 }

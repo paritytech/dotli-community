@@ -360,6 +360,7 @@ export function createMockHost(config = {}) {
     const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, onlyServedChains = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, servedChains = Object.values(MOCK_GENESIS), } = config;
     const scan = scanner === undefined ? undefined : { answer: scanner };
     const storage = new Map();
+    const coreStorageChanges = [];
     const preimages = new Map();
     const navigations = [];
     const pushedNotifications = [];
@@ -590,17 +591,38 @@ export function createMockHost(config = {}) {
             async readCoreStorage(key) {
                 if (faults.storageError)
                     throw new Error(faults.storageError);
-                return storage.get(coreKey(key));
+                return storage.get(coreKey(key))?.slice();
             },
             async writeCoreStorage(key, value) {
                 if (faults.storageError)
                     throw new Error(faults.storageError);
-                storage.set(coreKey(key), value);
+                storage.set(coreKey(key), value.slice());
             },
             async clearCoreStorage(key) {
                 if (faults.storageError)
                     throw new Error(faults.storageError);
                 storage.delete(coreKey(key));
+            },
+            async compareExchangeCoreStorage(key, expected, replacement, notifyOnSuccess) {
+                if (faults.storageError)
+                    throw new Error(faults.storageError);
+                const slot = coreKey(key);
+                const current = storage.get(slot);
+                if (current === undefined
+                    ? expected !== undefined
+                    : expected === undefined ||
+                        current.length !== expected.length ||
+                        current.some((byte, index) => byte !== expected[index])) {
+                    return false;
+                }
+                // No await between the byte comparison, commit and notification.
+                storage.set(slot, replacement.slice());
+                if (notifyOnSuccess)
+                    callbacks.coreStorage.coreStorageChanged(key);
+                return true;
+            },
+            coreStorageChanged(key) {
+                coreStorageChanges.push(structuredClone(key));
             },
         },
         navigation: {
@@ -749,11 +771,14 @@ export function createMockHost(config = {}) {
             },
             // The Rust trait answers this from `confirm_user_action` by default, so
             // a review is recorded here too and one knob still answers both.
+            // A boolean upload approval is not consent for recurring uploads.
             async confirmPermission(review) {
                 reviews.push(review);
                 if (faults.confirmationError)
                     throw new Error(faults.confirmationError);
-                return decision(confirming);
+                return review.tag === "PreimageSubmit" && confirming
+                    ? "AllowOnce"
+                    : decision(confirming);
             },
         },
         theme: {
@@ -899,6 +924,7 @@ export function createMockHost(config = {}) {
         },
         sentRpc: () => [...sentRpc],
         authStates: () => [...authStates],
+        coreStorageChanges: () => structuredClone(coreStorageChanges),
         reviews: () => [...reviews],
         confirmations: () => reviews.map((review) => review.tag),
         getSigningLog: () => reviews.flatMap((review) => {
@@ -1075,6 +1101,7 @@ export function createMockHost(config = {}) {
             this.clearSentRpc();
             this.clearPreimages();
             this.clearStorage();
+            coreStorageChanges.length = 0;
             this.clearChatState();
             this.clearStatements();
             openOperations.length = 0;

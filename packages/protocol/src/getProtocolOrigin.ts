@@ -1,7 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { BASE_DOMAIN, DEV_HOST_PORT, LOCAL_ROOT } from '@dotli/config';
+import { BASE_DOMAIN, DEV_HOST_PORT, isSiteOrigin, LOCAL_ROOT } from '@dotli/config';
 
 /** The page's own facts, so a spec can place the page without a `window`. */
 export type ProtocolOriginEnv = {
@@ -13,21 +13,37 @@ export type ProtocolOriginEnv = {
   protocol: string;
   /** The page's own port, empty for the scheme's default. */
   port: string;
+  /** Configured deployed origin, when an existing site's protocol state lives off the apex. */
+  deployedOrigin?: string | undefined;
 };
 
-/** The origin the hidden protocol frame loads from: the root domain's, or the local root's on a local page. */
+/** The protocol frame's origin. Local previews keep their own topology. */
 export function getProtocolOrigin(env: ProtocolOriginEnv = readPageEnv()): string {
   if (env.localRoot !== null) {
     // Dev serves the frame from the host's own dev server. Preview and tests serve it on the page's port.
     const port = getLocalPort(env);
     return `${env.protocol}//${env.localRoot}:${port}`;
   }
+  const configured = env.deployedOrigin;
+  if (configured !== undefined && configured !== '') {
+    const url = new URL(configured);
+    if (url.origin !== configured || !isSiteOrigin(configured, BASE_DOMAIN, { dev: false })) {
+      throw new Error('The configured protocol origin must be an HTTPS site origin');
+    }
+    return configured;
+  }
   return `https://${BASE_DOMAIN}`;
 }
 
 function readPageEnv(): ProtocolOriginEnv {
   const { protocol, port } = window.location;
-  return { localRoot: LOCAL_ROOT, dev: import.meta.env.DEV, protocol, port };
+  return {
+    localRoot: LOCAL_ROOT,
+    dev: import.meta.env.DEV,
+    protocol,
+    port,
+    deployedOrigin: import.meta.env.VITE_PROTOCOL_ORIGIN,
+  };
 }
 
 function getLocalPort(env: ProtocolOriginEnv): string {

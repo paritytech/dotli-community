@@ -12,7 +12,7 @@ import type {
   TrUApiProductProvider,
 } from '@parity/truapi-host';
 import { createBrowserMediaBackend, type BrowserMediaGeometry } from '@parity/truapi-host/web';
-import { modals } from '@dotli/ui';
+import { modals, type ModalView } from '@dotli/ui';
 import { log } from '@dotli/shared';
 import type { BlockingModalCoordinator, BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 import { toBlockingModalAbortError } from '../../../kit/throwIfModalAborted.js';
@@ -239,6 +239,34 @@ export type CallingPermissionSetting = {
   status: PermissionAuthorizationStatus;
   revoke(): Promise<void>;
 };
+
+type MediaDecision = 'dismissed' | 'denied' | 'granted';
+
+/** One call or capture request; the host acts on the answer without revealing how it owns capture. */
+export function getMediaConsentView(
+  label: string,
+  action: 'Calling' | 'Camera' | 'Microphone',
+): ModalView<MediaDecision> {
+  return {
+    title:
+      action === 'Calling'
+        ? 'Allow calls from this app?'
+        : action === 'Camera'
+          ? 'Use your camera for this call?'
+          : 'Use your microphone for this call?',
+    fields: [{ label: 'App', value: label }],
+    ...(action === 'Calling'
+      ? { notice: 'The browser handles calls and keeps your camera and microphone private from the app.' }
+      : {}),
+    buttons: [
+      { label: 'Not now', variant: 'cancel', result: 'dismissed' },
+      { label: 'Don’t allow', variant: 'cancel', result: 'denied' },
+      { label: 'Allow', variant: 'primary', result: 'granted' },
+    ],
+    dismissOnBackdrop: true,
+    dismissResult: 'dismissed',
+  };
+}
 
 export type BrowserMediaHost = {
   platform: Required<MediaPlatform>;
@@ -562,33 +590,7 @@ export function createMediaHost(options: {
       context.signal.addEventListener('abort', abort, { once: true });
       try {
         const { result } = await scope.enqueue(signal =>
-          modals.open(
-            {
-              title:
-                request.tag === 'Calling'
-                  ? 'Allow calls from this app?'
-                  : request.tag === 'Camera'
-                    ? 'Use your camera for this call?'
-                    : 'Use your microphone for this call?',
-              fields: [
-                { label: 'App', value: label },
-                ...(request.tag === 'Calling'
-                  ? [
-                      { label: 'Network', value: hex(request.value.network) },
-                      { label: 'Account', value: hex(request.value.account) },
-                    ]
-                  : []),
-              ],
-              buttons: [
-                { label: 'Not now', variant: 'cancel', result: 'dismissed' },
-                { label: 'Don’t allow', variant: 'cancel', result: 'denied' },
-                { label: 'Allow', variant: 'primary', result: 'granted' },
-              ],
-              dismissOnBackdrop: true,
-              dismissResult: 'dismissed',
-            },
-            { signal },
-          ),
+          modals.open(getMediaConsentView(label, request.tag), { signal }),
         );
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- disposal and cancellation happen while the modal awaits.
         if (disposed || context.signal.aborted || context.runtimeId !== runtimeId || result === 'dismissed') {

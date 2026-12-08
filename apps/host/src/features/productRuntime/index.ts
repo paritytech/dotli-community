@@ -9,6 +9,7 @@ export type { CoreConnection, CoreLease, PageCore, PageProduct } from './core/cr
 export type { CoreProvider } from './core/ownCoreConnection.js';
 export {
   callingPermissionSettings,
+  getMediaConsentView,
   mediaOwnsCapture,
   PROTECTED_MEDIA_ALLOW,
   PROTECTED_MEDIA_SANDBOX,

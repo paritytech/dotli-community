@@ -86,11 +86,9 @@ On success the last line is `Provisioning complete for ENV=<env>.` and the site 
 
 - `make provision` is idempotent. Re-run it to pick up nginx config or build changes.
 - For code-only redeployments (no infra changes), `make deploy ENV=<env>` is enough.
-- For nginx-only updates, `make deploy-nginx ENV=<env>`, or run the **Deploy nginx** workflow from the Actions tab: pick
-  the environment and it runs the same target against that environment's box, behind that environment's protection
-  rules. It deploys the config from the ref it was dispatched on, so `paseo.li` has to be dispatched from a release tag
-  and `paseoli.dev` from `main`. Once the config is live, the workflow runs the host-playground E2E suite against the
-  site, except on `paseo.fyi`.
+- For nginx-only updates to sites offered in the **Deploy nginx** workflow, dispatch it from the ref the site uses,
+  behind that environment's approval. It never deploys `paseo.fyi` or `paseoli.dev`. Their frontend rollout must install
+  nginx from the same revision so it includes the identity proxy, Media TURN, and receiving policy.
 - To renew a certificate by hand, `make renew-cert ENV=<env>`, or run the **Renew certificate** workflow the same way.
   certbot renews only when the cert is within 30 days of expiry, and nginx reloads so it serves the new one.
 
@@ -133,6 +131,11 @@ The full `deploy.yml` rollout for the integration PR can install the site config
 `DEPLOY_NGINX=true`. It validates `DEPLOY_PATH=/var/www/paseofyi`, keeps snippets in `/etc/nginx/snippets/paseo.fyi/`,
 and checks the public TURN route when the relay secrets are set. Don't use the separate manual nginx workflow for
 `paseo.fyi`.
+
+`paseo.fyi` sets `VITE_PROTOCOL_ORIGIN=https://host.paseo.fyi` in the PR build. The same nginx rollout serves `/p/` and
+`/s/` session pages from that origin, preserving paired sessions, signing accounts, and private Chat state. Other sites
+use the default apex origin. Existing local accounts move from the cache database into the dedicated account database on
+the same origin. Their original record is removed only after the encrypted copy is verified.
 
 ## Qualify and deploy Chat on paseo.fyi
 

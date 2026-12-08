@@ -223,6 +223,7 @@ type Shown = {
   attempt: Attempt;
   link: Link;
   iframeHost: IframeHost;
+  origin: string;
   core: CoreSide;
   /** The contract the frame loaded, which it is answered with when it asks, or null for an iframe product. */
   contract: SandboxContractMessage | null;
@@ -256,6 +257,22 @@ type RunOutcome =
   | { kind: 'shown'; setupStartedAt: number }
   | { kind: 'superseded'; setupStartedAt: number }
   | { kind: 'failed'; error: unknown };
+
+function iframePermissions(allow: string, protectedMedia: boolean): string {
+  if (!protectedMedia) {
+    return `${allow}; cross-origin-isolated`;
+  }
+  return [
+    ...allow
+      .split(';')
+      .filter(
+        directive =>
+          !/^(camera|microphone|display-capture|fullscreen|picture-in-picture)(?:\s|$)/.test(directive.trim()),
+      ),
+    PROTECTED_MEDIA_ALLOW,
+    'cross-origin-isolated',
+  ].join('; ');
+}
 
 /** The events of a render's steps, which its nested value handles. */
 type StepEvent =
@@ -378,7 +395,7 @@ export function createProductFrame({
           update(
             runStepWork(
               attempt,
-              () => permissions.getAllowAttribute(product.label),
+              () => permissions.getAllowAttribute(product.label, run.url.origin),
               allow => ({ kind: 'allowRead', attempt, allow }),
             ),
           );
@@ -396,21 +413,7 @@ export function createProductFrame({
                 createIframeHost({
                   iframeUrl: url.href,
                   allowedOrigin: url.origin,
-                  allow:
-                    attempt.media === undefined
-                      ? `${allow}; cross-origin-isolated`
-                      : [
-                          ...allow
-                            .split(';')
-                            .filter(
-                              directive =>
-                                !/^(camera|microphone|display-capture|fullscreen|picture-in-picture)(?:\s|$)/.test(
-                                  directive.trim(),
-                                ),
-                            ),
-                          PROTECTED_MEDIA_ALLOW,
-                          'cross-origin-isolated',
-                        ].join('; '),
+                  allow: iframePermissions(allow, attempt.media !== undefined),
                   sandbox: attempt.media === undefined ? getFrameSandbox(product) : PROTECTED_MEDIA_SANDBOX,
                   ...(attempt.media === undefined ? {} : { container: attempt.media.mount }),
                   onPort: connectProductPorts({
@@ -585,7 +588,14 @@ export function createProductFrame({
             return;
           }
           const { loadCheckerPanel } = view;
-          const shown: Shown = { attempt, link: run.link, iframeHost, core: run.core, contract: run.contract };
+          const shown: Shown = {
+            attempt,
+            link: run.link,
+            iframeHost,
+            origin: run.url.origin,
+            core: run.core,
+            contract: run.contract,
+          };
           const { iframe } = iframeHost;
           transition.emitSideEffect({ kind: 'frameAttached', iframe, run });
           if (previous !== null) {
@@ -954,11 +964,11 @@ export function createProductFrame({
         return;
       }
       const { label } = state.target;
-      void permissions.getAllowAttribute(label).then(
+      void permissions.getAllowAttribute(label, state.shown.origin).then(
         allow => {
           if (
             machine.state.get() === state &&
-            `${allow}; cross-origin-isolated` !== state.shown.iframeHost.iframe.allow
+            iframePermissions(allow, state.shown.attempt.media !== undefined) !== state.shown.iframeHost.iframe.allow
           ) {
             machine.update({ kind: 'permissionsChanged', change: { label, permissions: [], allowChanged: true } });
           }

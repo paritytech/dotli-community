@@ -351,6 +351,8 @@ export function getSlotName(key: LocalCoreKey): string {
       return `${CORE_LOCAL_STORAGE_PREFIX}statement-renewal-targets`;
     case 'NotificationReceiving':
       return `${CORE_LOCAL_STORAGE_PREFIX}notification-receiving`;
+    case 'AutomaticPreimageUploads':
+      return `${CORE_LOCAL_STORAGE_PREFIX}automatic-preimage-uploads:${formatHexNoPrefix(encodeCoreStorageKey(key))}`;
     case 'LastProcessedPairingStatement':
       return `${CORE_LOCAL_STORAGE_PREFIX}last-processed-pairing-statement`;
     // Peers address this device by the public counterpart, so the slot must not move with the session.
@@ -408,6 +410,7 @@ function isSecretMaterialSlot(key: LocalCoreKey): boolean {
       return true;
     case 'PairingDeviceIdentity':
     case 'PermissionAuthorization':
+    case 'AutomaticPreimageUploads':
     case 'RingVrfRegistry':
     case 'StatementRenewalTargets':
     case 'LastProcessedPairingStatement':

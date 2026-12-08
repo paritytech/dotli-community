@@ -89,6 +89,30 @@ describe('native Chat custody under the local wallet', () => {
     await handleCoreCustody({ action: 'release', lease: replacement });
   });
 
+  it('keeps the winning private record when two requests compare against the same old value', async () => {
+    await localWallet.save(ENTROPY, null);
+    const lease = await acquire();
+    const first = new Uint8Array([1]);
+    const second = new Uint8Array([2]);
+    try {
+      const expected = new Uint8Array([3]);
+      await handleCoreCustody({ action: 'write', lease, key: PURSE_KEY, value: expected });
+      const [firstWon, secondWon] = await Promise.all(
+        [first, second].map(replacement =>
+          handleCoreCustody({ action: 'compareExchange', lease, key: PURSE_KEY, expected, replacement }),
+        ),
+      );
+      const firstWonExactly = firstWon === true;
+      expect([firstWon, secondWon]).toEqual(firstWonExactly ? [true, false] : [false, true]);
+      await expect(handleCoreCustody({ action: 'read', lease, key: PURSE_KEY })).resolves.toEqual(
+        firstWonExactly ? first : second,
+      );
+    } finally {
+      await handleCoreCustody({ action: 'clear', lease, key: PURSE_KEY });
+      await handleCoreCustody({ action: 'release', lease });
+    }
+  });
+
   it('As a host page without a local wallet, I cannot take custody', async () => {
     await expect(acquire()).rejects.toThrow('Private custody requires the local wallet');
   });

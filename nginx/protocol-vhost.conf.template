@@ -1,0 +1,29 @@
+
+# Preserve the browser storage origin that paseo.fyi used before the protocol moved under /p/.
+server {
+    listen 443 ssl http2;
+    server_name host.${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    include /etc/nginx/snippets/dotli-ssl.conf;
+
+    set $csp_ancestors "${DOMAIN} *.${DOMAIN} *.app.${DOMAIN} revx.dev stg.revx.dev http://localhost:*";
+    set $protocol_root "${WEBROOT}/protocol";
+    include /etc/nginx/snippets/dotli-protocol-frame.conf;
+
+    root ${WEBROOT}/host;
+    include /etc/nginx/snippets/dotli-precompressed.conf;
+    include /etc/nginx/snippets/dotli-session-page.conf;
+    include /etc/nginx/snippets/dotli-session-file.conf;
+    include /etc/nginx/snippets/dotli-assets-host.conf;
+    include /etc/nginx/snippets/dotli-host-version.conf;
+
+    ${SENTRY}set $sentry_ingest  "${SENTRY_INGEST}";
+    ${SENTRY}set $sentry_project "${SENTRY_PROJECT}";
+    ${SENTRY}include /etc/nginx/snippets/dotli-sentry-tunnel.conf;
+
+    location / {
+        return 404;
+    }
+}

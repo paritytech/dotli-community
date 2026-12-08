@@ -43,6 +43,7 @@ beforeEach(async () => {
   productState.setLoaded({ label: LABEL, productId: PRODUCT });
   authState.set({ tag: 'Connected', session: { connected: true } });
   await chat.createRoom(PRODUCT, { roomId: 'main', name: 'Main', icon: '' });
+  await expect.poll(() => chatPanelState.isButtonVisible()).toBe(true);
 });
 
 afterEach(() => {

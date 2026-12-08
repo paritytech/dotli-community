@@ -14,7 +14,8 @@ export type HostDialogTitle =
   | 'Product account'
   | 'Approve an allowance'
   | 'Sign message'
-  | 'Sign transaction';
+  | 'Sign transaction'
+  | 'Upload data';
 
 /** The button that answers a host dialog. */
 export type HostAnswer = 'Always allow' | 'Allow' | 'Allow once' | 'Sign';

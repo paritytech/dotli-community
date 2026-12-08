@@ -17,6 +17,21 @@ describe('getProtocolOrigin', () => {
     expect(origin).toBe(`https://${BASE_DOMAIN}`);
   });
 
+  it('opens the configured host origin so existing browser storage remains available', () => {
+    const deployedOrigin = `https://host.${BASE_DOMAIN}`;
+    expect(getProtocolOrigin({ localRoot: null, dev: false, protocol: 'https:', port: '', deployedOrigin })).toBe(
+      deployedOrigin,
+    );
+  });
+
+  it('does not send protocol requests to a configured product or another site', () => {
+    for (const deployedOrigin of [`https://foo.app.${BASE_DOMAIN}`, 'https://outside.example']) {
+      expect(() =>
+        getProtocolOrigin({ localRoot: null, dev: false, protocol: 'https:', port: '', deployedOrigin }),
+      ).toThrow('The configured protocol origin must be an HTTPS site origin');
+    }
+  });
+
   it("As a page in development on a port other than the host's, I still get the host's dev port for the frame", () => {
     // Given a development page served on another port
     const env = { localRoot: 'localhost', dev: true, protocol: 'https:', port: '9999' };

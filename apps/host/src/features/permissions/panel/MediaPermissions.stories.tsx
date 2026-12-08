@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
-import { expect, fn } from 'storybook/test';
-import type { CallingPermissionSetting } from '../../productRuntime/index.js';
+import { expect, fn, within } from 'storybook/test';
+import { Button, modals, Overlays } from '@dotli/ui';
+import { getMediaConsentView, type CallingPermissionSetting } from '../../productRuntime/index.js';
 import { MediaPermissions } from './MediaPermissions.js';
 
 const onSwitchContainer = fn<() => void>().mockName('onSwitchContainer');
@@ -56,4 +57,32 @@ export const LegacyCapture: Story = {
       await expect(onSwitchContainer).toHaveBeenCalledOnce();
     });
   },
+};
+
+export const CallingConsent: Story = {
+  render: () => (
+    <>
+      <Overlays />
+      <Button
+        testId="media-ask-calling"
+        onClick={() => {
+          void modals.open(getMediaConsentView('Vox', 'Calling'));
+        }}
+      >
+        Start a call
+      </Button>
+    </>
+  ),
+  play: async ({ canvas, userEvent, step }) => {
+    await step('When the app asks to make a call', () => userEvent.click(canvas.getByTestId('media-ask-calling')));
+    await step('Then the host explains that it handles capture', async () => {
+      const dialog = await within(document.body).findByRole('dialog');
+      await expect(within(dialog).getByTestId('prompt-dialog-notice')).toBeVisible();
+    });
+  },
+};
+
+export const CallingConsentPhone: Story = {
+  ...CallingConsent,
+  globals: { viewport: { value: 'phone', isRotated: false } },
 };

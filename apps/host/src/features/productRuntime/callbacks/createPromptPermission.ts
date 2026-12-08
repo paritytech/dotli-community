@@ -23,7 +23,7 @@ import { isRemotePermission, isRestricted, resolveBrowserBlock } from '../../per
 /** The permission statuses a prompt reads before it asks. The core owns the commit. */
 export type PromptPermissionStores = {
   /** The core's permission store, whose status decides whether the user is asked at all. */
-  registry: Pick<PermissionAuthorizations, 'getStatus'>;
+  registry: Pick<PermissionAuthorizations, 'getStatus' | 'hasTrustedRemotePermissions'>;
 };
 
 type Params = {
@@ -60,14 +60,14 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
   const limiter = createSubmitRateLimiter();
 
   async function devicePermission(
-    _product: ProductContext,
+    product: ProductContext,
     tag: HostDevicePermissionRequest,
   ): Promise<PermissionDecision> {
     // A persisted denial would also block the host's operation-scoped capture consent.
     if ((tag === 'Camera' || tag === 'Microphone') && mediaOwnsCapture(label)) {
       throw new Error(ERRORS.MEDIA_RAW_CAPTURE_REFUSED);
     }
-    return answerFromRule(servedRequests.getDeviceRule(tag));
+    return answerFromRule(servedRequests.getDeviceRule(tag), product.productId);
   }
 
   async function remotePermission(
@@ -89,7 +89,7 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
     return answerFromRule(servedRequests.getRemoteRule(permission.tag));
   }
 
-  async function answerFromRule(rule: ServeRule): Promise<PermissionDecision> {
+  async function answerFromRule(rule: ServeRule, productId?: ProductContext['productId']): Promise<PermissionDecision> {
     switch (rule.kind) {
       case 'grant':
         return 'AllowOnce';
@@ -100,7 +100,7 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
       case 'browser':
         return answerForBrowser(rule.name);
       case 'prompt':
-        return decidePromptPermission(rule.name);
+        return decidePromptPermission(rule.name, productId);
     }
   }
 
@@ -117,9 +117,28 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
   }
 
   /** Only a question waits for the dialog queue. A stored answer needs no dialog, so it never waits behind one. */
-  async function decidePromptPermission(name: EnforceablePermissionName): Promise<PermissionDecision> {
+  async function decidePromptPermission(
+    name: EnforceablePermissionName,
+    productId?: ProductContext['productId'],
+  ): Promise<PermissionDecision> {
     const stored = answerFromStoredStatus(name, await permissions.registry.getStatus(label, name));
-    return stored ?? core.blockingModalScope.enqueue(signal => decidePromptPermissionWhenActive(name, signal));
+    return (
+      stored ??
+      trustedNotification(name, productId) ??
+      core.blockingModalScope.enqueue(signal => decidePromptPermissionWhenActive(name, signal, productId))
+    );
+  }
+
+  function trustedNotification(
+    name: EnforceablePermissionName,
+    productId: ProductContext['productId'] | undefined,
+  ): PermissionDecision | null {
+    // Trust belongs to the authenticated product. Skip only this sheet, not the system's delivery gate.
+    return name === 'Notifications' &&
+      productId !== undefined &&
+      permissions.registry.hasTrustedRemotePermissions(label, productId)
+      ? 'AllowOnce'
+      : null;
   }
 
   function answerFromStoredStatus(
@@ -147,11 +166,12 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
   async function decidePromptPermissionWhenActive(
     name: EnforceablePermissionName,
     signal: AbortSignal,
+    productId: ProductContext['productId'] | undefined,
   ): Promise<PermissionDecision> {
     // An earlier prompt for the same permission may have answered it while this one waited.
     const status = await permissions.registry.getStatus(label, name);
     throwIfModalAborted(signal);
-    const stored = answerFromStoredStatus(name, status);
+    const stored = answerFromStoredStatus(name, status) ?? trustedNotification(name, productId);
     if (stored !== null) {
       return stored;
     }

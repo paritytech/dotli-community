@@ -20,6 +20,7 @@ import {
   type ScheduledNotificationsParams,
 } from './createScheduledNotifications.js';
 import { notificationRegistration } from './registerReceivingWorker.js';
+import { productState } from '../page/index.js';
 
 const report = createReporter({ flow: 'notifications' });
 const notificationMetric = defineCount<'error'>('notifications.activation');
@@ -45,7 +46,16 @@ export function setPageNotificationAccount(value: string | undefined): void {
 }
 
 function canDeliver(scope: NotificationScope | undefined): boolean {
-  return scope !== undefined && account?.account === scope.account && account.network === scope.network;
+  if (scope === undefined || account?.account !== scope.account || account.network !== scope.network) {
+    return false;
+  }
+  const shown = productState.store.get();
+  return (
+    shown.status !== 'loaded' ||
+    (shown.productId !== scope.product && shown.label !== scope.product) ||
+    shown.cid === undefined ||
+    shown.cid === scope.artifact
+  );
 }
 
 let page: ScheduledNotifications | null = null;
@@ -76,9 +86,9 @@ async function presentPush(push: ScheduledPush, browserNotification: boolean): P
   }
   const owner = existing?.scope ?? activation;
   function isCurrent(): boolean {
-    return selected === account;
+    return selected === account && canDeliver(owner);
   }
-  if (!isCurrent() || !canDeliver(owner)) {
+  if (!isCurrent()) {
     return;
   }
   const retained =

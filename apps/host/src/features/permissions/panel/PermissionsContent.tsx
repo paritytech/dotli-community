@@ -4,6 +4,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Accessor } from 'solid-js';
 import { callingPermissionSettings, type CallingPermissionSetting } from '../../productRuntime/index.js';
 import { MediaPermissions } from './MediaPermissions.js';
+import { AutomaticUploadPermissions } from './AutomaticUploadPermissions.js';
 import type { JSX } from '@solidjs/web';
 import { getKeys } from '@dotli/shared';
 import { CircleAlertIcon, ReloadIcon } from '@dotli/ui/icons';
@@ -63,6 +64,7 @@ export type PermissionsContentProps = {
   /** The permissions the browser itself blocks, as last read, which their rows say. */
   browserBlocked: Accessor<readonly EnforceablePermissionName[]>;
   mediaProduct?: Accessor<{ label: string; mediaCapture?: 'host' | 'app' } | undefined>;
+  productLabel?: Accessor<string | undefined>;
   /** The panel opened. Another tab of the same app may have changed them since the last read. */
   onOpen: () => void;
   /** Writes `targets` for the app. Resolves with the permissions that still failed, and never rejects. */
@@ -255,6 +257,9 @@ export function PermissionsContent(props: PermissionsContentProps): JSX.Element 
                   </For>
                 </div>
               </Accordion>
+              <Show when={popover.open() ? props.productLabel?.() : undefined} keyed>
+                {label => <AutomaticUploadPermissions label={label} />}
+              </Show>
               <Show when={mediaForProduct()}>
                 {read => (
                   <MediaPermissions

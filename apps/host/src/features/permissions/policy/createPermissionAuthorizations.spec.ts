@@ -52,6 +52,8 @@ function getRequestKey(request: PermissionAuthorizationRequest): string {
     case 'ChatAuthority':
     case 'Calling':
       return request.tag;
+    case 'AutomaticPreimageSubmit':
+      return `AutomaticPreimageSubmit:${request.value.rootPublicKey}`;
     case 'StatementStoreAllowance':
       return `StatementStoreAllowance:${JSON.stringify(request.value.derivationIndex)}`;
     case 'IdentityDisclosure':
@@ -201,11 +203,11 @@ describe('getAllowAttribute', () => {
     const { permissions } = createHarness();
 
     // When
-    const allow = await permissions.getAllowAttribute('myapp');
+    const allow = await permissions.getAllowAttribute('myapp', 'https://myapp.app.paseo.fyi');
 
     // Then
     expect(allow).toBe(
-      'clipboard-write; display-capture; screen-wake-lock; camera; microphone; geolocation; accelerometer; gyroscope; bluetooth; clipboard-read; publickey-credentials-get',
+      'clipboard-write; display-capture https://myapp.app.paseo.fyi; screen-wake-lock; camera; microphone; geolocation; accelerometer; gyroscope; bluetooth; clipboard-read; publickey-credentials-get',
     );
   });
 
@@ -216,11 +218,11 @@ describe('getAllowAttribute', () => {
     await permissions.setStatus({ label: 'myapp', permission: 'ChainSubmit', status: 'granted' });
 
     // When
-    const allow = await permissions.getAllowAttribute('myapp');
+    const allow = await permissions.getAllowAttribute('myapp', 'https://myapp.app.paseo.fyi');
 
     // Then
     expect(allow).toBe(
-      'clipboard-write; display-capture; screen-wake-lock; microphone; geolocation; accelerometer; gyroscope; bluetooth; clipboard-read; publickey-credentials-get',
+      'clipboard-write; display-capture https://myapp.app.paseo.fyi; screen-wake-lock; microphone; geolocation; accelerometer; gyroscope; bluetooth; clipboard-read; publickey-credentials-get',
     );
   });
 
@@ -229,9 +231,9 @@ describe('getAllowAttribute', () => {
     const { permissions } = createHarness();
 
     // When
-    const allow = await permissions.getAllowAttribute('otherapp');
+    const allow = await permissions.getAllowAttribute('otherapp', 'https://otherapp.app.paseo.fyi');
 
     // Then
-    expect(allow).toBe('clipboard-write; display-capture; screen-wake-lock');
+    expect(allow).toBe('clipboard-write; display-capture https://otherapp.app.paseo.fyi; screen-wake-lock');
   });
 });

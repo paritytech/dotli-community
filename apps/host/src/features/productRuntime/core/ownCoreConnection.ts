@@ -3,7 +3,7 @@
 
 // A connection to the page core, with every frame shown to the debug panel.
 
-import type { WireProvider } from '@parity/truapi';
+import type { ProductId, WireProvider } from '@parity/truapi';
 import type { TrUApiProductProvider } from '@parity/truapi-host';
 import { createReporter } from '@dotli/metrics';
 import { createListenerSet, noop } from '@dotli/shared';
@@ -16,8 +16,11 @@ const report = createReporter({ flow: 'wallet' });
 export type CoreProvider = WireProvider &
   Pick<
     TrUApiProductProvider,
-    'getPermissionAuthorizationStatus' | 'getPermissionAuthorizationStatuses' | 'setPermissionAuthorizationStatus'
-  >;
+    | 'getPermissionAuthorizationStatus'
+    | 'getPermissionAuthorizationStatuses'
+    | 'setPermissionAuthorizationStatus'
+    | 'trustedRemotePermissions'
+  > & { productId: ProductId };
 
 /**
  * Takes over `connection`: the provider shows every frame to the debug panel, and its dispose closes the connection
@@ -39,6 +42,8 @@ export function ownCoreConnection(connection: CoreConnection): CoreProvider {
   });
 
   return {
+    productId,
+    trustedRemotePermissions: provider.trustedRemotePermissions === true,
     postMessage(message: Uint8Array): void {
       if (disposed) {
         return;

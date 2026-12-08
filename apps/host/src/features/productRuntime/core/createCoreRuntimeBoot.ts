@@ -173,7 +173,7 @@ export function createCoreRuntimeBoot({
             if (core.isInService()) {
               const account = state.tag === 'Connected' ? state.value.identityAccountId : undefined;
               setReceivingAccount(account);
-              setPageNotificationAccount(account);
+              setPageNotificationAccount(state.tag === 'Connected' ? (account ?? state.value.publicKey) : undefined);
             }
             for (const execution of notifications) {
               execution.observeAuth(state);

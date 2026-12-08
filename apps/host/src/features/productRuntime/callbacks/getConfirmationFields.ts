@@ -70,7 +70,10 @@ export function getConfirmationFields(label: string, review: ServedReview): Moda
     case 'MainPurseChatPayment':
       return createChatPaymentFields(review.value);
     case 'PreimageSubmit':
-      return [{ label: 'Data size', value: formatSize(Number(review.value.size)) }];
+      return [
+        { label: 'App', value: review.value.productId },
+        { label: 'Data size', value: formatSize(Number(review.value.size)) },
+      ];
     case 'ResourceAllocation':
       return createResourceAllocationFields(review.value);
   }

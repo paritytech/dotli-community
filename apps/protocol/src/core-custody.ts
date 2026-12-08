@@ -5,6 +5,7 @@
 // product index. One tab of the browser profile holds them at a time, through this frame's Web Lock.
 
 import { CORE_CUSTODY_BUSY_ERROR, localWalletCustodyId, type CoreCustodyOperation } from '@dotli/protocol';
+import { createDeferred } from '@dotli/shared';
 import { localWallet } from '@dotli/storage';
 
 export const CORE_CUSTODY_DB_NAME = 'dotli-native-core-custody';
@@ -57,7 +58,7 @@ async function assertLocalWallet(wallet: string): Promise<void> {
 }
 
 async function openDatabase(): Promise<IDBDatabase> {
-  const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
+  const { promise, resolve, reject } = createDeferred<IDBDatabase>();
   const request = indexedDB.open(CORE_CUSTODY_DB_NAME, 1);
   request.onupgradeneeded = () => request.result.createObjectStore(STORE);
   let blocked = false;
@@ -83,7 +84,7 @@ function transaction<T>(
   mode: IDBTransactionMode,
   action: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  const { promise, resolve, reject } = createDeferred<T>();
   const tx = db.transaction(STORE, mode, { durability: 'strict' });
   let request: IDBRequest<T>;
   tx.oncomplete = () => {
@@ -104,7 +105,7 @@ function transaction<T>(
 export async function handleCoreCustody(
   operation: CoreCustodyOperation,
   deadlineMs?: number,
-): Promise<string | Uint8Array | Blob | undefined> {
+): Promise<string | Uint8Array | Blob | boolean | undefined> {
   if (operation.action === 'acquire') {
     return acquireCustody(operation.wallet, deadlineMs);
   }
@@ -147,12 +148,12 @@ function acquireCustody(wallet: string, deadlineMs?: number): Promise<string> {
     throw new Error('Private custody requires Web Locks, Web Crypto and IndexedDB');
   }
   const lifetime = pageLifetime;
-  const ready = Promise.withResolvers<string>();
-  const released = Promise.withResolvers<undefined>();
+  const ready = createDeferred<string>();
+  const released = createDeferred<undefined>();
   const waitMs = Math.max(0, Math.min(CUSTODY_WAIT_MS, (deadlineMs ?? Infinity) - Date.now()));
   void navigator.locks
     .request(CUSTODY_LOCK, { signal: AbortSignal.timeout(waitMs) }, async () => {
-      const held = Promise.withResolvers<undefined>();
+      const held = createDeferred<undefined>();
       await assertLocalWallet(wallet);
       const db = await openDatabase();
       db.close();

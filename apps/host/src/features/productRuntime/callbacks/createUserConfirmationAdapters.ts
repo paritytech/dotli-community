@@ -57,7 +57,7 @@ const CONFIRMATION_COPY: Record<
   ProfileDisclosure: { title: 'Let this app share its profile?', action: 'Allow', cancelAction: 'Don’t allow' },
   MainPurseChatPayment: { title: 'Send payment?', action: 'Send payment', cancelAction: 'Cancel' },
   ProductSubtree: { title: 'Product account', action: 'Allow', cancelAction: 'Deny' },
-  PreimageSubmit: { title: 'Upload data', action: 'Allow', cancelAction: 'Cancel', icon: UploadIcon },
+  PreimageSubmit: { title: 'Upload data', action: 'Allow once', cancelAction: 'Cancel', icon: UploadIcon },
   ResourceAllocation: { title: 'Approve an allowance', action: 'Allow', cancelAction: 'Cancel' },
 };
 
@@ -71,13 +71,27 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
 
   async function confirm({ review, signal, allowOnce, hold }: ConfirmParams): Promise<GrantAnswer> {
     const copy = CONFIRMATION_COPY[review.tag];
+    const fields = getConfirmationFields(label, review);
+    if (review.tag === 'PreimageSubmit' && allowOnce) {
+      const { automaticMaxBytes, automaticMaxUploads, automaticWindowSeconds } = review.value;
+      const size =
+        automaticMaxBytes % 1024n === 0n
+          ? `${String(automaticMaxBytes / 1024n)} KiB`
+          : `${String(automaticMaxBytes)} bytes`;
+      const window = automaticWindowSeconds === 3600 ? 'hour' : `${String(automaticWindowSeconds)} seconds`;
+      fields.push({
+        label: 'Automatic uploads',
+        value: `Up to ${String(automaticMaxUploads)} per ${window}, each up to ${size}. Larger uploads or uploads that exceed this limit still ask. You can turn off automatic uploads in Permissions.`,
+      });
+    }
     const answer = await prompts.confirmReview<GrantAnswer>({
       dialog: {
         ...(copy.icon === undefined ? {} : { icon: copy.icon }),
         title: copy.title,
-        fields: getConfirmationFields(label, review),
+        fields,
         buttons: getGrantButtons({
-          allowOnce: allowOnce && review.tag !== 'PreimageSubmit',
+          allowOnce,
+          ...(review.tag === 'PreimageSubmit' ? { alwaysLabel: 'Allow automatic uploads' } : {}),
           allowLabel: copy.action,
           denyLabel: copy.cancelAction,
         }),
@@ -150,8 +164,8 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
         ? Promise.reject(new Error(ERRORS.UNSERVED_REQUEST))
         : core.blockingModalScope.enqueue(async (signal, hold) => {
             const answer = await confirm({ review, signal, allowOnce: true, hold });
-            if (review.tag === 'PreimageSubmit') {
-              return isGranted(answer) ? 'AllowOnce' : 'Deny';
+            if (review.tag === 'PreimageSubmit' && isDismissed(answer)) {
+              return 'Deny';
             }
             return toPermissionDecision(answer);
           }),

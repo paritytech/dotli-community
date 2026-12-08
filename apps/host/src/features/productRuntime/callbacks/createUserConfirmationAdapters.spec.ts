@@ -687,15 +687,35 @@ describe('user confirmation modal', () => {
     expect(getFooterVariants()).toEqual(footer);
   });
 
-  it('As a user, I review the upload size and allow this upload without approving later uploads', async () => {
-    const decision = createPageAdapters().confirmPermission({ tag: 'PreimageSubmit', value: { size: 2048n } });
+  it.each([
+    ['sign', 'AllowOnce'],
+    ['secondary', 'AllowAlways'],
+    ['cancel', 'Deny'],
+  ] as const)('separates one-use and bounded automatic upload consent: %s answers %s', async (button, result) => {
+    const decision = createPageAdapters().confirmPermission({
+      tag: 'PreimageSubmit',
+      value: {
+        productId: asProductId('myapp.paseo'),
+        size: 2048n,
+        rootPublicKey: `0x${'11'.repeat(32)}`,
+        genesisHash: `0x${'22'.repeat(32)}`,
+        automaticMaxBytes: 262144n,
+        automaticMaxUploads: 4,
+        automaticWindowSeconds: 3600,
+      },
+    });
     await waitForModal();
 
-    expect(getModalFields()).toEqual({ 'Data size': '2 kB' });
-    expect(getFooterVariants().map(([label]) => label)).toEqual(['Cancel', 'Allow']);
-    press('sign');
+    const fields = getModalFields();
+    expect(fields).toMatchObject({
+      App: 'myapp.paseo',
+      'Data size': '2 kB',
+    });
+    expect(fields['Automatic uploads']).toContain('4 per hour, each up to 256 KiB');
+    expect(getFooterVariants().map(([label]) => label)).toEqual(['Cancel', 'Allow automatic uploads', 'Allow once']);
+    press(button);
 
-    await expect(decision).resolves.toBe('AllowOnce');
+    await expect(decision).resolves.toBe(result);
   });
 
   it.each<{ label: string; kind: ButtonKind; answer: string }>([

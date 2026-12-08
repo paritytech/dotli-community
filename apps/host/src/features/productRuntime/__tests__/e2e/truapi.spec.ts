@@ -14,6 +14,7 @@ const IDENTITY_ONCE: HostDialog = { title: 'Identity disclosure', answer: 'Allow
 const ALLOCATION: HostDialog = { title: 'Approve an allowance', answer: 'Allow' };
 const SIGN_MESSAGE: HostDialog = { title: 'Sign message', answer: 'Sign' };
 const SIGN_TRANSACTION: HostDialog = { title: 'Sign transaction', answer: 'Sign' };
+const UPLOAD_ONCE: HostDialog = { title: 'Upload data', answer: 'Allow once' };
 // A contract write from a product that holds a smart contract allowance.
 const CONTRACT_WRITE: readonly HostDialog[] = [PERMISSION_ONCE, SIGN_TRANSACTION, PERMISSION_ONCE];
 
@@ -125,7 +126,7 @@ test.describe('dot.li > host-playground.dot', () => {
       });
     }
 
-    for (const { action, grantId, spendId, spendTimeoutMs } of [
+    for (const { action, grantId, spendId, spendTimeoutMs, upload } of [
       {
         action: 'submit to a remote chain once the user allows it, and my next broadcast spends the grant',
         grantId: 'remote-permission-chain-submit',
@@ -137,6 +138,7 @@ test.describe('dot.li > host-playground.dot', () => {
         grantId: 'remote-permission-preimage-submit',
         spendId: 'preimage-factory',
         spendTimeoutMs: 30_000,
+        upload: true,
       },
       {
         action: 'get permission to submit a statement once the user allows it, and my next statement spends the grant',
@@ -152,10 +154,16 @@ test.describe('dot.li > host-playground.dot', () => {
           timeoutMs: 30_000,
         });
 
-        // When the product's next request of that kind spends the grant without asking again
-        const spendStatus = await runWebSignedTest(pairedPage, productFrame, spendId, [], {
-          timeoutMs: spendTimeoutMs,
-        });
+        // The operation spends its capability grant. An upload still needs its separate review.
+        const spendStatus = await runWebSignedTest(
+          pairedPage,
+          productFrame,
+          spendId,
+          upload === true ? [UPLOAD_ONCE] : [],
+          {
+            timeoutMs: spendTimeoutMs,
+          },
+        );
 
         // Then
         expect([grantStatus, spendStatus]).toEqual(['success', 'success']);
@@ -270,9 +278,15 @@ test.describe('dot.li > host-playground.dot', () => {
       test.setTimeout(180_000);
 
       // When
-      const status = await runWebSignedTest(pairedPage, productFrame, 'preimage-submit', [PERMISSION_ONCE], {
-        timeoutMs: 60_000,
-      });
+      const status = await runWebSignedTest(
+        pairedPage,
+        productFrame,
+        'preimage-submit',
+        [PERMISSION_ONCE, UPLOAD_ONCE],
+        {
+          timeoutMs: 60_000,
+        },
+      );
 
       // Then
       expect(status).toBe('success');

@@ -7,7 +7,7 @@ import * as W from './wire-table.js';
 export { ResultAsync, SubscriptionError };
 export const TRUAPI_VERSION = 3;
 export const TRUAPI_CODEC_VERSION = 3;
-export const TRUAPI_WIRE_SCHEMA_HASH = "81c97d44dae0ff53";
+export const TRUAPI_WIRE_SCHEMA_HASH = "74d5a22ac303875d";
 /** Permission request methods. */
 class PermissionsClient {
     #transport;

@@ -44,7 +44,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // dist/generated/host-callbacks.js
-var S, import_truapi2, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, ChatAuthorityReview, ContactSelection, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostContactsPick, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, MainPurseChatPaymentReview, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageFailure, NativeCoinageMemo, NativeCoinageOperation, NativeCoinagePaymentIntent, NativeCoinageRequest, NativeCoinageResponse, NativeCoinageScope, NativeCoinageTopUpOutcome, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PlacedAvatar, PlacedAvatars, PlacedContactLabel, PlacedContactLabels, PreimageSubmitReview, PresentedContactProfile, ProductContext, ProductSubtreeReview, ProfileDisclosureReview, ReceivingAuthority, ReceivingRegistration, ResourceAllocationReview, SessionUiInfo, SharedContactProfile, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
+var S, import_truapi2, AccountAccessReview, AccountAliasReview, AuthState, CallingReview, ChainExtensionVersion, ChatAuthorityReview, ContactSelection, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostContactsPick, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, MainPurseChatPaymentReview, MediaBackendCapabilities, MediaBackendCommand, MediaBackendEvent, MediaBackendPeerState, MediaBackendResponse, MediaConsentRequest, MediaDescription, MediaDescriptionKind, MediaIceCandidate, MediaRevocationSource, MediaRevokedPermission, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageFailure, NativeCoinageMemo, NativeCoinageOperation, NativeCoinagePaymentIntent, NativeCoinageRequest, NativeCoinageResponse, NativeCoinageScope, NativeCoinageTopUpOutcome, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PlacedAvatar, PlacedAvatars, PlacedContactLabel, PlacedContactLabels, PreimageSubmitReview, PresentedContactProfile, ProductContext, ProductSubtreeReview, ProfileDisclosureReview, ReceivingAuthority, ReceivingRegistration, ResourceAllocationReview, SessionUiInfo, SharedContactProfile, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
 var init_host_callbacks = __esm({
   "dist/generated/host-callbacks.js"() {
     "use strict";
@@ -53,10 +53,11 @@ var init_host_callbacks = __esm({
     AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: import_truapi2.ProductId, targetProductId: import_truapi2.ProductId }));
     AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, context: import_truapi2.ProductProofContext, ringLocation: import_truapi2.RingLocation }));
     AuthState = S.lazy(() => S.TaggedUnion({ Disconnected: S._void, Pairing: S.Struct({ deeplink: S.str }), Connected: SessionUiInfo, LoginFailed: S.Struct({ kind: LoginFailureKind, reason: S.str }), Authenticating: S._void }));
+    CallingReview = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId, network: S.Bytes(32), account: S.Bytes(32) }));
     ChainExtensionVersion = S.lazy(() => S.Struct({ genesisHash: import_truapi2.Bytes32, extensionVersion: S.u8 }));
     ChatAuthorityReview = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId }));
     ContactSelection = S.lazy(() => S.Struct({ selected: S.Vector(import_truapi2.Bytes32) }));
-    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi2.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi2.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], MainPurseCoinage: [13, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })], NativeChatDevice: [23, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId })], NativeChatFileChunk: [24, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId, attachmentId: S.Bytes(32), chunkIndex: S.u32 })], NativeChatProducts: [25, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileDisclosure: [26, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileReferencesReceived: [27, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId })], ProfilePersonalReferencesReceived: [28, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], HostChannelPeers: [22, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], NotificationReceiving: [20, S._void] }));
+    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi2.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi2.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], MainPurseCoinage: [13, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })], AutomaticPreimageUploads: [21, S.Struct({ productId: S.str, rootPublicKey: import_truapi2.Bytes32, genesisHash: import_truapi2.Bytes32 })], NativeChatDevice: [23, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId })], NativeChatFileChunk: [24, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId, attachmentId: S.Bytes(32), chunkIndex: S.u32 })], NativeChatProducts: [25, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileDisclosure: [26, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileReferencesReceived: [27, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId })], ProfilePersonalReferencesReceived: [28, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], HostChannelPeers: [22, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], NotificationReceiving: [20, S._void] }));
     CreateProofReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, context: import_truapi2.ProductProofContext, ringLocation: import_truapi2.RingLocation, message: S.Bytes() }));
     CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), payload: import_truapi2.ProductAccountTxPayload }), LegacyAccount: S.Struct({ account: LegacySigningAccount, payload: import_truapi2.LegacyAccountTxPayload }) }));
     CrossProductSignatureKind = S.lazy(() => S.Status("Payload", "Transaction", "Raw", "StatementProof"));
@@ -81,6 +82,17 @@ var init_host_callbacks = __esm({
     LegacySigningAccount = S.lazy(() => S.TaggedUnion({ Identity: S._void, Product: import_truapi2.ProductAccountId }));
     LoginFailureKind = S.lazy(() => S.Status("NoFreeAllowanceSlots", "Other"));
     MainPurseChatPaymentReview = S.lazy(() => S.Struct({ callingProductId: S.str, recipientIdentity: S.Bytes(32), recipientUsername: S.Option(S.str), amountCents: S.u64, maxDebitCents: S.u64, genesisHash: S.Bytes(32), coinageInstanceId: S.Option(S.u32), operationId: S.Bytes(32) }));
+    MediaBackendCapabilities = S.lazy(() => S.Struct({ supported: S.bool, maxSessions: S.u16, maxRemoteParticipants: S.u16, maxSurfacesPerSession: S.u16 }));
+    MediaBackendCommand = S.lazy(() => S.TaggedUnion({ OpenSession: S.Struct({ sessionId: import_truapi2.MediaSessionId, operationId: import_truapi2.MediaOperationId, tracks: import_truapi2.MediaLocalTracks }), SetTracks: S.Struct({ sessionId: import_truapi2.MediaSessionId, operationId: import_truapi2.MediaOperationId, intentRevision: S.u64, tracks: import_truapi2.MediaLocalTracks }), CancelOperation: S.Struct({ operationId: import_truapi2.MediaOperationId }), CloseSession: S.Struct({ sessionId: import_truapi2.MediaSessionId }), CreatePeer: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId, offerer: S.bool }), ApplyDescription: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId, description: MediaDescription }), AddIceCandidate: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId, candidate: MediaIceCandidate }), RemovePeer: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId }), SetSurfaces: S.Struct({ sessionId: import_truapi2.MediaSessionId, viewportRevision: S.u64, layoutRevision: S.u64, surfaces: S.Vector(import_truapi2.MediaSurface) }), CloseRuntime: S._void, CommitOperation: S.Struct({ operationId: import_truapi2.MediaOperationId }), RequestConsent: S.Struct({ operationId: import_truapi2.MediaOperationId, request: MediaConsentRequest }) }));
+    MediaBackendEvent = S.lazy(() => S.TaggedUnion({ ViewportChanged: S.Struct({ viewport: S.Option(import_truapi2.MediaViewport) }), LocalStateChanged: S.Struct({ sessionId: import_truapi2.MediaSessionId, intentRevision: S.u64, state: import_truapi2.MediaLocalState }), PeerStateChanged: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId, state: MediaBackendPeerState }), RemoteStateChanged: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId, state: import_truapi2.MediaRemoteState }), Description: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId, description: MediaDescription }), IceCandidate: S.Struct({ sessionId: import_truapi2.MediaSessionId, participantId: import_truapi2.MediaParticipantId, candidate: MediaIceCandidate }), ScreenStopped: S.Struct({ sessionId: import_truapi2.MediaSessionId }), HostEnded: S.Struct({ sessionId: import_truapi2.MediaSessionId }), PermissionRevoked: S.Struct({ permission: MediaRevokedPermission, source: MediaRevocationSource }) }));
+    MediaBackendPeerState = S.lazy(() => S.Status("Connecting", "Connected", "Reconnecting", "Failed", "Closed"));
+    MediaBackendResponse = S.lazy(() => S.TaggedUnion({ Done: S._void, LocalState: S.Struct({ state: import_truapi2.MediaLocalState }), Rejected: S.Struct({ failure: import_truapi2.MediaOperationFailure }), Consent: S.Struct({ granted: S.bool }) }));
+    MediaConsentRequest = S.lazy(() => S.TaggedUnion({ Calling: S.Struct({ network: S.Bytes(32), account: S.Bytes(32) }), Microphone: S._void, Camera: S._void }));
+    MediaDescription = S.lazy(() => S.Struct({ kind: MediaDescriptionKind, sdp: S.str }));
+    MediaDescriptionKind = S.lazy(() => S.Status("Offer", "Answer"));
+    MediaIceCandidate = S.lazy(() => S.Struct({ candidate: S.str, mid: S.Option(S.str), mlineIndex: S.Option(S.u16) }));
+    MediaRevocationSource = S.lazy(() => S.Status("Product", "OperatingSystem"));
+    MediaRevokedPermission = S.lazy(() => S.Status("Calling", "Microphone", "Camera"));
     NativeChatFileExportRequest = S.lazy(() => S.Struct({ productId: S.str, peerIdentity: S.Bytes(32), peerUsername: S.Option(S.str), metadata: import_truapi2.HostNativeChatAttachmentMetadata }));
     NativeChatFilePickRequest = S.lazy(() => S.Struct({ productId: S.str, peerIdentity: S.Bytes(32), peerUsername: S.Option(S.str), maxFiles: S.u32 }));
     NativeChatPickedFile = S.lazy(() => S.Struct({ sourceId: S.str, metadata: import_truapi2.HostNativeChatAttachmentMetadata }));
@@ -94,14 +106,14 @@ var init_host_callbacks = __esm({
     NativeCoinageTopUpOutcome = S.lazy(() => S.TaggedUnion({ Cleared: S._void, Partial: S.Struct({ creditedAmountRaw: S.str }), Pending: S._void, NotClaimed: S._void }));
     NftPurseDrainDestination = S.lazy(() => S.TaggedUnion({ Purse: S.Struct({ purse: S.u32 }), ExternalKey: S.Struct({ key: import_truapi2.Bytes32 }), Cheque: S._void, Refund: S._void }));
     NftPurseDrainReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, fromPurse: S.u32, owner: import_truapi2.NftPurseOwner, itemCount: S.u32, destination: NftPurseDrainDestination }));
-    PermissionAuthorizationRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi2.HostDevicePermissionRequest], Remote: [1, import_truapi2.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ targetProductId: import_truapi2.ProductId })], CrossProductSignature: [4, S.Struct({ targetProductId: import_truapi2.ProductId, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi2.DerivationIndex) })], ProfileDisclosure: [6, S._void] }));
+    PermissionAuthorizationRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi2.HostDevicePermissionRequest], Remote: [1, import_truapi2.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ targetProductId: import_truapi2.ProductId })], CrossProductSignature: [4, S.Struct({ targetProductId: import_truapi2.ProductId, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi2.DerivationIndex) })], ProfileDisclosure: [6, S._void], Calling: [7, S.Struct({ network: S.Bytes(32), account: S.Bytes(32) })], AutomaticPreimageSubmit: [8, S.Struct({ rootPublicKey: import_truapi2.Bytes32 })] }));
     PermissionAuthorizationStatus = S.lazy(() => S.Status("NotDetermined", "Denied", "Authorized"));
     PermissionDecision = S.lazy(() => S.Status("AllowOnce", "AllowAlways", "Deny"));
     PlacedAvatar = S.lazy(() => S.Struct({ slot: S.u32, rect: import_truapi2.AvatarRect, clip: import_truapi2.AvatarRect, reference: S.str, sharedAt: S.u64 }));
     PlacedAvatars = S.lazy(() => S.Struct({ surfaceWidth: S.u32, surfaceHeight: S.u32, avatars: S.Vector(PlacedAvatar) }));
     PlacedContactLabel = S.lazy(() => S.Struct({ slot: S.u32, account: import_truapi2.Bytes32, rect: import_truapi2.AvatarRect, clip: import_truapi2.AvatarRect }));
     PlacedContactLabels = S.lazy(() => S.Struct({ surfaceWidth: S.u32, surfaceHeight: S.u32, labels: S.Vector(PlacedContactLabel) }));
-    PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64 }));
+    PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64, productId: import_truapi2.ProductId, rootPublicKey: import_truapi2.Bytes32, genesisHash: import_truapi2.Bytes32, automaticMaxBytes: S.u64, automaticMaxUploads: S.u32, automaticWindowSeconds: S.u32 }));
     PresentedContactProfile = S.lazy(() => S.Struct({ shared: S.Option(SharedContactProfile), peerIdentity: S.Bytes(32), username: S.Option(S.str) }));
     ProductContext = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId, executionKind: import_truapi2.ExecutableKind }));
     ProductSubtreeReview = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId }));
@@ -115,8 +127,8 @@ var init_host_callbacks = __esm({
     SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), request: import_truapi2.HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ account: LegacySigningAccount, request: import_truapi2.HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
     SignVrfReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, request: import_truapi2.HostAccountSignVrfRequest }));
     StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), account: import_truapi2.ProductAccountId, payload: S.Bytes() }));
-    StoredPermissionRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi2.HostDevicePermissionRequest], Remote: [1, import_truapi2.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ target: S.str })], CrossProductSignature: [4, S.Struct({ target: S.str, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi2.DerivationIndex) })], ProfileDisclosure: [6, S._void] }));
-    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, ChatAuthority: ChatAuthorityReview, MainPurseChatPayment: MainPurseChatPaymentReview, ProfileDisclosure: ProfileDisclosureReview }));
+    StoredPermissionRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi2.HostDevicePermissionRequest], Remote: [1, import_truapi2.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ target: S.str })], CrossProductSignature: [4, S.Struct({ target: S.str, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi2.DerivationIndex) })], ProfileDisclosure: [6, S._void], Calling: [7, S.Struct({ network: S.Bytes(32), account: S.Bytes(32) })], AutomaticPreimageSubmit: [8, S.Struct({ rootPublicKey: import_truapi2.Bytes32 })] }));
+    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, ChatAuthority: ChatAuthorityReview, MainPurseChatPayment: MainPurseChatPaymentReview, ProfileDisclosure: ProfileDisclosureReview, Calling: CallingReview }));
   }
 });
 
@@ -177,41 +189,56 @@ function toAsyncIterator(stream) {
   }
   return asyncIterator;
 }
-function pumpIterator(iterator, onItem, label, onError, onComplete) {
+function pumpIterator(iterator, onItem, label, onError, onComplete, privateMedia = false) {
   let stopped = false;
-  void (async () => {
-    try {
-      while (!stopped) {
-        const next = await iterator.next();
-        if (stopped || next.done)
-          return;
-        onItem(next.value);
-      }
-    } catch (err2) {
-      if (!stopped) {
-        console.error(`[truapi host callbacks] ${label} failed`);
-        onError?.({ reason: errorMessage(err2) });
-      }
-    } finally {
-      if (!stopped)
-        onComplete?.();
-    }
-  })();
-  return () => {
+  const close = () => {
     if (stopped)
       return;
     stopped = true;
     try {
       void Promise.resolve(iterator.return?.()).catch(() => {
-        console.error(`[truapi host callbacks] ${label} cleanup failed`);
+        if (!privateMedia)
+          console.error(`[truapi host callbacks] ${label} cleanup failed`);
       });
     } catch {
-      console.error(`[truapi host callbacks] ${label} cleanup failed`);
+      if (!privateMedia)
+        console.error(`[truapi host callbacks] ${label} cleanup failed`);
     }
   };
+  void (async () => {
+    try {
+      while (!stopped) {
+        const next = await iterator.next();
+        if (stopped)
+          return;
+        if (next.done) {
+          if (privateMedia)
+            onError?.({ reason: "media backend failure" });
+          return;
+        }
+        onItem(next.value);
+      }
+    } catch (err2) {
+      if (stopped)
+        return;
+      if (!privateMedia)
+        console.error(`[truapi host callbacks] ${label} failed`);
+      const reason = privateMedia ? errorMessage(err2) === "media event overflow" ? "media event overflow" : "media backend failure" : errorMessage(err2);
+      onError?.({ reason });
+    } finally {
+      if (!stopped) {
+        try {
+          onComplete?.();
+        } finally {
+          close();
+        }
+      }
+    }
+  })();
+  return close;
 }
-function driveResultStream(stream, sendItem, sendError) {
-  return pumpIterator(toAsyncIterator(stream), (value) => sendItem(unwrapStreamResult(value)), "subscription", sendError);
+function driveResultStream(stream, sendItem, sendError, privateMedia = false) {
+  return pumpIterator(toAsyncIterator(stream), (value) => sendItem(unwrapStreamResult(value)), "subscription", sendError, void 0, privateMedia);
 }
 function chainConnectAdapter(host) {
   return async (genesisHash, onResponse, onClosed) => rpcConnectionAdapter(await host.connect((0, import_scale.hexToBytes)(genesisHash)), onResponse, onClosed);
@@ -380,10 +407,12 @@ function createWasmRawCallbacks(callbacks) {
   const contacts = contactsHostAdapter(callbacks.contacts);
   const game = callbacks.game;
   const identityBackend = callbacks.identityBackend;
+  const media = callbacks.media;
   const permissionStatus = callbacks.permissionStatus;
   const pocket = callbacks.pocket;
   const profile = profileHostAdapter(callbacks.profile);
   const scanner = callbacks.scanner;
+  const validator = callbacks.validator;
   const hop = callbacks.hop ?? unavailableHopProvider;
   const nativeChatFiles = callbacks.nativeChatFiles ?? unavailableNativeChatFilesHost;
   const notifications = notificationsHostAdapter(callbacks.notifications);
@@ -410,6 +439,8 @@ function createWasmRawCallbacks(callbacks) {
     readCoreStorage: async (key) => await callbacks.coreStorage.readCoreStorage(CoreStorageKey.dec(key)),
     writeCoreStorage: async (key, value) => await callbacks.coreStorage.writeCoreStorage(CoreStorageKey.dec(key), value),
     clearCoreStorage: async (key) => await callbacks.coreStorage.clearCoreStorage(CoreStorageKey.dec(key)),
+    compareExchangeCoreStorage: async (key, expected, replacement, notifyOnSuccess) => await callbacks.coreStorage.compareExchangeCoreStorage(CoreStorageKey.dec(key), expected ?? void 0, replacement, notifyOnSuccess),
+    coreStorageChanged: async (key) => await callbacks.coreStorage.coreStorageChanged(CoreStorageKey.dec(key)),
     transactionExtensionVersions: async () => ExtensionVersionMap.enc(await callbacks.extrinsicVersion.transactionExtensionVersions()),
     featureSupported: async (request) => import_truapi3.HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(import_truapi3.HostFeatureSupportedRequest.dec(request))),
     ...game ? {
@@ -423,6 +454,11 @@ function createWasmRawCallbacks(callbacks) {
     } : {},
     subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(import_truapi3.HostLocaleSubscribeItem.enc(item)), sendError),
     localizeTimestamps: async (request) => import_truapi3.HostLocaleLocalizeTimestampsResponse.enc(await callbacks.locale.localizeTimestamps(import_truapi3.HostLocaleLocalizeTimestampsRequest.dec(request))),
+    ...typeof media?.mediaBackendCapabilities === "function" && typeof media?.mediaBackendEvents === "function" && typeof media?.mediaBackendCommand === "function" ? {
+      mediaBackendCapabilities: async (product) => MediaBackendCapabilities.enc(await media.mediaBackendCapabilities(ProductContext.dec(product))),
+      mediaBackendEvents: (product, runtimeId, sendItem, sendError) => driveResultStream(media.mediaBackendEvents(ProductContext.dec(product), runtimeId), (item) => sendItem(MediaBackendEvent.enc(item)), sendError, true),
+      mediaBackendCommand: async (product, runtimeId, command) => MediaBackendResponse.enc(await media.mediaBackendCommand(ProductContext.dec(product), runtimeId, MediaBackendCommand.dec(command)))
+    } : {},
     pickChatFiles: async (request) => pickChatFilesResultCodec.enc(await nativeChatFiles.pickChatFiles(NativeChatFilePickRequest.dec(request))),
     readChatFile: async (sourceId, offset, length) => await nativeChatFiles.readChatFile(sourceId, offset, length),
     releaseChatFile: async (sourceId) => await nativeChatFiles.releaseChatFile(sourceId),
@@ -469,7 +505,20 @@ function createWasmRawCallbacks(callbacks) {
     } : {},
     subscribeTheme: (sendItem, sendError) => driveResultStream(callbacks.theme.subscribeTheme(), (item) => sendItem(import_truapi3.HostThemeSubscribeItem.enc(item)), sendError),
     confirmPermission: async (review) => PermissionDecision.enc(await callbacks.userConfirmation.confirmPermission(UserConfirmationReview.dec(review))),
-    confirmUserAction: async (review) => await callbacks.userConfirmation.confirmUserAction(UserConfirmationReview.dec(review))
+    confirmUserAction: async (review) => await callbacks.userConfirmation.confirmUserAction(UserConfirmationReview.dec(review)),
+    ...validator ? {
+      validatorOpen: async (authority, request) => S2.Result(import_truapi3.HostValidatorOpenResponse, import_truapi3.HostValidatorError).enc(await validator.validatorOpen(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorOpenRequest.dec(request))),
+      validatorCommit: async (authority, request) => S2.Result(import_truapi3.HostValidatorCommitResponse, import_truapi3.HostValidatorError).enc(await validator.validatorCommit(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorCommitRequest.dec(request))),
+      validatorSign: async (authority, request) => S2.Result(import_truapi3.HostValidatorSignResponse, import_truapi3.HostValidatorError).enc(await validator.validatorSign(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorSignRequest.dec(request))),
+      validatorVrfOutput: async (authority, request) => S2.Result(import_truapi3.HostValidatorVrfOutputResponse, import_truapi3.HostValidatorError).enc(await validator.validatorVrfOutput(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorVrfOutputRequest.dec(request))),
+      validatorTicketProve: async (authority, request) => S2.Result(import_truapi3.HostValidatorTicketProveResponse, import_truapi3.HostValidatorError).enc(await validator.validatorTicketProve(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorTicketProveRequest.dec(request))),
+      validatorEntropySource: async (authority, request) => S2.Result(import_truapi3.HostValidatorEntropySourceResponse, import_truapi3.HostValidatorError).enc(await validator.validatorEntropySource(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorEntropySourceRequest.dec(request))),
+      validatorSeal: async (authority, request) => S2.Result(import_truapi3.HostValidatorSealResponse, import_truapi3.HostValidatorError).enc(await validator.validatorSeal(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorSealRequest.dec(request))),
+      validatorFullSign: async (authority, request) => S2.Result(import_truapi3.HostValidatorFullSignResponse, import_truapi3.HostValidatorError).enc(await validator.validatorFullSign(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorFullSignRequest.dec(request))),
+      validatorAuditProve: async (authority, request) => S2.Result(import_truapi3.HostValidatorAuditProveResponse, import_truapi3.HostValidatorError).enc(await validator.validatorAuditProve(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorAuditProveRequest.dec(request))),
+      validatorClose: async (authority, request) => S2.Result(S2._void, import_truapi3.HostValidatorError).enc(await validator.validatorClose(import_truapi3.ValidatorAuthority.dec(authority), import_truapi3.HostValidatorCloseRequest.dec(request))),
+      validatorRevoke: async (executionId) => await validator.validatorRevoke(executionId)
+    } : {}
   };
 }
 var S2, import_truapi3, allowedHopEndpointsResultCodec, identityUsernameCandidatesResultCodec, pickChatFilesResultCodec;
@@ -791,7 +840,7 @@ var require_index_cjs = __commonJS({
     };
     var combineResultAsyncListWithAllErrors = (asyncResultList) => ResultAsync.fromSafePromise(Promise.all(asyncResultList)).andThen(combineResultListWithAllErrors);
     exports2.Result = void 0;
-    (function(Result) {
+    (function(Result2) {
       function fromThrowable2(fn, errorFn) {
         return (...args) => {
           try {
@@ -802,15 +851,15 @@ var require_index_cjs = __commonJS({
           }
         };
       }
-      Result.fromThrowable = fromThrowable2;
+      Result2.fromThrowable = fromThrowable2;
       function combine(resultList) {
         return combineResultList(resultList);
       }
-      Result.combine = combine;
+      Result2.combine = combine;
       function combineWithAllErrors(resultList) {
         return combineResultListWithAllErrors(resultList);
       }
-      Result.combineWithAllErrors = combineWithAllErrors;
+      Result2.combineWithAllErrors = combineWithAllErrors;
     })(exports2.Result || (exports2.Result = {}));
     function ok2(value) {
       return new Ok(value);
@@ -1267,35 +1316,49 @@ function isLoopbackWsUrl(url) {
 var import_scale3 = require("@parity/truapi/scale");
 
 // dist/generated/worker-callbacks.js
-function startRawSubscription(callbacks, name, payload, sendItem, sendError) {
+function startRawSubscription(callbacks, name, args, sendItem, sendError) {
   switch (name) {
     case "subscribeChatRooms":
-      if (!(payload instanceof Uint8Array)) {
-        console.warn(`[truapi worker] ${name} requires payload`);
+      if (args.length !== 1 || !(args[0] instanceof Uint8Array)) {
+        sendError({ reason: "invalid subscription arguments" });
         return void 0;
       }
-      return callbacks.subscribeChatRooms?.(payload, sendItem, sendError);
+      return callbacks.subscribeChatRooms?.(args[0], sendItem, sendError);
     case "subscribeLocale":
+      if (args.length !== 0) {
+        sendError({ reason: "invalid subscription arguments" });
+        return void 0;
+      }
       return callbacks.subscribeLocale(sendItem, sendError);
+    case "mediaBackendEvents":
+      if (args.length !== 2 || !(args[0] instanceof Uint8Array) || typeof args[1] !== "bigint") {
+        sendError({ reason: "invalid subscription arguments" });
+        return void 0;
+      }
+      return callbacks.mediaBackendEvents?.(args[0], args[1], sendItem, sendError);
     case "subscribePocketCards":
-      if (!(payload instanceof Uint8Array)) {
-        console.warn(`[truapi worker] ${name} requires payload`);
+      if (args.length !== 1 || !(args[0] instanceof Uint8Array)) {
+        sendError({ reason: "invalid subscription arguments" });
         return void 0;
       }
-      return callbacks.subscribePocketCards?.(payload, sendItem, sendError);
+      return callbacks.subscribePocketCards?.(args[0], sendItem, sendError);
     case "lookupPreimage":
-      if (!(payload instanceof Uint8Array)) {
-        console.warn(`[truapi worker] ${name} requires payload`);
+      if (args.length !== 1 || !(args[0] instanceof Uint8Array)) {
+        sendError({ reason: "invalid subscription arguments" });
         return void 0;
       }
-      return callbacks.lookupPreimage(payload, sendItem, sendError);
+      return callbacks.lookupPreimage(args[0], sendItem, sendError);
     case "subscribeStorage":
-      if (typeof payload !== "string") {
-        console.warn(`[truapi worker] ${name} requires payload`);
+      if (args.length !== 1 || typeof args[0] !== "string") {
+        sendError({ reason: "invalid subscription arguments" });
         return void 0;
       }
-      return callbacks.subscribeStorage(payload, sendItem, sendError);
+      return callbacks.subscribeStorage(args[0], sendItem, sendError);
     case "subscribeTheme":
+      if (args.length !== 0) {
+        sendError({ reason: "invalid subscription arguments" });
+        return void 0;
+      }
       return callbacks.subscribeTheme(sendItem, sendError);
   }
 }
@@ -2270,7 +2333,7 @@ function handleCallbackRequest(state, msg) {
         kind: "callbackResponse",
         requestId: msg.requestId,
         ok: false,
-        error: hostWalletCallback ? "Native Coinage wallet operation failed" : NATIVE_CHAT_FILE_CALLBACKS[msg.name] ? "Native Chat file operation failed" : errorMessage(err2)
+        error: hostWalletCallback ? "Native Coinage wallet operation failed" : NATIVE_CHAT_FILE_CALLBACKS[msg.name] ? "Native Chat file operation failed" : msg.name === "mediaBackendCapabilities" || msg.name === "mediaBackendCommand" ? "media backend failure" : errorMessage(err2)
       });
     } catch {
       teardown(state, new Error("Host callback transport is unavailable"), true);
@@ -2278,36 +2341,76 @@ function handleCallbackRequest(state, msg) {
   });
 }
 function handleSubscriptionStart(state, msg) {
-  const sendItem = (value) => {
-    if (state.disposed)
+  const privateMedia = msg.name === "mediaBackendEvents";
+  let closed = false;
+  let outstanding = 0;
+  let dispose;
+  const close = () => {
+    if (closed)
       return;
+    closed = true;
+    state.subscriptionDisposers.delete(msg.subId);
+    state.mediaSubscriptionAcks.delete(msg.subId);
+    if (typeof dispose === "function") {
+      try {
+        dispose();
+      } catch (error) {
+        throw privateMedia ? new Error("media backend failure") : error;
+      }
+    }
+  };
+  const sendError = (error) => {
+    if (state.disposed || closed)
+      return;
+    state.worker.postMessage({
+      kind: "subscriptionError",
+      subId: msg.subId,
+      error: privateMedia && error.reason !== "media event overflow" ? "media backend failure" : error.reason
+    });
+    if (privateMedia) {
+      try {
+        close();
+      } catch {
+      }
+    }
+  };
+  const sendItem = (value) => {
+    if (state.disposed || closed)
+      return;
+    if (privateMedia && outstanding >= 128) {
+      sendError({ reason: "media event overflow" });
+      return;
+    }
+    if (privateMedia)
+      outstanding++;
     state.worker.postMessage({
       kind: "subscriptionItem",
       subId: msg.subId,
       value
     });
   };
-  const sendError = (error) => {
-    if (state.disposed)
-      return;
-    state.worker.postMessage({
-      kind: "subscriptionError",
-      subId: msg.subId,
-      error: error.reason
+  state.subscriptionDisposers.set(msg.subId, close);
+  if (privateMedia) {
+    state.mediaSubscriptionAcks.set(msg.subId, () => {
+      if (outstanding > 0)
+        outstanding--;
     });
-  };
-  let dispose = void 0;
+  }
   try {
     const callbacks = msg.coreId === void 0 ? state.rawCallbacks : state.coreCallbacks.get(msg.coreId);
     if (!callbacks)
       throw new Error("Product callbacks are unavailable");
-    dispose = startRawSubscription(callbacks, msg.name, msg.payload, sendItem, sendError);
+    dispose = startRawSubscription(callbacks, msg.name, msg.args, sendItem, sendError);
+    if (closed && typeof dispose === "function")
+      dispose();
   } catch (err2) {
-    sendError({ reason: errorMessage(err2) });
-    return;
-  }
-  if (typeof dispose === "function") {
-    state.subscriptionDisposers.set(msg.subId, dispose);
+    sendError({
+      reason: privateMedia ? "media backend failure" : errorMessage(err2)
+    });
+    try {
+      close();
+    } catch {
+    }
   }
 }
 function handleSubscriptionStop(state, msg) {
@@ -2476,6 +2579,7 @@ function rejectPendingRuntimeRequests(state, error) {
   rejectAll(state.pendingPermissionAuthorizationStatuses, error);
   rejectAll(state.pendingPermissionAuthorizationStatusBatches, error);
   rejectAll(state.pendingSetPermissionAuthorizationStatuses, error);
+  rejectAll(state.pendingPermissionAuthorizationRefreshes, error);
   rejectAll(state.pendingSessionChatIdentityKeys, error);
   rejectAll(state.pendingDeviceStatementKeys, error);
   rejectAll(state.pendingDeviceEncryptionKeys, error);
@@ -2659,6 +2763,7 @@ function teardown(state, error, fault) {
     }
   }
   state.subscriptionDisposers.clear();
+  state.mediaSubscriptionAcks.clear();
   for (const entry of state.chainConnections.values()) {
     entry.closed = true;
     try {
@@ -2698,7 +2803,8 @@ function optionalCapabilities(host, runtimeCallbacks) {
     contacts: host.contacts !== void 0,
     scanner: host.scanner !== void 0,
     identityBackend: host.identityBackend !== void 0,
-    coinageWallet: runtimeCallbacks.nativeCoinage !== void 0
+    coinageWallet: runtimeCallbacks.nativeCoinage !== void 0,
+    media: typeof host.media?.mediaBackendCapabilities === "function" && typeof host.media?.mediaBackendEvents === "function" && typeof host.media?.mediaBackendCommand === "function"
   };
 }
 function createWebWorkerSigningHostRuntime(worker, host, options) {
@@ -2731,6 +2837,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
       disposePending: false,
       disposeGraceTimer: void 0,
       operationGraceMs: options.operationGraceMs ?? 3e4,
+      mediaSubscriptionAcks: /* @__PURE__ */ new Map(),
       chainConnections: /* @__PURE__ */ new Map(),
       chatFileExports: /* @__PURE__ */ new Set(),
       disposeNativeChatFiles: () => browserFiles?.dispose(),
@@ -2740,6 +2847,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
       pendingPermissionAuthorizationStatuses: /* @__PURE__ */ new Map(),
       pendingPermissionAuthorizationStatusBatches: /* @__PURE__ */ new Map(),
       pendingSetPermissionAuthorizationStatuses: /* @__PURE__ */ new Map(),
+      pendingPermissionAuthorizationRefreshes: /* @__PURE__ */ new Map(),
       pendingSessionChatIdentityKeys: /* @__PURE__ */ new Map(),
       pendingProductSubtreePublicKeys: /* @__PURE__ */ new Map(),
       pendingProductIds: /* @__PURE__ */ new Map(),
@@ -2766,7 +2874,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
         case "ready":
           break;
         case "coreReady":
-          handleCoreReady(state, msg.coreId, runtime);
+          handleCoreReady(state, msg.coreId, runtime, msg.trustedRemotePermissions);
           break;
         case "coreError":
           handleCoreError(state, msg.coreId, msg.error);
@@ -2823,6 +2931,9 @@ function createWebWorkerHostRuntime(worker, host, options) {
           break;
         case "setPermissionAuthorizationStatusResponse":
           handleSetPermissionAuthorizationStatusResponse(state, msg);
+          break;
+        case "refreshPermissionAuthorizationResponse":
+          settlePending(state.pendingPermissionAuthorizationRefreshes, msg.requestId, msg.ok ? { ok: true, value: void 0 } : { ok: false, error: msg.error });
           break;
         case "sessionChatIdentityKeyResponse":
           handleSessionChatIdentityKeyResponse(state, msg);
@@ -2890,6 +3001,9 @@ function createWebWorkerHostRuntime(worker, host, options) {
           break;
         case "subscriptionStop":
           handleSubscriptionStop(state, msg);
+          break;
+        case "mediaSubscriptionAck":
+          state.mediaSubscriptionAcks.get(msg.subId)?.();
           break;
         case "chainConnectStart":
         case "hopConnectStart":
@@ -2982,7 +3096,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
     worker.addEventListener("message", onInitMessage);
   });
 }
-function handleCoreReady(state, coreId, runtime) {
+function handleCoreReady(state, coreId, runtime, trustedRemotePermissions) {
   const pending = state.pendingCores.get(coreId);
   if (!pending || !runtime)
     return;
@@ -2990,6 +3104,7 @@ function handleCoreReady(state, coreId, runtime) {
   const core = {
     coreId,
     productId: pending.productId,
+    trustedRemotePermissions,
     listeners: /* @__PURE__ */ new Set(),
     closeListeners: /* @__PURE__ */ new Set(),
     closedError: null,
@@ -3227,12 +3342,26 @@ function buildRuntime(state) {
       }));
     },
     setPermissionAuthorizationStatus(productId, request, status) {
+      if (state.disposed) {
+        return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+      }
       return sendWorkerRequest(state, state.pendingSetPermissionAuthorizationStatuses, () => ++nextPermissionAuthorizationRequestId, void 0, (requestId) => ({
         kind: "setPermissionAuthorizationStatus",
         productId,
         requestId,
         request: encodePermissionAuthorizationRequest(request),
         status
+      }));
+    },
+    refreshPermissionAuthorization(productId, request) {
+      if (state.disposed) {
+        return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+      }
+      return sendWorkerRequest(state, state.pendingPermissionAuthorizationRefreshes, () => ++nextPermissionAuthorizationRequestId, void 0, (requestId) => ({
+        kind: "refreshPermissionAuthorization",
+        productId,
+        requestId,
+        request: encodePermissionAuthorizationRequest(request)
       }));
     },
     setLogLevel(level) {
@@ -3323,6 +3452,7 @@ function publishAction(state, core, kind, encode) {
 }
 function buildProvider(state, core, runtime) {
   const provider = {
+    trustedRemotePermissions: core.trustedRemotePermissions,
     postMessage(bytes2) {
       if (state.disposed || core.disposed)
         return;
@@ -3397,6 +3527,12 @@ function buildProvider(state, core, runtime) {
         return Promise.reject(core.closedError ?? new Error("product connection is closed"));
       }
       return runtime.setPermissionAuthorizationStatus(core.productId, request, status);
+    },
+    refreshPermissionAuthorization(request) {
+      if (core.disposed) {
+        return Promise.reject(core.closedError ?? new Error("product connection is closed"));
+      }
+      return runtime.refreshPermissionAuthorization(core.productId, request);
     },
     setLogLevel(level) {
       if (core.disposed)
@@ -4749,6 +4885,7 @@ function createMockHost(config = {}) {
   const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, onlyServedChains = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, servedChains = Object.values(MOCK_GENESIS) } = config;
   const scan = scanner === void 0 ? void 0 : { answer: scanner };
   const storage = /* @__PURE__ */ new Map();
+  const coreStorageChanges = [];
   const preimages = /* @__PURE__ */ new Map();
   const navigations = [];
   const pushedNotifications = [];
@@ -4912,17 +5049,33 @@ function createMockHost(config = {}) {
       async readCoreStorage(key) {
         if (faults.storageError)
           throw new Error(faults.storageError);
-        return storage.get(coreKey(key));
+        return storage.get(coreKey(key))?.slice();
       },
       async writeCoreStorage(key, value) {
         if (faults.storageError)
           throw new Error(faults.storageError);
-        storage.set(coreKey(key), value);
+        storage.set(coreKey(key), value.slice());
       },
       async clearCoreStorage(key) {
         if (faults.storageError)
           throw new Error(faults.storageError);
         storage.delete(coreKey(key));
+      },
+      async compareExchangeCoreStorage(key, expected, replacement, notifyOnSuccess) {
+        if (faults.storageError)
+          throw new Error(faults.storageError);
+        const slot = coreKey(key);
+        const current = storage.get(slot);
+        if (current === void 0 ? expected !== void 0 : expected === void 0 || current.length !== expected.length || current.some((byte, index) => byte !== expected[index])) {
+          return false;
+        }
+        storage.set(slot, replacement.slice());
+        if (notifyOnSuccess)
+          callbacks.coreStorage.coreStorageChanged(key);
+        return true;
+      },
+      coreStorageChanged(key) {
+        coreStorageChanges.push(structuredClone(key));
       }
     },
     navigation: {
@@ -5052,11 +5205,12 @@ function createMockHost(config = {}) {
       },
       // The Rust trait answers this from `confirm_user_action` by default, so
       // a review is recorded here too and one knob still answers both.
+      // A boolean upload approval is not consent for recurring uploads.
       async confirmPermission(review) {
         reviews.push(review);
         if (faults.confirmationError)
           throw new Error(faults.confirmationError);
-        return decision(confirming);
+        return review.tag === "PreimageSubmit" && confirming ? "AllowOnce" : decision(confirming);
       }
     },
     theme: {
@@ -5182,6 +5336,7 @@ function createMockHost(config = {}) {
     },
     sentRpc: () => [...sentRpc],
     authStates: () => [...authStates],
+    coreStorageChanges: () => structuredClone(coreStorageChanges),
     reviews: () => [...reviews],
     confirmations: () => reviews.map((review) => review.tag),
     getSigningLog: () => reviews.flatMap((review) => {
@@ -5332,6 +5487,7 @@ function createMockHost(config = {}) {
       this.clearSentRpc();
       this.clearPreimages();
       this.clearStorage();
+      coreStorageChanges.length = 0;
       this.clearChatState();
       this.clearStatements();
       openOperations.length = 0;
