@@ -5,7 +5,7 @@
 // fake frame's document loads this script, which answers the host through the real transport with the options its own
 // script tag carries as JSON.
 
-import type { ManifestResult, RootManifest } from '@dotli/resolver';
+import type { ExecutableManifest, ManifestResult, RootManifest } from '@dotli/resolver';
 import {
   createFrameStatus,
   ProtocolFatalError,
@@ -44,6 +44,8 @@ export type FakeProtocolOptions = {
   modes?: Record<string, BlockMode>;
   /** What `resolve.rootManifest` answers. None published by default. */
   rootManifest?: ManifestResult<RootManifest>;
+  /** What `resolve.executableManifest` answers for the app subname. None published by default. */
+  appManifest?: ManifestResult<ExecutableManifest>;
 };
 
 declare global {
@@ -159,7 +161,9 @@ function runFakeProtocol(options: FakeProtocolOptions): void {
     }
   });
   serving.handleRequest(resolve.rootManifest, () => ok(options.rootManifest ?? { kind: 'empty' as const }));
-  serving.handleRequest(resolve.executableManifest, () => ok({ kind: 'empty' as const }));
+  serving.handleRequest(resolve.executableManifest, ({ kind }) =>
+    ok((kind === 'app' ? options.appManifest : undefined) ?? { kind: 'empty' as const }),
+  );
   serving.handleRequest(wallet.read, () => ok({ tag: 'none' as const, value: undefined }));
 
   serving.handleSubscription(chain.connect, ({ connectionId }, _context, sink) => {
