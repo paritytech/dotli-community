@@ -61,7 +61,7 @@ export async function startShell(route: Exclude<ShellRoute, { kind: 'nested' }>,
     );
     void startDebugPanel({
       load: loadTruapiDebugMount,
-      host: async () => (await import('../features/debugPanel/debugPanelHost.js')).debugPanelHost,
+      host: async () => (await import('../features/debugPanel/debugPanelHost.js')).loadDebugPanelHost(),
       startCollapsed: !debugMode.explicit,
     });
     // The page never stops the monitor or the sandbox's debug events early, so their cleanups go unused.

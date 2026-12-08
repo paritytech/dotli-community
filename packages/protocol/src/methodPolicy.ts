@@ -71,6 +71,10 @@ const POLICIES = {
   'wallet.identity': definePolicy('localWalletIdentity', STORE_OPTIONS),
   'wallet.forget': definePolicy('localWalletForget', STORE_OPTIONS),
   'wallet.forgetIf': definePolicy('localWalletForgetIf', STORE_OPTIONS),
+  'wallet.take': definePolicy('localWalletOwnerTake', STORE_OPTIONS),
+  'wallet.release': definePolicy('localWalletOwnerRelease', STORE_OPTIONS),
+  'wallet.saveNew': definePolicy('localWalletSaveNew', STORE_OPTIONS),
+  'wallet.identityIf': definePolicy('localWalletIdentityIf', STORE_OPTIONS),
   'chain.send': definePolicy('chainSend', { timed: false }),
   'chain.connect': definePolicy('chainConnect', { trailed: true }),
 } satisfies Record<Path, Policy<string>>;

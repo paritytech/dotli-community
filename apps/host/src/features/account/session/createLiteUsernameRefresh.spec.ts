@@ -23,7 +23,7 @@ function readReportedAccount(): Promise<string> {
 function createRefresh({ read }: Params) {
   const params = {
     readLiteUsername: vi.fn(read),
-    saveIdentity: vi.fn((): Promise<void> => Promise.resolve()),
+    saveIdentity: vi.fn((): Promise<boolean> => Promise.resolve(true)),
     reportFailure: vi.fn(),
   };
   return { ...params, liteUsername: createLiteUsernameRefresh(params) };
@@ -49,7 +49,10 @@ describe('lite username refresh', () => {
     // Then the name is read for the reported account and cached
     expect(name).toBe('alice.42');
     expect(readLiteUsername).toHaveBeenCalledWith(IDENTITY_ACCOUNT);
-    expect(saveIdentity).toHaveBeenCalledWith({ identityAccountId: IDENTITY_ACCOUNT, liteUsername: 'alice.42' });
+    expect(saveIdentity).toHaveBeenCalledWith(
+      { identityAccountId: IDENTITY_ACCOUNT, liteUsername: 'alice.42' },
+      Uint8Array.of(1),
+    );
   });
 
   it('As a user whose cached name is current, I am not re-activated and nothing is written', async () => {
@@ -73,7 +76,10 @@ describe('lite username refresh', () => {
 
     // Then no name comes back and its absence is cached
     expect(name).toBeUndefined();
-    expect(saveIdentity).toHaveBeenCalledWith({ identityAccountId: IDENTITY_ACCOUNT, liteUsername: null });
+    expect(saveIdentity).toHaveBeenCalledWith(
+      { identityAccountId: IDENTITY_ACCOUNT, liteUsername: null },
+      Uint8Array.of(1),
+    );
   });
 
   it('As a user whose network read failed, I refresh my name and keep my cached one', async () => {

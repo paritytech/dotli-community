@@ -13,6 +13,7 @@ import type {
 } from '@parity/truapi-host/web';
 import type { BundledStack } from '@dotli/config';
 import { createReporter } from '@dotli/metrics';
+import { createDeferred } from '@dotli/shared';
 import type { CoreCallbacksParams } from '../callbacks/createHostCallbacks.js';
 import type * as LocalWalletCoreNamespace from '../../account/session/localWalletCore.js';
 import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
@@ -130,15 +131,19 @@ export function createCoreRuntimeBoot({
     const profiles = createProfileSession(core.ended);
     let lastAuth: AuthState | undefined;
     const notifications = new Set<NotificationExecution>();
-    const makeCallbacks = (scope: BlockingModalScope, local: boolean): WebWorkerHostCallbacks =>
+    const makeCallbacks = (scope: BlockingModalScope, local: boolean, ended = core.ended): WebWorkerHostCallbacks =>
       createCallbacks({
-        core: scope === core.blockingModalScope ? core : { ...core, blockingModalScope: scope },
+        core:
+          scope === core.blockingModalScope && ended === core.ended
+            ? core
+            : { ...core, blockingModalScope: scope, ended },
         getProductId,
         sessionInMemory: local || core.sessionInMemory,
+        localSigner: local,
         onStorageChanged: key => permissionRefresh.notify(key),
       });
-    function makeCoreCallbacks(local: boolean, chat?: LocalWalletChat): WebWorkerHostCallbacks {
-      const callbacks = makeCallbacks(core.blockingModalScope, local);
+    function makeCoreCallbacks(local: boolean, chat?: LocalWalletChat, ended = core.ended): WebWorkerHostCallbacks {
+      const callbacks = makeCallbacks(core.blockingModalScope, local, ended);
       const storage = callbacks.coreStorage;
       return {
         ...callbacks,
@@ -263,24 +268,28 @@ export function createCoreRuntimeBoot({
     const hostConfig = createTruapiRuntimeConfig(stack);
     if (wallet !== null) {
       const { bootLocalWalletCore, createLocalWalletChat } = await loadLocalWalletCore();
-      core.ended.throwIfAborted();
-      const chat = createLocalWalletChat(wallet, core.ended, core.isInService);
-      const shared = makeCoreCallbacks(true, chat);
-      const coreContacts = chat.openContacts(core.blockingModalScope);
-      core.ended.addEventListener('abort', coreContacts.dispose, { once: true });
-      const callbacks: WebWorkerHostCallbacks = {
-        ...shared,
-        coreStorage: chat.coreStorage(shared.coreStorage),
-        nativeChatFiles: chat.nativeChatFiles,
-        contacts: coreContacts.callbacks,
-      };
+      const prepared = createDeferred<{ chat: LocalWalletChat; callbacks: WebWorkerHostCallbacks }>();
       const runtime = await bootLocalWalletCore({
         create: createWebWorkerPairingHostRuntime,
-        callbacks,
+        callbacks(lifetime) {
+          const chat = createLocalWalletChat(wallet, lifetime, core.isInService);
+          const shared = makeCoreCallbacks(true, chat, lifetime);
+          const coreContacts = chat.openContacts(core.blockingModalScope);
+          lifetime.addEventListener('abort', coreContacts.dispose, { once: true });
+          const callbacks: WebWorkerHostCallbacks = {
+            ...shared,
+            coreStorage: chat.coreStorage(shared.coreStorage),
+            nativeChatFiles: chat.nativeChatFiles,
+            contacts: coreContacts.callbacks,
+          };
+          prepared.resolve({ chat, callbacks });
+          return callbacks;
+        },
         hostConfig,
         wallet,
-        isLive: () => !core.ended.aborted,
+        ended: core.ended,
       });
+      const { chat, callbacks } = await prepared.promise;
       chat.activated(runtime);
       productId = await parseProductId(runtime, core.product);
       report.log.event('wallet core booted', { local: true });

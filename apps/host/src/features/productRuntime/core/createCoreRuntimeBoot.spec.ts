@@ -71,7 +71,6 @@ function createHarness({ reads = [] }: Params = {}) {
       Promise.resolve(pairing.runtime),
   );
   const callbackOptions: CoreCallbacksParams[] = [];
-  const bootLocalWalletCore = vi.fn<BootLocalWalletCore>(() => Promise.resolve(local.runtime));
   const chat = {
     coreStorage: (storage: WebWorkerHostCallbacks['coreStorage']) => storage,
     nativeChatFiles: {},
@@ -79,6 +78,10 @@ function createHarness({ reads = [] }: Params = {}) {
     authStateChanged() {},
     activated() {},
   } as unknown as LocalWalletChat;
+  const bootLocalWalletCore = vi.fn<BootLocalWalletCore>(({ callbacks, ended }) => {
+    callbacks(ended);
+    return Promise.resolve(local.runtime);
+  });
   const params: CoreRuntimeBootParams = {
     readWallet: () => Promise.resolve(pending.length > 1 ? (pending.shift() ?? null) : (pending[0] ?? null)),
     preparePermissions: () => Promise.resolve(),
@@ -181,13 +184,13 @@ describe('core runtime boot', () => {
     const ended = new AbortController();
     await createCoreRuntimeBoot(params)({ ...context, ended: ended.signal });
     const [localBoot] = bootLocalWalletCore.mock.calls[0] ?? [];
-    const liveBefore = localBoot?.isLive();
+    const liveBefore = localBoot?.ended.aborted === false;
 
     // When the core leaves
     ended.abort();
 
     // Then the boot heard the core live, and hears it gone
-    expect([liveBefore, localBoot?.isLive()]).toEqual([true, false]);
+    expect([liveBefore, localBoot?.ended.aborted]).toEqual([true, true]);
   });
 
   it.each([

@@ -6,6 +6,7 @@
 import type { JSX } from '@solidjs/web';
 import { ModalFocusFallback, modals, Overlays as PageOverlays, RootBoundary } from '@dotli/ui';
 import { productFrameLayout } from '../features/page/index.js';
+import { WalletPausedBanner } from './WalletPausedBanner.js';
 
 /**
  * The page's toasts and dialogs. Its stores hold what boot queued before it hydrated, so that shows once it does. A
@@ -17,6 +18,7 @@ export function OverlaysIsland(): JSX.Element {
     <RootBoundary root="island:Overlays" onBroken={modals.refuseAll}>
       <ModalFocusFallback value={productFrameLayout.getFocusFallback}>
         <PageOverlays />
+        <WalletPausedBanner />
       </ModalFocusFallback>
     </RootBoundary>
   );

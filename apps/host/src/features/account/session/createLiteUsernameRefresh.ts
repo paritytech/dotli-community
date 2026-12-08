@@ -23,7 +23,7 @@ type Params = {
    */
   readLiteUsername: (identityAccountId: string) => Promise<string | null>;
   /** Caches the identity in the shared wallet record for the next boot. Rejects when the record could not be saved. */
-  saveIdentity: (identity: LocalWalletIdentity) => Promise<void>;
+  saveIdentity: (identity: LocalWalletIdentity, version: Uint8Array) => Promise<boolean>;
   /** Reports a save of the identity that failed. Never throws. */
   reportFailure: (error: unknown, reason: LocalWalletFailureReason) => void;
 };
@@ -59,7 +59,9 @@ export function createLiteUsernameRefresh({ readLiteUsername, saveIdentity, repo
       return { name: undefined };
     }
     try {
-      await saveIdentity({ identityAccountId, liteUsername: name });
+      if (!(await saveIdentity({ identityAccountId, liteUsername: name }, wallet.version))) {
+        return { name: undefined };
+      }
     } catch (error) {
       // Reported here, once for every core sharing this read. The name still holds for this page, and the next boot
       // reads it again.
@@ -88,17 +90,28 @@ export function createLiteUsernameRefresh({ readLiteUsername, saveIdentity, repo
      * failed read settles with undefined, and a failed save is reported.
      */
     refresh,
+    /** Cache a confirmed claim in order with any background refresh already reading People. */
+    adopt(identity: LocalWalletIdentity, version: Uint8Array, signal: AbortSignal): Promise<boolean> {
+      return reads.call(async () => {
+        signal.throwIfAborted();
+        const saved = await saveIdentity(identity, version);
+        if (saved) {
+          answer = { name: identity.liteUsername };
+        }
+        return saved;
+      });
+    },
   };
 }
 
 /** The page's refresh, shared by its local wallet cores. */
 export const liteUsernameRefresh: LiteUsernameRefresh = createLiteUsernameRefresh({
-  readLiteUsername: readFromPeople,
-  saveIdentity: identity => siteWallet.updateIdentity(identity),
+  readLiteUsername: readNetworkLiteUsername,
+  saveIdentity: (identity, version) => siteWallet.updateIdentityIf(identity, version),
   reportFailure: reportLocalWalletFailure,
 });
 
-async function readFromPeople(identityAccountId: string): Promise<string | null> {
+export async function readNetworkLiteUsername(identityAccountId: string): Promise<string | null> {
   const polkadotApi = await loadPolkadotApi();
   const usernames = await readPeopleUsernames(
     parsePolkadotAccount(polkadotApi.AccountId().dec(fromHex(identityAccountId))),

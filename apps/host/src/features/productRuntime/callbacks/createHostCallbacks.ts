@@ -40,6 +40,7 @@ export type CoreCallbacksParams = {
    */
   sessionInMemory: boolean;
   onStorageChanged?: ((key: CoreStorageKey) => void) | undefined;
+  localSigner?: boolean;
 };
 
 /**
@@ -67,6 +68,7 @@ export function createHostCallbacks({
   sessionInMemory,
   onPermissionCommitted,
   onStorageChanged,
+  localSigner = false,
   notifications,
   createAsks,
 }: Params): RequiredHostCallbacks {
@@ -98,7 +100,7 @@ export function createHostCallbacks({
     theme: { subscribeTheme: createThemeSubscribe() },
     locale: { subscribeLocale: createLocaleSubscribe(), localizeTimestamps },
     preimage: createPreimageAdapters(label),
-    chain: { connect: createChainConnect() },
+    chain: { connect: createChainConnect({ localSigner, lifetime: core.ended }) },
     hop: createHopProvider(),
     // Always served, since the core serves game calls to the game product alone.
     game: createGameAdapters({ label, scheduler: notifications }),

@@ -133,6 +133,33 @@ describe('chain pool brokering', () => {
     expect(messagesB).toEqual([JSON.stringify({ jsonrpc: '2.0', id: 7, result: 'header-b' })]);
   });
 
+  it('routes a legacy extrinsic watch only to its owner and forgets the watch when it ends', () => {
+    const upstream = createProviderHarness();
+    const broker = createChainBroker({ provider: upstream.provider });
+    const heard: unknown[] = [];
+    const other = vi.fn();
+    const owner = broker.connect({ sessionId: 'owner', onMessage: message => heard.push(message), wireMode: 'object' });
+    broker.connect({ sessionId: 'other', onMessage: other, wireMode: 'object' });
+    owner.send({ jsonrpc: '2.0', id: 1, method: 'author_submitAndWatchExtrinsic', params: ['0x1234'] });
+    const request = readUpstreamRequest(upstream.sent[0]);
+    upstream.emit({ jsonrpc: '2.0', id: request.id, result: 'upstream-watch' });
+    const localToken = readAnswer(heard[0]).result;
+    expect(localToken).not.toBe('upstream-watch');
+    upstream.emit({
+      jsonrpc: '2.0',
+      method: 'author_extrinsicUpdate',
+      params: { subscription: 'upstream-watch', result: { finalized: '0xb1' } },
+    });
+    expect(heard[1]).toEqual({
+      jsonrpc: '2.0',
+      method: 'author_extrinsicUpdate',
+      params: { subscription: localToken, result: { finalized: '0xb1' } },
+    });
+    expect(other).not.toHaveBeenCalled();
+    owner.send({ jsonrpc: '2.0', id: 2, method: 'author_unwatchExtrinsic', params: [localToken] });
+    expect(upstream.sent).toHaveLength(1);
+  });
+
   it('As a session following a chain another session follows, I get my own upstream follow and hear only its events under my own token', () => {
     // Given two sessions on one chain
     const harness = createProviderHarness();

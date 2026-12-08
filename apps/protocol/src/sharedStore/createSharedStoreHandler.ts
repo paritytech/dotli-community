@@ -183,6 +183,11 @@ export function createSharedStoreHandler({ serving, readStorage, channel = openS
      * Never throws: a failed broadcast is reported.
      */
     broadcastWalletChange,
+    notifyWalletOwnerRevoked(lease: string): void {
+      for (const sink of subscribers) {
+        sink.send({ tag: 'walletOwnerRevoked', value: { siteId: SITE_ID, lease } });
+      }
+    },
     /** Stops serving the stores and hearing other tabs. Never throws. */
     dispose,
   };

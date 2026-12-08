@@ -6,9 +6,11 @@
 
 import type { ReadableAtom } from 'nanostores';
 import type { ArchiveFiles } from '@dotli/content';
+import type { WalletAllowanceSnapshot } from '@dotli/truapi-debug';
 
 /** The product on show. Only a dotNS product has a CID. */
-export type HostProduct = { status: 'loaded'; cid?: string | undefined } | { status: 'none' | 'error' };
+export type HostProduct =
+  { status: 'loaded'; cid?: string | undefined; productId?: string } | { status: 'none' | 'error' };
 
 /** The login state. Its session is read only while `tag` is `Connected`. */
 export type HostAuth = {
@@ -31,6 +33,21 @@ export type WalletSwitch = {
   importPhrase(): void;
   /** Signs out, so every app on the domain signs with Polkadot App again. */
   usePolkadotApp(): void;
+};
+
+export type UsernameClaimStage = 'authenticating' | 'submitting' | 'confirming';
+export type UsernameAvailability =
+  { status: 'available'; digits: readonly number[] } | { status: 'unavailable'; reason: string };
+
+/** Local account operations live in the host; the only phrase displayed is one generated for backup. */
+export type DebugLocalAccount = {
+  createPhrase(): string;
+  saveNew(phrase: string): Promise<'reloading' | 'already-exists'>;
+  identityAvailable(): boolean;
+  readUsername(identityAccountId: string): Promise<string | null>;
+  checkUsername(identityAccountId: string, base: string): Promise<UsernameAvailability>;
+  claimUsername(identityAccountId: string, base: string, onStage: (stage: UsernameClaimStage) => void): Promise<string>;
+  readAllowances(identityAccountId: string, productId: string): Promise<WalletAllowanceSnapshot>;
 };
 
 /** A row the host marks `copyable` gets a copy button. */
@@ -84,6 +101,8 @@ export type DebugPanelHost = {
   auth: ReadableAtom<HostAuth>;
   walletMode: ReadableAtom<HostWalletMode>;
   walletSwitch: WalletSwitch;
+  testAccountEnabled: ReadableAtom<boolean>;
+  localAccount: DebugLocalAccount;
   diagnostics: DiagnosticsSource;
   archive: ArchiveLoader;
   /** Where the page's content starts and ends, which the panel docks against. */

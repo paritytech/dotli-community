@@ -13,7 +13,7 @@ import type { ReadableAtom } from 'nanostores';
 import { pageRole } from './pageRole.js';
 import { createLocalCoreSlots, decodeStoredBytes } from './createLocalCoreSlots.js';
 import { sessionPresence } from './createPagePresence.js';
-import { createPageSignInFlag, type SignInFlag, type StoredSignIn } from './signInFlag.js';
+import { createOwnerSignInFlag, createPageSignInFlag, type SignInFlag, type StoredSignIn } from './signInFlag.js';
 import { recordPresenceWalletReadFailure, siteWallet } from './siteWallet.js';
 import { sharedSessionUiCacheMetric } from './sharedSessionUiCacheMetric.js';
 
@@ -346,6 +346,17 @@ export const signInFlag: SignInFlag = createPageSignInFlag({
   presence: sessionPresence,
   readStoredSignIn,
 });
+
+// Creating an account writes the site's shared wallet directly, rather than via the phrase window.
+const accountCreationFlag = createOwnerSignInFlag({ presence: sessionPresence, readStoredSignIn });
+
+export async function saveCreatedAccount(entropy: Uint8Array): Promise<boolean> {
+  const outcome = { created: false };
+  await accountCreationFlag.store(async () => {
+    outcome.created = await siteWallet.saveNew(entropy);
+  });
+  return outcome.created;
+}
 
 /** The page's one core storage, so a write by one core reaches every other core's listener. */
 export const coreStorage: HostCoreStorage = createCoreStorage({

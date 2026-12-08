@@ -17,6 +17,7 @@ import {
 } from '@config/vite/runtime-network-config';
 import { createLocalServing, getHeaderPolicy, getPathInBuild, resolveFile, type Site } from '@config/vite/serving';
 import { LOCAL_ROOTS } from '@dotli/config/local-roots';
+import { handleNodeIdentityProxy, IDENTITY_PROXY_PREFIX } from './identity-proxy.ts';
 
 // Node's types have no global `BodyInit`, so take it from `Response` itself.
 type BodyInit = NonNullable<ConstructorParameters<typeof Response>[0]>;
@@ -182,6 +183,10 @@ async function respond(incoming: IncomingMessage, outgoing: ServerResponse): Pro
 }
 
 createServer((incoming, outgoing) => {
+  if (incoming.url?.startsWith(IDENTITY_PROXY_PREFIX) === true) {
+    void handleNodeIdentityProxy(incoming, outgoing);
+    return;
+  }
   void respond(incoming, outgoing).catch((error: unknown) => {
     console.error(error);
     if (!outgoing.headersSent) {

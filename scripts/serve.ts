@@ -25,6 +25,7 @@ import {
   type Site,
 } from '@config/vite/serving';
 import { LOCAL_ROOTS } from '@dotli/config/local-roots';
+import { handleNodeIdentityProxy, IDENTITY_PROXY_PREFIX } from './identity-proxy.ts';
 
 type Params = {
   response: ServerResponse;
@@ -108,6 +109,10 @@ const server = createServer((request, response) => {
   } catch {
     // A request line no URL can hold, such as `//[`, is the client's error. Throwing here would stop the server.
     response.writeHead(400).end('Bad Request');
+    return;
+  }
+  if (url.pathname.startsWith(IDENTITY_PROXY_PREFIX)) {
+    void handleNodeIdentityProxy(request, response);
     return;
   }
   const route = serving.getRoute(getRequestHostname(request.headers), url.pathname);

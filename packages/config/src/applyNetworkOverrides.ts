@@ -36,10 +36,14 @@ const BULLETIN_OVERRIDES = ['rpcs', 'ipfsGateways'] as const satisfies readonly 
   keyof BulletinService,
   keyof FixedChainService
 >[];
-const NETWORK_OVERRIDES = ['label', 'relay', 'assethub', 'bulletin', 'people'] as const satisfies readonly Exclude<
-  keyof ServicesConfig,
-  'dotns' | 'testnet'
->[];
+const NETWORK_OVERRIDES = [
+  'label',
+  'identityBackendBaseUrl',
+  'relay',
+  'assethub',
+  'bulletin',
+  'people',
+] as const satisfies readonly Exclude<keyof ServicesConfig, 'dotns' | 'testnet'>[];
 
 /** `base` with the runtime config's per-network `patches` merged over it. Throws on a patch it cannot apply. */
 export function applyNetworkOverrides({
@@ -72,6 +76,14 @@ function mergeNetwork({ base, raw, path }: MergeParams<ServicesConfig>): Service
   return {
     ...base,
     label: patch['label'] === undefined ? base.label : readString(patch['label'], `${path}.label`),
+    ...(patch['identityBackendBaseUrl'] === undefined
+      ? {}
+      : {
+          identityBackendBaseUrl: readIdentityBackendUrl(
+            patch['identityBackendBaseUrl'],
+            `${path}.identityBackendBaseUrl`,
+          ),
+        }),
     relay:
       patch['relay'] === undefined
         ? base.relay
@@ -131,4 +143,33 @@ function readString(value: unknown, path: string): string {
     throw new Error(`${path} must be a string, got ${describeValueType(value)}.`);
   }
   return value;
+}
+
+function readIdentityBackendUrl(value: unknown, path: string): string {
+  const raw = readString(value, path);
+  const relative = raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\');
+  const rule =
+    'a root-relative proxy path or an HTTPS base URL (HTTP only on loopback), without credentials, query or fragment';
+  let url: URL;
+  try {
+    url = relative ? new URL(raw, 'https://dotli.invalid') : new URL(raw);
+  } catch (cause) {
+    throw new Error(`${path} must be ${rule}`, { cause });
+  }
+  if (!isIdentityUrlAllowed(url, raw, relative)) {
+    throw new Error(`${path} must be ${rule}`);
+  }
+  return (relative ? url.pathname : url.href).replace(/\/+$/, '');
+}
+
+function isIdentityUrlAllowed(url: URL, raw: string, relative: boolean): boolean {
+  const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && loopback);
+  return (
+    secure &&
+    url.username === '' &&
+    url.password === '' &&
+    !/[?#]/.test(raw) &&
+    !(relative && url.pathname.startsWith('//'))
+  );
 }

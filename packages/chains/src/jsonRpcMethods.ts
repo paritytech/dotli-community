@@ -16,5 +16,15 @@ export const SYSTEM_PEERS = 'system_peers';
 export const SUBMIT_AND_WATCH = 'transactionWatch_v1_submitAndWatch';
 export const UNWATCH = 'transactionWatch_v1_unwatch';
 export const WATCH_EVENT = 'transactionWatch_v1_watchEvent';
+export const LEGACY_SUBMIT_AND_WATCH = 'author_submitAndWatchExtrinsic';
+export const LEGACY_UNWATCH = 'author_unwatchExtrinsic';
+export const LEGACY_WATCH_EVENT = 'author_extrinsicUpdate';
+export const LEGACY_TERMINAL_WATCH_EVENTS: ReadonlySet<string> = new Set([
+  'finalized',
+  'invalid',
+  'dropped',
+  'usurped',
+  'finalityTimeout',
+]);
 /** The watch events after which the node ends the watch on its own. */
 export const TERMINAL_WATCH_EVENTS: ReadonlySet<string> = new Set(['finalized', 'error', 'invalid', 'dropped']);

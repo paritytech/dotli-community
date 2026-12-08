@@ -26,7 +26,7 @@ const { wallet } = protocolSchema.sections;
 /**
  * Serves the wallet to host pages on `serving`. A call that fails is answered with its failure.
  *
- * Returns a stop that removes the five handlers, so a later wallet call is refused as unserved, while a call in flight
+ * Returns a stop that removes the handlers, so a later wallet call is refused as unserved, while a call in flight
  * runs to its end. The stop is safe to call twice.
  */
 export function serveLocalWallet({ serving, onChange, store = localWallet }: Params): () => void {
@@ -40,6 +40,21 @@ export function serveLocalWallet({ serving, onChange, store = localWallet }: Par
         await store.save(payload.entropy, payload.identity);
         onChange(payload.siteId);
       }),
+    ),
+    serving.handleRequest(wallet.saveNew, payload =>
+      answerAdmitted(payload, async () => {
+        if (!isLocalWalletEntropy(payload.entropy)) {
+          throw new Error('Invalid local wallet entropy');
+        }
+        const created = await store.saveNew(payload.entropy, payload.identity);
+        if (created) {
+          onChange(payload.siteId);
+        }
+        return created;
+      }),
+    ),
+    serving.handleRequest(wallet.identityIf, payload =>
+      answerAdmitted(payload, () => store.updateIdentityIf(payload.identity, payload.version)),
     ),
     serving.handleRequest(wallet.identity, payload =>
       answerAdmitted(payload, async (): Promise<undefined> => {

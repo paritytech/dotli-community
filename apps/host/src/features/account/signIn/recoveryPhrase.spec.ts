@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 import { DEV_PHRASE, entropyToMnemonic, mnemonicToEntropy } from '@polkadot-labs/hdkd-helpers';
-import { toEntropy } from './recoveryPhrase.js';
+import { createRecoveryPhrase, toEntropy } from './recoveryPhrase.js';
+
+describe('createRecoveryPhrase', () => {
+  it('generates a valid 24-word backup for a new account', () => {
+    const phrase = createRecoveryPhrase();
+    expect(phrase.split(' ')).toHaveLength(24);
+    expect(toEntropy(phrase)).toHaveLength(32);
+  });
+});
 
 describe('toEntropy', () => {
   it('As a user, I import a 12-word Polkadot App phrase and get its 16 bytes of entropy', () => {

@@ -289,6 +289,10 @@ With `E2E_ORIGIN` set, `npm run test:e2e` from `apps/host` needs no build and st
 - **Debug panel:** auto-mounts collapsed on `paseoli.dev` and `npm run preview:debug`. The choice lasts for the tab.
   `?debug=off` ends it. See [the panel's README](packages/truapi-debug-ui/README.md). The **Runtime** tab appears while
   a PolkaVM app reports startup, frame timing and audio diagnostics.
+- **Test accounts:** enable **Test account creation** in Advanced Settings, then open **Wallet** in the debug panel.
+  Back up the recovery phrase before saving. The most recent tab to open the account can use it. Interact with an
+  earlier tab to move the account back. On supported test networks, the panel can check or claim a username and show the
+  open app’s usage and allowances.
 - **Sandbox checker:** logs network, worker, storage, iframe and wallet API calls, and lets them through. It is not in
   production builds.
 

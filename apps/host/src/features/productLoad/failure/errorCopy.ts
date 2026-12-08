@@ -17,6 +17,7 @@ export const HOST_ERRORS = {
   CONTENTHASH_UNSUPPORTED: "This domain's content format isn't supported.",
   MANIFEST_UNSUPPORTED_VERSION: "This app is published in a format dot.li doesn't support yet.",
   MANIFEST_INVALID: "This app's manifest is invalid, so dot.li can't tell how to open it.",
+  WALLET_IN_OTHER_TAB: 'Your account is still active in another tab. Close that tab, then reload this one.',
   SANDBOX_SILENT: "The app's frame didn't start in this browser.",
   PROTOCOL_UPDATED: 'dot.li was updated since this page loaded. Reload to load the new version.',
 } as const;
@@ -45,4 +46,5 @@ export const ERROR_TITLES = {
   DOMAIN_UNREACHABLE: "Domain can't be reached",
   /** The files arrived intact but are not a runnable app. */
   APP_UNUSABLE: "This app can't be opened",
+  WALLET_IN_OTHER_TAB: 'Account is active in another tab',
 } as const;

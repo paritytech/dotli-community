@@ -13,6 +13,7 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
     testnet: true,
     coinage: { instanceId: 0, symbol: 'pUSD', decimals: 6 },
     seity: { REGISTRY: '0x90ddece099d26f66d13bb46b9db49dbb2083cb15' },
+    identityBackendBaseUrl: '/__dotli-identity/paseo',
     relay: {
       genesis: '0x374057be67b355151f271ff70c3db98308c62c8adc48dc6724b6a009a1a014fd',
       rpcs: [
@@ -63,6 +64,7 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
     label: 'Previewnet',
     description: 'Product Preview Network',
     testnet: true,
+    identityBackendBaseUrl: '/__dotli-identity/testnet',
     relay: {
       genesis: '0x48ab0689e87be8c502ace5f1c953baf4337daad39406f1e596c5f2fed5950fe6',
       rpcs: ['wss://previewnet.substrate.dev/relay/alice', 'wss://previewnet.substrate.dev/relay/bob'],
