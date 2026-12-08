@@ -4,6 +4,7 @@
 /// <reference lib="webworker" />
 
 import { activateNotification } from '@dotli/storage/notification-activations';
+import { reportWorkerWarning } from './kit/reportWorkerWarning.js';
 
 const scope = self as unknown as ServiceWorkerGlobalScope;
 
@@ -44,10 +45,7 @@ async function activate(token: string): Promise<void> {
   );
   const target = hosts.find(client => client.focused) ?? hosts[0];
   if (target) {
-    const focused = await target.focus();
-    // This is only a wake hint. The page resolves durable state and authenticates
-    // its product/account/network/artifact; no route or identity crosses this channel.
-    focused.postMessage({ type: 'dotli:notification-activation' });
+    await target.focus();
   } else {
     await scope.clients.openWindow(entry.href);
   }
@@ -72,7 +70,7 @@ scope.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil(
     activate(data.dotliActivation).catch((error: unknown) => {
-      console.warn('[dot.li] Notification activation failed', error);
+      reportWorkerWarning('[dot.li] Notification activation failed', error);
     }),
   );
 });

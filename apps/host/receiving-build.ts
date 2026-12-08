@@ -32,26 +32,7 @@ export function receivingWorker(): AstroIntegration {
       'astro:build:done': async ({ dir }) => {
         const root = resolve(import.meta.dirname, '../..');
         const env = loadEnv(mode, root, 'VITE_');
-        const relayUrl = env['VITE_RECEIVING_RELAY_URL']?.trim() ?? '';
-        const pushOrigin = env['VITE_RECEIVING_PUSH_ORIGIN']?.trim() ?? '';
-        if (Boolean(relayUrl) !== Boolean(pushOrigin)) {
-          throw new Error('Configure both VITE_RECEIVING_RELAY_URL and VITE_RECEIVING_PUSH_ORIGIN, or neither');
-        }
-        for (const [name, value] of [
-          ['relay URL', relayUrl],
-          ['push origin', pushOrigin],
-        ] as const) {
-          if (!value) {
-            continue;
-          }
-          const url = new URL(value);
-          if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) {
-            throw new Error(`Receiving ${name} must be an HTTPS URL without credentials, query, or fragment`);
-          }
-          if (name === 'push origin' && value !== url.origin) {
-            throw new Error('VITE_RECEIVING_PUSH_ORIGIN must be an origin, without a trailing slash or path');
-          }
-        }
+        const { relayUrl, pushOrigin } = readReceivingSettings(env);
         // Both JS and bytes resolve from the same installed, vendored PVM SDK.
         // Its generated glue must export the wallet-free WasmNotificationReceiver.
         const glue = fileURLToPath(import.meta.resolve('@parity/truapi-host/wasm/web'));
@@ -97,4 +78,28 @@ export function receivingWorker(): AstroIntegration {
       },
     },
   };
+}
+
+function readReceivingSettings(env: Record<string, string>): { relayUrl: string; pushOrigin: string } {
+  const relayUrl = env['VITE_RECEIVING_RELAY_URL']?.trim() ?? '';
+  const pushOrigin = env['VITE_RECEIVING_PUSH_ORIGIN']?.trim() ?? '';
+  if (Boolean(relayUrl) !== Boolean(pushOrigin)) {
+    throw new Error('Configure both VITE_RECEIVING_RELAY_URL and VITE_RECEIVING_PUSH_ORIGIN, or neither');
+  }
+  validateReceivingUrl('relay URL', relayUrl);
+  validateReceivingUrl('push origin', pushOrigin);
+  return { relayUrl, pushOrigin };
+}
+
+function validateReceivingUrl(name: 'relay URL' | 'push origin', value: string): void {
+  if (!value) {
+    return;
+  }
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) {
+    throw new Error(`Receiving ${name} must be an HTTPS URL without credentials, query, or fragment`);
+  }
+  if (name === 'push origin' && value !== url.origin) {
+    throw new Error('VITE_RECEIVING_PUSH_ORIGIN must be an origin, without a trailing slash or path');
+  }
 }

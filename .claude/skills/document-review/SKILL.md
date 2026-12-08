@@ -1,0 +1,93 @@
+---
+name: document-review
+description: >-
+  Use to refine a design in `docs/_plans/` before going on to the next workflow step. Applies when the design exists and
+  needs improving, such as vague language, dead weight, unstated assumptions or scope creep.
+---
+
+# Document Review
+
+Improve a design document through structured review.
+
+## Step 1: Get the Document
+
+**If a document path is provided:** read it, then go on to Step 2.
+
+**If no document is specified:** ask which document to review, or look for the most recent `<topic>-design.md` in
+`docs/_plans/`.
+
+## Step 2: Assess
+
+Read through the document and ask:
+
+- What is unclear?
+- What is unnecessary?
+- What decision is being avoided?
+- What assumptions are unstated?
+- Where could scope accidentally expand?
+
+These questions surface issues. Don't fix yet, just note what you find.
+
+## Step 3: Evaluate
+
+Score the document against these criteria:
+
+| Criterion        | What to check                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| **Clarity**      | The problem statement is clear, with no vague language ("probably", "consider", "try to") |
+| **Completeness** | Required sections present, constraints stated, open questions flagged                     |
+| **Specificity**  | Decisions settled enough to build in slices, with no task list or code                    |
+| **YAGNI**        | No hypothetical features, the simplest approach chosen                                    |
+
+If invoked within the `architecture` skill, also check:
+
+- **User intent fidelity.** The document reflects what was discussed, and its assumptions are validated.
+- **Size.** At most about 60 lines, with no tasks, code snippets or per-file steps.
+
+## Step 4: Identify the Critical Improvement
+
+Among everything found in Steps 2 and 3, does one issue stand out? If something would significantly improve the
+document's quality, it is the "must address" item. Highlight it prominently.
+
+## Step 5: Make Changes
+
+Present your findings, then:
+
+1. **Auto-fix** minor issues (vague language, formatting) without asking.
+2. **Ask approval** before substantive changes (restructuring, rewriting the whole document, removing sections, changing
+   meaning). Add no section or requirement the user did not discuss.
+3. **Update** the document inline, with no separate files and no metadata sections.
+
+Inside the `architecture` skill, the `architect` agent runs this review and cannot ask the owner directly. Each ask here
+and in Step 6 goes to the owner as a `QUESTION` through the main session, and the owner's answer decides.
+
+### Simplification Guidance
+
+Simplification is purposeful removal of unnecessary complexity, not shortening for its own sake.
+
+**Simplify when:**
+
+- Content serves hypothetical future needs, not current ones
+- Sections repeat information already covered elsewhere
+- Detail exceeds what's needed to take the next step
+- Abstractions or structure add overhead without clarity
+
+**Don't simplify:**
+
+- Constraints or edge cases that affect implementation
+- Rationale that explains why alternatives were rejected
+- Open questions that need resolution
+
+## Step 6: Offer Next Action
+
+After the changes are complete, ask:
+
+1. **Refine again**: another review pass
+2. **Review complete**: the document is ready
+
+### Iteration Guidance
+
+After 2 refinement passes, recommend completion, since returns are likely to diminish. If the user wants to continue,
+allow it.
+
+Return control to the caller (the `architecture` skill, or the user) after the selection.

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ArchiveFiles } from '@dotli/content';
-import { captureException } from '@dotli/metrics';
+import { createReporter } from '@dotli/metrics';
+import { isRecord } from '@dotli/shared';
 import type { PolkaVmDebugMessage, PolkaVmDebugSnapshot } from '@dotli/truapi-debug';
 import {
   createJamPeerTransportSession,
@@ -20,13 +21,15 @@ import {
   type FileInputRegistration,
   type FileInputRuntimeMessage,
 } from '@parity/polkavm-browser-runtime/file-input-router';
-import type { FileRelaunch } from '@parity/polkavm-browser-runtime';
+import type { FileRelaunch, RuntimeOutput } from '@parity/polkavm-browser-runtime';
 import { POLKAVM_RUNTIME_SOURCE, polkaVmRuntimeAssetUrl } from './polkavm-runtime-assets.js';
 import { Tri2dRenderer } from './tri2d-renderer.js';
 import { installPolkaVmMenu, type PolkaVmMenu } from './polkavm-menu.js';
 import { installPolkaVmTouchControls, type PolkaVmTouchControls } from './polkavm-touch-controls.js';
 import { installHaloControlReference } from './polkavm-halo-controls.js';
 import { WebGpuBridge, observeSurfaceDimensions, type WebGpuRequirements } from './webgpu.js';
+
+const runtimeReport = createReporter({ flow: 'content' });
 
 const MAX_PROGRAM_BYTES = 128 * 1024 * 1024;
 const MAX_ASSET_FILES = 2_048;
@@ -47,6 +50,7 @@ const MAX_UI_COPY_IMAGE_DIMENSION = 2048;
 const MAX_UI_OPEN_URL_BYTES = 8 * 1024;
 const MAX_MEDIATED_INPUT_BYTES = 1024 * 1024;
 const TRUAPI_PORT_TIMEOUT_MS = 10_000;
+const TRUAPI_READY_INTERVAL_MS = 50;
 const INPUT_SAFE_AREA_INSETS = 16;
 const INPUT_KEYBOARD_INSETS = 17;
 const MAX_VIEW_INSET_PIXELS = 65_535;
@@ -61,53 +65,14 @@ const TRANSLATION_STORE = 'translations';
 type GraphicsProfile = 'framebuffer' | 'tri2d' | 'webgpu-raster' | 'webgpu';
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const encoder = new TextEncoder();
-interface CompiledProgram {
+type CompiledProgram = {
   module: WebAssembly.Module;
   parts: WebAssembly.Module[];
-}
+};
 const compiledPrograms = new Map<string, CompiledProgram>();
 let runtimeBytesPromise: Promise<ArrayBuffer> | null = null;
 
-export function polkaVmCompatibilityError(message: string): {
-  title: string;
-  detail: string;
-} | null {
-  const importName = /translated (?:PolkaVM|CoreVM) guest uses unsupported import ([A-Za-z][A-Za-z0-9_]*)/.exec(
-    message,
-  )?.[1];
-  if (importName === undefined) {
-    return null;
-  }
-
-  const title = "App version isn't supported";
-  switch (importName) {
-    case 'host_truapi_send':
-    case 'host_truapi_poll':
-      return {
-        title,
-        detail: `This app version uses the older PolkaVM interface ${importName}, which this version of dot.li no longer supports. Update the app or ask its publisher to rebuild it.`,
-      };
-    case 'host_motion_read':
-      return {
-        title,
-        detail: `This app requires motion input (${importName}), which this version of dot.li does not support. Update dot.li or open the app in a compatible host.`,
-      };
-    default:
-      return {
-        title,
-        detail: `This app requires the PolkaVM interface ${importName}, which this version of dot.li does not support. Update dot.li or open the app in a compatible host.`,
-      };
-  }
-}
-
-declare global {
-  interface Window {
-    __dotliPolkaVmMetrics?: PolkaVmDebugSnapshot;
-    __HOST_API_PORT__?: MessagePort;
-  }
-}
-
-interface PolkaVmDescriptor {
+type PolkaVmDescriptor = {
   programPath: string;
   graphicsProfile: GraphicsProfile;
   webGpuRequirements: WebGpuRequirements | null;
@@ -117,65 +82,18 @@ interface PolkaVmDescriptor {
   audioEnabled: boolean;
   requiredAssets: string[];
   manifestVersion: number | null;
-}
+};
 
-interface WorkerReady {
-  type: 'ready';
-  backend: 'compiler' | 'interpreter';
-  compilerFallbackReason?: string;
-  compilerFallbackStage?: string;
-  cacheHit?: boolean;
-  translationMs?: number;
-  compilationMs?: number;
-  startupMs?: number;
-  translatedWasmBytes?: number;
-  usesMotion?: boolean;
-  usesPointerCapture?: boolean;
-}
+type WorkerFrame = Extract<RuntimeOutput, { type: 'frame' }>;
+type WorkerAudio = Omit<Extract<RuntimeOutput, { type: 'audio' }>, 'type'>;
 
-interface WorkerStartup {
-  type: 'startup';
-  stage: string;
-}
-
-interface WorkerFrame {
-  type: 'frame';
-  width: number;
-  height: number;
-  pixels: Uint8Array;
-}
-
-interface WorkerTri2d {
-  type: 'tri2d';
-  bytes: Uint8Array;
-}
-
-interface WorkerGpuBatch {
-  type: 'gpu-batch';
-  bytes: Uint8Array;
-}
-interface WorkerAudio {
-  type: 'audio';
-  sampleRate: number;
-  channels: number;
-  samples: Uint8Array;
-}
-
-interface WorkerMetrics {
-  type: 'metrics';
-  updates: number;
-  updateP50Ms: number;
-  updateP95Ms: number;
-  updateMaxMs: number;
-}
-
-interface PolkaVmFailureDetails {
+type PolkaVmFailureDetails = {
   backend: PolkaVmDebugSnapshot['backend'];
   phase: 'startup' | 'running';
   programSha256: string;
   source: string;
   startupStage: string;
-}
+};
 
 export type UiPlatformRect = readonly [number, number, number, number];
 
@@ -189,7 +107,7 @@ export type UiPlatformCommand =
     }>
   | Readonly<{ type: 'open-url'; url: string }>;
 
-export interface UiPlatformOutput {
+export type UiPlatformOutput = {
   cursorIcon: string;
   mutableTextUnderCursor: boolean;
   ime: Readonly<{
@@ -197,9 +115,9 @@ export interface UiPlatformOutput {
     cursorRect: UiPlatformRect;
   }> | null;
   commands: readonly UiPlatformCommand[];
-}
+};
 
-export interface UiPlatformCommandTarget {
+export type UiPlatformCommandTarget = {
   postMessage(
     message: Readonly<{
       type: 'dotli:polkavm-ui-command';
@@ -207,7 +125,7 @@ export interface UiPlatformCommandTarget {
     }>,
     targetOrigin: string,
   ): void;
-}
+};
 
 const keyCodes: Readonly<Record<string, number>> = Object.freeze({
   KeyA: 0x04,
@@ -342,16 +260,14 @@ function isUnknownArray(value: unknown): value is unknown[] {
 }
 
 function object(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !isUnknownArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return isRecord(value) ? value : null;
 }
-export interface PolkaVmViewInsets {
+export type PolkaVmViewInsets = {
   left: number;
   top: number;
   right: number;
   bottom: number;
-}
+};
 
 function validatedInsets(value: unknown): PolkaVmViewInsets | null {
   const insets = object(value);
@@ -382,23 +298,9 @@ export function validatedPolkaVmViewInsets(
   return safeArea === null || keyboard === null ? null : { safeArea, keyboard };
 }
 
-export function expectedPolkaVmParentOrigin(hostname: string, protocol: string, port: string): string | null {
-  const marker = '.app.';
-  const markerIndex = hostname.lastIndexOf(marker);
-  if (
-    markerIndex <= 0 ||
-    markerIndex + marker.length >= hostname.length ||
-    (protocol !== 'https:' && protocol !== 'http:')
-  ) {
-    return null;
-  }
-  const parentHostname = hostname.slice(0, markerIndex) + '.' + hostname.slice(markerIndex + marker.length);
-  return `${protocol}//${parentHostname}${port === '' ? '' : `:${port}`}`;
-}
-
-interface PageCacheTarget {
+type PageCacheTarget = {
   addEventListener(type: 'pageshow', listener: (event: PageTransitionEvent) => void): void;
-}
+};
 
 const pageCacheRestoreTargets = new WeakSet<PageCacheTarget>();
 
@@ -422,26 +324,78 @@ export function installPageCacheRestoreReload(
   });
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isIntegerInRange(value: unknown, minimum: number, maximum: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= minimum && value <= maximum;
+}
+
+function finiteOrZero(value: unknown): number {
+  return isFiniteNumber(value) ? value : 0;
+}
+
+const emptyFields: Record<string, unknown> = {};
+
 function uiPlatformRect(value: unknown): UiPlatformRect | null {
   if (!isUnknownArray(value) || value.length !== 4) {
     return null;
   }
   const [left, top, right, bottom] = value;
+  if (!isFiniteNumber(left) || !isFiniteNumber(top) || !isFiniteNumber(right) || !isFiniteNumber(bottom)) {
+    return null;
+  }
+  return right < left || bottom < top ? null : [left, top, right, bottom];
+}
+
+function uiPlatformIme(value: unknown): NonNullable<UiPlatformOutput['ime']> | null {
+  const rawIme = object(value);
+  const rect = uiPlatformRect(rawIme?.['rect']);
+  const cursorRect = uiPlatformRect(rawIme?.['cursorRect']);
+  return rect === null || cursorRect === null ? null : { rect, cursorRect };
+}
+
+function uiPlatformImage(command: Record<string, unknown>): UiPlatformCommand | null {
+  const { width, height, rgba } = command;
   if (
-    typeof left !== 'number' ||
-    !Number.isFinite(left) ||
-    typeof top !== 'number' ||
-    !Number.isFinite(top) ||
-    typeof right !== 'number' ||
-    !Number.isFinite(right) ||
-    typeof bottom !== 'number' ||
-    !Number.isFinite(bottom) ||
-    right < left ||
-    bottom < top
+    !isIntegerInRange(width, 1, MAX_UI_COPY_IMAGE_DIMENSION) ||
+    !isIntegerInRange(height, 1, MAX_UI_COPY_IMAGE_DIMENSION) ||
+    width * height > MAX_UI_COPY_IMAGE_PIXELS ||
+    !(rgba instanceof Uint8Array) ||
+    rgba.byteLength !== width * height * 4
   ) {
     return null;
   }
-  return [left, top, right, bottom];
+  return { type: 'copy-image', width, height, rgba };
+}
+
+function uiPlatformCommand(value: unknown): UiPlatformCommand | null {
+  const command = object(value);
+  if (command === null) {
+    return null;
+  }
+  switch (command['type']) {
+    case 'copy-text': {
+      const text = command['text'];
+      return typeof text === 'string' && encoder.encode(text).byteLength <= MAX_UI_COPY_TEXT_BYTES
+        ? { type: 'copy-text', text }
+        : null;
+    }
+    case 'copy-image':
+      return uiPlatformImage(command);
+    case 'open-url': {
+      const url = command['url'];
+      return typeof url === 'string' &&
+        url !== '' &&
+        encoder.encode(url).byteLength <= MAX_UI_OPEN_URL_BYTES &&
+        typeof command['newSurface'] === 'boolean'
+        ? { type: 'open-url', url }
+        : null;
+    }
+    default:
+      return null;
+  }
 }
 
 export function validatedUiPlatformOutput(value: unknown): UiPlatformOutput | null {
@@ -456,74 +410,19 @@ export function validatedUiPlatformOutput(value: unknown): UiPlatformOutput | nu
   ) {
     return null;
   }
-
-  let ime: UiPlatformOutput['ime'] = null;
-  if (output['ime'] !== null) {
-    const rawIme = object(output['ime']);
-    const rect = uiPlatformRect(rawIme?.['rect']);
-    const cursorRect = uiPlatformRect(rawIme?.['cursorRect']);
-    if (rawIme === null || rect === null || cursorRect === null) {
-      return null;
-    }
-    ime = { rect, cursorRect };
-  }
-
-  const commands: UiPlatformCommand[] = [];
-  for (const value of output['commands']) {
-    const command = object(value);
-    if (command?.['type'] === 'copy-text') {
-      if (typeof command['text'] !== 'string' || encoder.encode(command['text']).byteLength > MAX_UI_COPY_TEXT_BYTES) {
-        return null;
-      }
-      commands.push({ type: 'copy-text', text: command['text'] });
-      continue;
-    }
-    if (command?.['type'] === 'copy-image') {
-      if (
-        !Number.isInteger(command['width']) ||
-        !Number.isInteger(command['height']) ||
-        Number(command['width']) <= 0 ||
-        Number(command['height']) <= 0 ||
-        Number(command['width']) > MAX_UI_COPY_IMAGE_DIMENSION ||
-        Number(command['height']) > MAX_UI_COPY_IMAGE_DIMENSION ||
-        Number(command['width']) * Number(command['height']) > MAX_UI_COPY_IMAGE_PIXELS ||
-        !(command['rgba'] instanceof Uint8Array) ||
-        command['rgba'].byteLength !== Number(command['width']) * Number(command['height']) * 4
-      ) {
-        return null;
-      }
-      commands.push({
-        type: 'copy-image',
-        width: Number(command['width']),
-        height: Number(command['height']),
-        rgba: command['rgba'],
-      });
-      continue;
-    }
-    if (command?.['type'] === 'open-url') {
-      if (
-        typeof command['url'] !== 'string' ||
-        command['url'] === '' ||
-        encoder.encode(command['url']).byteLength > MAX_UI_OPEN_URL_BYTES ||
-        typeof command['newSurface'] !== 'boolean'
-      ) {
-        return null;
-      }
-      commands.push({
-        type: 'open-url',
-        url: command['url'],
-      });
-      continue;
-    }
+  const ime = uiPlatformIme(output['ime']);
+  if (output['ime'] !== null && ime === null) {
     return null;
   }
-
-  return {
-    cursorIcon: output['cursorIcon'],
-    mutableTextUnderCursor: output['mutableTextUnderCursor'],
-    ime,
-    commands,
-  };
+  const commands: UiPlatformCommand[] = [];
+  for (const value of output['commands']) {
+    const command = uiPlatformCommand(value);
+    if (command === null) {
+      return null;
+    }
+    commands.push(command);
+  }
+  return { cursorIcon: output['cursorIcon'], mutableTextUnderCursor: output['mutableTextUnderCursor'], ime, commands };
 }
 
 export function postFirstUiPlatformCommand(
@@ -558,219 +457,250 @@ function assertExternalManifest(embedded: Uint8Array, externalManifest: string |
   }
 }
 
-function parseManifest(
-  files: ArchiveFiles,
-  externalManifest: string | null = null,
-  enforceExternal = true,
-): PolkaVmDescriptor | null {
+type ManifestCapabilities = Omit<PolkaVmDescriptor, 'programPath' | 'requiredAssets'>;
+
+const webGpuLimits = [
+  'maxTextureDimension2D',
+  'maxBufferSize',
+  'maxBindingsPerBindGroup',
+  'maxBindGroups',
+  'maxVertexBuffers',
+  'maxVertexAttributes',
+  'maxColorAttachments',
+  'maxStorageBufferBindingSize',
+  'maxStorageBuffersPerShaderStage',
+  'maxComputeWorkgroupStorageSize',
+  'maxComputeInvocationsPerWorkgroup',
+  'maxComputeWorkgroupSizeX',
+  'maxComputeWorkgroupSizeY',
+  'maxComputeWorkgroupSizeZ',
+  'maxComputeWorkgroupsPerDimension',
+];
+
+function parseWebGpuLimits(value: unknown): WebGpuRequirements {
+  const limits = object(value);
+  if (limits === null) {
+    throw new Error('WebGPU requires explicit bounded limits');
+  }
+  const requiredLimits: Record<string, number> = {};
+  for (const [name, value] of Object.entries(limits)) {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || !webGpuLimits.includes(name)) {
+      throw new Error(`WebGPU requires unsupported limit ${name}`);
+    }
+    requiredLimits[name] = value;
+  }
+  return { requiredFeatures: [], requiredLimits };
+}
+
+function isGraphicsProfile(value: unknown): value is GraphicsProfile {
+  return value === 'framebuffer' || value === 'tri2d' || value === 'webgpu-raster' || value === 'webgpu';
+}
+
+function parseAppGraphics(value: unknown): Pick<ManifestCapabilities, 'graphicsProfile' | 'webGpuRequirements'> {
+  const graphics = object(value);
+  if (graphics?.['abiVersion'] !== 1 || !isGraphicsProfile(graphics['profile'])) {
+    throw new Error('dotli supports framebuffer, Tri2D, WebGPU Raster, and WebGPU ABI version 1 PolkaVM Apps');
+  }
+  const profile = graphics['profile'];
+  const features = graphics['requiredFeatures'];
+  if (!isUnknownArray(features) || features.length !== 0) {
+    throw new Error('PolkaVM App v2 requires unsupported graphics features');
+  }
+  if (profile === 'webgpu-raster' || profile === 'webgpu') {
+    return { graphicsProfile: profile, webGpuRequirements: parseWebGpuLimits(graphics['requiredLimits']) };
+  }
+  if (graphics['requiredLimits'] !== undefined) {
+    throw new Error('non-WebGPU graphics profiles cannot require GPU limits');
+  }
+  return { graphicsProfile: profile, webGpuRequirements: null };
+}
+
+const baselineInputFeatures = ['pointer', 'keyboard', 'text', 'ime', 'focus', 'wheel'];
+const appInputFeatures = [...baselineInputFeatures, 'motion', 'camera-ur'];
+const deviceInputKeys = ['abiVersion', 'requiredFeatures', 'controls'];
+
+function validControl(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length !== 0 &&
+    !/^\p{White_Space}|\p{White_Space}$/u.test(value) &&
+    encoder.encode(value).byteLength <= 160
+  );
+}
+
+function parseAppControls(value: unknown, features: readonly string[]): string[] {
+  if (value === undefined) {
+    return features.map(feature => feature.charAt(0).toUpperCase() + feature.slice(1));
+  }
+  if (!isUnknownArray(value) || value.length > 32 || !value.every(validControl)) {
+    throw new Error('PolkaVM App v2 requires unsupported device input');
+  }
+  return value;
+}
+
+function parseAppDeviceInput(value: unknown): Pick<ManifestCapabilities, 'controls' | 'inputFeatures'> {
+  if (value === undefined) {
+    return { controls: [], inputFeatures: [...baselineInputFeatures] };
+  }
+  const input = object(value);
+  const features = input?.['requiredFeatures'];
+  if (
+    input?.['abiVersion'] !== 1 ||
+    Object.keys(input).some(key => !deviceInputKeys.includes(key)) ||
+    !isUnknownArray(features) ||
+    !features.every((feature): feature is string => typeof feature === 'string' && appInputFeatures.includes(feature))
+  ) {
+    throw new Error('PolkaVM App v2 requires unsupported device input');
+  }
+  const controls = parseAppControls(input['controls'], features);
+  // Device input is baseline App ABI behavior, not a manifest opt-in.
+  const inputFeatures = [...baselineInputFeatures];
+  if (features.includes('motion')) {
+    inputFeatures.push('motion');
+  }
+  if (features.includes('camera-ur')) {
+    inputFeatures.push('camera-ur');
+  }
+  return { controls, inputFeatures };
+}
+
+function parseWebFallback(value: unknown): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const fallback = object(value);
+  const path = cleanPath(fallback?.['entrypoint']);
+  if (fallback?.['kind'] !== 'web' || path?.endsWith('.html') !== true) {
+    throw new Error('PolkaVM App v2 web fallback requires a relative HTML entrypoint');
+  }
+  return path;
+}
+
+function parseAppCapabilities(
+  runtime: Record<string, unknown>,
+  capabilities: Record<string, unknown> | null,
+): ManifestCapabilities {
+  // The manifest version does not change the guest ABI version.
+  if (runtime['abiVersion'] !== 1) {
+    throw new Error('PolkaVM App v2 runtime requires ABI version 1');
+  }
+  const webFallbackPath = parseWebFallback(runtime['fallback']);
+  const graphics = parseAppGraphics(capabilities?.['graphics']);
+  const input = parseAppDeviceInput(capabilities?.['deviceInput']);
+  const audio = object(capabilities?.['audio']);
+  if (
+    audio !== null &&
+    (audio['abiVersion'] !== 1 || !isUnknownArray(audio['requiredFeatures']) || audio['requiredFeatures'].length > 0)
+  ) {
+    throw new Error('PolkaVM App v2 requires unsupported audio features');
+  }
+  return { ...graphics, ...input, webFallbackPath, audioEnabled: audio !== null, manifestVersion: 2 };
+}
+
+function legacyManifestVersion(manifest: Record<string, unknown>): 1 | 2 {
+  if (
+    manifest['$schema'] === 'epoca:experimental-product/v1' &&
+    manifest['$v'] === 1 &&
+    manifest['kind'] === 'framebuffer'
+  ) {
+    return 1;
+  }
+  if (
+    manifest['$schema'] === 'epoca:experimental-product/v2' &&
+    manifest['$v'] === 2 &&
+    manifest['kind'] === 'application'
+  ) {
+    return 2;
+  }
+  throw new Error('PolkaVM package uses an unsupported manifest version');
+}
+
+function parseLegacyCapabilities(manifest: Record<string, unknown>): ManifestCapabilities {
+  const version = legacyManifestVersion(manifest);
+  const modalities = object(manifest['modalities']) ?? emptyFields;
+  let controls: unknown;
+  let audioEnabled: boolean;
+  if (version === 1) {
+    const framebuffer = object(modalities['framebuffer']);
+    if (framebuffer?.['abiVersion'] !== 1) {
+      throw new Error('PolkaVM framebuffer manifest requires ABI version 1');
+    }
+    controls = framebuffer['controls'];
+    audioEnabled = true;
+  } else {
+    const graphics = object(modalities['graphics']);
+    if (graphics?.['abiVersion'] !== 1 || graphics['profile'] !== 'framebuffer') {
+      throw new Error('dotli currently supports only framebuffer ABI version 1 PolkaVM applications');
+    }
+    controls = object(modalities['generalInput'])?.['controls'];
+    audioEnabled = modalities['audio'] !== undefined;
+  }
+  return {
+    graphicsProfile: 'framebuffer',
+    webGpuRequirements: null,
+    webFallbackPath: null,
+    controls: isUnknownArray(controls)
+      ? controls.filter((control): control is string => typeof control === 'string')
+      : [],
+    inputFeatures: ['pointer', 'keyboard', 'wheel', 'motion'],
+    audioEnabled,
+    manifestVersion: null,
+  };
+}
+
+function requiredContentMounts(contentSlots: unknown): string[] {
+  const mounts: string[] = [];
+  if (isUnknownArray(contentSlots)) {
+    for (const value of contentSlots) {
+      const slot = object(value);
+      const mount = cleanPath(slot?.['mount']);
+      if (slot?.['required'] === true && mount !== null) {
+        mounts.push(mount);
+      }
+    }
+  }
+  return mounts;
+}
+
+function readEmbeddedManifest(files: ArchiveFiles): { bytes: Uint8Array; manifest: Record<string, unknown> } | null {
   const bytes = files['manifest.json'];
   if (!Object.hasOwn(files, 'manifest.json') || bytes === undefined) {
     return null;
   }
-  let value: unknown;
   try {
-    value = JSON.parse(decoder.decode(bytes));
+    const manifest = object(JSON.parse(decoder.decode(bytes)));
+    return manifest === null ? null : { bytes, manifest };
   } catch {
     return null;
   }
-  const manifest = object(value);
-  const runtime = object(manifest?.['runtime']);
+}
+
+function parseManifest(
+  files: ArchiveFiles,
+  externalManifest: string | null,
+  enforceExternal = true,
+): PolkaVmDescriptor | null {
+  const embedded = readEmbeddedManifest(files);
+  if (embedded === null) {
+    return null;
+  }
+  const { bytes, manifest } = embedded;
+  const runtime = object(manifest['runtime']);
   if (runtime?.['kind'] !== 'polkavm') {
     return null;
   }
-
+  const appV2 = manifest['$v'] === 2 && manifest['kind'] === 'app';
+  if (enforceExternal && (externalManifest !== null || appV2)) {
+    assertExternalManifest(bytes, externalManifest);
+  }
   const programPath = cleanPath(runtime['entrypoint']);
   if (programPath?.endsWith('.polkavm') !== true) {
     throw new Error('PolkaVM manifest has an invalid runtime entrypoint');
   }
-  const modalities = object(manifest?.['modalities']);
-  let graphicsProfile: GraphicsProfile;
-  let webGpuRequirements: WebGpuRequirements | null = null;
-  let controls: string[];
-  let inputFeatures: string[];
-  let audioEnabled: boolean;
-  let manifestVersion: number | null = null;
-  let webFallbackPath: string | null = null;
-  if (manifest?.['$v'] === 2 && manifest['kind'] === 'app') {
-    // `$v: 2` versions the manifest, not the guest boundary. Every published
-    // App selects PolkaVM application runtime ABI v1, the only version the
-    // runtime contract defines.
-    if (runtime['abiVersion'] !== 1) {
-      throw new Error('PolkaVM App v2 runtime requires ABI version 1');
-    }
-    if (runtime['fallback'] !== undefined) {
-      const fallback = object(runtime['fallback']);
-      webFallbackPath = cleanPath(fallback?.['entrypoint']);
-      if (fallback?.['kind'] !== 'web' || webFallbackPath?.endsWith('.html') !== true) {
-        throw new Error('PolkaVM App v2 web fallback requires a relative HTML entrypoint');
-      }
-    }
-    const capabilities = object(manifest['capabilities']);
-    const graphics = object(capabilities?.['graphics']);
-    if (
-      graphics?.['abiVersion'] !== 1 ||
-      !['framebuffer', 'tri2d', 'webgpu-raster', 'webgpu'].includes(String(graphics['profile']))
-    ) {
-      throw new Error('dotli supports framebuffer, Tri2D, WebGPU Raster, and WebGPU ABI version 1 PolkaVM Apps');
-    }
-    graphicsProfile = graphics['profile'] as GraphicsProfile;
-    const graphicsFeatures = isUnknownArray(graphics['requiredFeatures']) ? graphics['requiredFeatures'] : null;
-    if (
-      graphicsFeatures === null ||
-      graphicsFeatures.some(feature => typeof feature !== 'string') ||
-      graphicsFeatures.length > 0
-    ) {
-      throw new Error('PolkaVM App v2 requires unsupported graphics features');
-    }
-    if (graphicsProfile === 'webgpu-raster' || graphicsProfile === 'webgpu') {
-      const requiredLimits = object(graphics['requiredLimits']);
-      if (requiredLimits === null) {
-        throw new Error('WebGPU requires explicit bounded limits');
-      }
-      const limits: Record<string, number> = {};
-      for (const [name, value] of Object.entries(requiredLimits)) {
-        if (
-          !Number.isSafeInteger(value) ||
-          (value as number) <= 0 ||
-          ![
-            'maxTextureDimension2D',
-            'maxBufferSize',
-            'maxBindingsPerBindGroup',
-            'maxBindGroups',
-            'maxVertexBuffers',
-            'maxVertexAttributes',
-            'maxColorAttachments',
-            'maxStorageBufferBindingSize',
-            'maxStorageBuffersPerShaderStage',
-            'maxComputeWorkgroupStorageSize',
-            'maxComputeInvocationsPerWorkgroup',
-            'maxComputeWorkgroupSizeX',
-            'maxComputeWorkgroupSizeY',
-            'maxComputeWorkgroupSizeZ',
-            'maxComputeWorkgroupsPerDimension',
-          ].includes(name)
-        ) {
-          throw new Error(`WebGPU requires unsupported limit ${name}`);
-        }
-        limits[name] = value as number;
-      }
-      webGpuRequirements = {
-        requiredFeatures: graphicsFeatures as string[],
-        requiredLimits: limits,
-      };
-    } else if (graphics['requiredLimits'] !== undefined) {
-      throw new Error('non-WebGPU graphics profiles cannot require GPU limits');
-    }
-    const deviceInput = capabilities?.['deviceInput'] === undefined ? null : object(capabilities['deviceInput']);
-    const deviceFeatures =
-      deviceInput === null
-        ? []
-        : isUnknownArray(deviceInput['requiredFeatures'])
-          ? deviceInput['requiredFeatures']
-          : null;
-    if (
-      (capabilities?.['deviceInput'] !== undefined && deviceInput === null) ||
-      (deviceInput !== null &&
-        Object.keys(deviceInput).some(key => !['abiVersion', 'requiredFeatures', 'controls'].includes(key))) ||
-      (deviceInput?.['controls'] !== undefined &&
-        (!isUnknownArray(deviceInput['controls']) ||
-          deviceInput['controls'].length > 32 ||
-          deviceInput['controls'].some(
-            control =>
-              typeof control !== 'string' ||
-              control.length === 0 ||
-              /^\p{White_Space}|\p{White_Space}$/u.test(control) ||
-              encoder.encode(control).byteLength > 160,
-          ))) ||
-      (deviceInput !== null && deviceInput['abiVersion'] !== 1) ||
-      deviceFeatures === null ||
-      deviceFeatures.some(
-        feature =>
-          typeof feature !== 'string' ||
-          !['pointer', 'keyboard', 'text', 'ime', 'focus', 'wheel', 'motion', 'camera-ur'].includes(feature),
-      )
-    ) {
-      throw new Error('PolkaVM App v2 requires unsupported device input');
-    }
-    const audio = capabilities?.['audio'] === undefined ? null : object(capabilities['audio']);
-    if (
-      audio !== null &&
-      (audio['abiVersion'] !== 1 || !isUnknownArray(audio['requiredFeatures']) || audio['requiredFeatures'].length > 0)
-    ) {
-      throw new Error('PolkaVM App v2 requires unsupported audio features');
-    }
-    controls =
-      (deviceInput?.['controls'] as string[] | undefined) ??
-      deviceFeatures.map(feature => (feature as string).charAt(0).toUpperCase() + (feature as string).slice(1));
-    // Device input is baseline App ABI behavior, not a manifest opt-in.
-    inputFeatures = ['pointer', 'keyboard', 'text', 'ime', 'focus', 'wheel'];
-    if (deviceFeatures.includes('motion')) {
-      inputFeatures.push('motion');
-    }
-    if (deviceFeatures.includes('camera-ur')) {
-      inputFeatures.push('camera-ur');
-    }
-    audioEnabled = audio !== null;
-    manifestVersion = 2;
-    if (enforceExternal) {
-      assertExternalManifest(bytes, externalManifest);
-    }
-  } else if (
-    manifest?.['$schema'] === 'epoca:experimental-product/v1' &&
-    manifest['$v'] === 1 &&
-    manifest['kind'] === 'framebuffer'
-  ) {
-    const framebuffer = object(modalities?.['framebuffer']);
-    if (framebuffer?.['abiVersion'] !== 1) {
-      throw new Error('PolkaVM framebuffer manifest requires ABI version 1');
-    }
-    controls = isUnknownArray(framebuffer['controls'])
-      ? framebuffer['controls'].filter((control): control is string => typeof control === 'string')
-      : [];
-    inputFeatures = ['pointer', 'keyboard', 'wheel', 'motion'];
-    audioEnabled = true;
-    graphicsProfile = 'framebuffer';
-  } else if (
-    manifest?.['$schema'] === 'epoca:experimental-product/v2' &&
-    manifest['$v'] === 2 &&
-    manifest['kind'] === 'application'
-  ) {
-    const graphics = object(modalities?.['graphics']);
-    if (graphics?.['abiVersion'] !== 1 || graphics['profile'] !== 'framebuffer') {
-      throw new Error('dotli currently supports only framebuffer ABI version 1 PolkaVM applications');
-    }
-    const generalInput = object(modalities?.['generalInput']);
-    controls = isUnknownArray(generalInput?.['controls'])
-      ? generalInput['controls'].filter((control): control is string => typeof control === 'string')
-      : [];
-    inputFeatures = ['pointer', 'keyboard', 'wheel', 'motion'];
-    audioEnabled = modalities?.['audio'] !== undefined;
-    graphicsProfile = 'framebuffer';
-  } else {
-    throw new Error('PolkaVM package uses an unsupported manifest version');
-  }
-
-  const requiredAssets: string[] = [];
-  if (isUnknownArray(manifest['contentSlots'])) {
-    for (const slotValue of manifest['contentSlots']) {
-      const slot = object(slotValue);
-      const mount = cleanPath(slot?.['mount']);
-      if (slot?.['required'] === true && mount !== null) {
-        requiredAssets.push(mount);
-      }
-    }
-  }
-  return {
-    graphicsProfile,
-    webGpuRequirements,
-    webFallbackPath,
-    programPath,
-    controls,
-    inputFeatures,
-    audioEnabled,
-    requiredAssets,
-    manifestVersion,
-  };
+  const capabilities = appV2
+    ? parseAppCapabilities(runtime, object(manifest['capabilities']))
+    : parseLegacyCapabilities(manifest);
+  return { ...capabilities, programPath, requiredAssets: requiredContentMounts(manifest['contentSlots']) };
 }
 
 export function isPolkaVmPackage(files: ArchiveFiles): boolean {
@@ -863,62 +793,81 @@ function ownedBytes(value: Uint8Array): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-export interface TruapiPortScope {
-  __HOST_API_PORT__?: MessagePort;
-  addEventListener(type: 'message', listener: (event: MessageEvent<unknown>) => void): void;
-  removeEventListener(type: 'message', listener: (event: MessageEvent<unknown>) => void): void;
-}
+type TruapiPortMessage = Pick<MessageEvent<unknown>, 'origin' | 'data' | 'ports'> & { source: unknown };
 
-export interface TruapiPortTarget {
-  postMessage(message: unknown, targetOrigin: string): void;
-}
+export type TruapiPortScope = {
+  addEventListener: (type: 'message', listener: (event: TruapiPortMessage) => void) => void;
+  removeEventListener: (type: 'message', listener: (event: TruapiPortMessage) => void) => void;
+};
 
-export function waitForTruapiPort(
-  scope: TruapiPortScope,
-  target: TruapiPortTarget,
-  parentOrigin: string,
+export type TruapiPortTarget = {
+  postMessage: (message: { type: 'truapi-ready'; connectionId: string }, targetOrigin: string) => void;
+};
+
+type TruapiPortOptions = {
+  scope: TruapiPortScope;
+  target: TruapiPortTarget;
+  parentOrigin: string;
+  timeoutMs?: number;
+};
+
+export function waitForTruapiPort({
+  scope,
+  target,
+  parentOrigin,
   timeoutMs = TRUAPI_PORT_TIMEOUT_MS,
-): Promise<MessagePort> {
-  if (scope.__HOST_API_PORT__ instanceof MessagePort) {
-    return Promise.resolve(scope.__HOST_API_PORT__);
-  }
-
-  // A restart must replace even an unused port from the previous execution.
+}: TruapiPortOptions): Promise<MessagePort> {
+  // The PVM owns no web SDK state. Each execution negotiates its own port.
   const connectionId = crypto.randomUUID();
   const { promise, resolve, reject } = Promise.withResolvers<MessagePort>();
   const cleanup = (): void => {
     clearTimeout(timer);
+    clearInterval(retry);
     scope.removeEventListener('message', onMessage);
   };
-  const onMessage = (event: MessageEvent<unknown>): void => {
+  const onMessage = (event: TruapiPortMessage): void => {
     if (event.source !== target || event.origin !== parentOrigin || object(event.data)?.['type'] !== 'truapi-init') {
       return;
     }
     const [port] = event.ports;
+    cleanup();
     if (!(port instanceof MessagePort)) {
-      cleanup();
       reject(new Error('TrUAPI initialization did not include a MessagePort'));
       return;
     }
-    cleanup();
-    scope.__HOST_API_PORT__ = port;
     resolve(port);
+  };
+  const postReady = (): void => {
+    try {
+      target.postMessage({ type: 'truapi-ready', connectionId }, parentOrigin);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   };
   const timer = setTimeout(() => {
     cleanup();
     reject(new Error(`TrUAPI Host port was not available within ${String(timeoutMs)}ms`));
   }, timeoutMs);
+  const retry = setInterval(postReady, TRUAPI_READY_INTERVAL_MS);
   scope.addEventListener('message', onMessage);
-  target.postMessage({ type: 'truapi-ready', connectionId }, parentOrigin);
+  postReady();
   return promise;
 }
 
 const HOST_FRAME_RETRY_DELAY_MS = 16;
 const MAX_HOST_FRAME_RETRIES = 64;
 
-export interface HostFrameResponseTarget {
+export type HostFrameResponseTarget = {
   postMessage(message: unknown, transfer: Transferable[]): void;
-}
+};
+
+type HostFrameRoute = {
+  hostFramePort: HostFrameResponseTarget;
+  peerSession: JamPeerTransportSession;
+  onPeerResponse: (response: Uint8Array) => void;
+  onPeerError: (error: Error) => void;
+};
 
 /**
  * Route one guest host frame. Every frame goes to the authenticated host port
@@ -934,10 +883,7 @@ export interface HostFrameResponseTarget {
  */
 export function dispatchHostFrame(
   request: Uint8Array<ArrayBuffer>,
-  hostFramePort: HostFrameResponseTarget,
-  peerSession: JamPeerTransportSession,
-  onPeerResponse: (response: Uint8Array) => void,
-  onPeerError: (error: Error) => void,
+  { hostFramePort, peerSession, onPeerResponse, onPeerError }: HostFrameRoute,
 ): boolean {
   const trait = wireFrameTraitId(request);
   if (trait === JAM_PEER_TRANSPORT_DIAL.trait) {
@@ -961,20 +907,20 @@ export function dispatchHostFrame(
   return true;
 }
 
-export interface HostFrameResponseQueueOptions {
+export type HostFrameResponseQueueOptions = {
   maxResponses?: number;
   maxBytes?: number;
   retryDelayMs?: number;
   maxRetries?: number;
   setTimer?: (callback: () => void, delayMs: number) => number;
   clearTimer?: (timer: number) => void;
-}
+};
 
-interface HostFrameResponseEntry {
+type HostFrameResponseEntry = {
   bytes: Uint8Array<ArrayBuffer>;
   retries: number;
   seq: number;
-}
+};
 
 // The canonical worker bounds its internal host-frame response queue and
 // acknowledges every sequenced response with a synchronous
@@ -1053,42 +999,33 @@ export class HostFrameResponseQueue {
   // Returns true when the message was a delivery ack consumed by the queue.
   handleMessage(message: Record<string, unknown> | null): boolean {
     const type = message?.['type'];
-    if (this.closed || typeof type !== 'string') {
+    if (this.closed || (type !== 'host-frame-response-accepted' && type !== 'host-frame-response-rejected')) {
       return false;
     }
+    const entry = this.inFlight;
+    // Late acknowledgements cannot affect the current in-flight entry.
+    if (entry === null || message?.['seq'] !== entry.seq) {
+      return true;
+    }
     if (type === 'host-frame-response-accepted') {
-      const entry = this.inFlight;
-      if (entry !== null && message?.['seq'] === entry.seq) {
-        this.inFlight = null;
-        this.queue.shift();
-        this.queuedBytes -= entry.bytes.byteLength;
-        this.pump();
-      }
-      // A mismatched ack belongs to a superseded delivery; the retained
-      // response stays owned by the current in-flight sequence.
-      return true;
-    }
-    if (type === 'host-frame-response-rejected') {
-      const entry = this.inFlight;
-      if (entry === null || message?.['seq'] !== entry.seq) {
-        // A late rejection for a sequence that already settled: the retained
-        // response is neither dropped nor re-posted.
-        return true;
-      }
-      if (message['reason'] !== 'queue-full') {
-        this.abort(new Error('PolkaVM worker sent an invalid host-frame rejection'));
-        return true;
-      }
-      entry.retries += 1;
-      if (entry.retries > this.maxRetries) {
-        this.abort(new Error('Host-frame response retry limit exceeded'));
-        return true;
-      }
       this.inFlight = null;
-      this.scheduleRetry();
+      this.queue.shift();
+      this.queuedBytes -= entry.bytes.byteLength;
+      this.pump();
       return true;
     }
-    return false;
+    if (message['reason'] !== 'queue-full') {
+      this.abort(new Error('PolkaVM worker sent an invalid host-frame rejection'));
+      return true;
+    }
+    entry.retries += 1;
+    if (entry.retries > this.maxRetries) {
+      this.abort(new Error('Host-frame response retry limit exceeded'));
+      return true;
+    }
+    this.inFlight = null;
+    this.scheduleRetry();
+    return true;
   }
 
   close(): void {
@@ -1255,7 +1192,9 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, Math.round(value)));
 }
 
-export function encodedInput(type: number, code: number, x = 0, y = 0): Uint8Array {
+type InputRecord = { type: number; code: number; x?: number; y?: number };
+
+export function encodedInput({ type, code, x = 0, y = 0 }: InputRecord): Uint8Array {
   const bytes = new Uint8Array(8);
   const view = new DataView(bytes.buffer);
   bytes[0] = type;
@@ -1273,7 +1212,7 @@ export function encodedInput(type: number, code: number, x = 0, y = 0): Uint8Arr
 export function encodedWheelInput(deltaX: number, deltaY: number, scale: number): Uint8Array {
   // DOM deltas describe viewport movement; the App ABI follows egui's
   // content-movement convention, so both axes have the opposite sign.
-  return encodedInput(14, 0, -deltaX * scale, -deltaY * scale);
+  return encodedInput({ type: 14, code: 0, x: -deltaX * scale, y: -deltaY * scale });
 }
 
 const MAX_TEXT_INPUT_BYTES = 4 * 1024;
@@ -1315,7 +1254,7 @@ const MOTION_FLAG_POINTER_EMULATED = 4;
 const POINTER_ROTATION_DEGREES_PER_PIXEL = 0.15;
 const MAX_POINTER_ROTATION_RATE = 720;
 
-export interface MotionSampleValues {
+export type MotionSampleValues = {
   flags: number;
   sequence: number;
   timestampMs: number;
@@ -1325,14 +1264,24 @@ export interface MotionSampleValues {
   rotationAlpha: number;
   rotationBeta: number;
   rotationGamma: number;
+};
+
+function advanceMotionSequence(sequence: number): number {
+  return sequence === 0xffffffff ? 1 : sequence + 1;
+}
+
+function validMotionFlags(flags: number): boolean {
+  return (
+    Number.isInteger(flags) &&
+    flags > 0 &&
+    (flags & ~7) === 0 &&
+    ((flags & MOTION_FLAG_POINTER_EMULATED) === 0 || (flags & MOTION_FLAG_ROTATION) !== 0)
+  );
 }
 
 export function encodedMotionSample(sample: MotionSampleValues): Uint8Array {
   if (
-    !Number.isInteger(sample.flags) ||
-    sample.flags <= 0 ||
-    (sample.flags & ~7) !== 0 ||
-    ((sample.flags & MOTION_FLAG_POINTER_EMULATED) !== 0 && (sample.flags & MOTION_FLAG_ROTATION) === 0) ||
+    !validMotionFlags(sample.flags) ||
     !Number.isInteger(sample.sequence) ||
     sample.sequence <= 0 ||
     sample.sequence > 0xffffffff ||
@@ -1370,13 +1319,19 @@ export function encodedMotionSample(sample: MotionSampleValues): Uint8Array {
   return bytes;
 }
 
-export function encodedPointerMotionSample(
-  deltaX: number,
-  deltaY: number,
-  elapsedMs: number,
-  sequence: number,
-  timestampMs: number,
-): Uint8Array {
+type PointerMotionSample = Pick<MotionSampleValues, 'sequence' | 'timestampMs'> & {
+  deltaX: number;
+  deltaY: number;
+  elapsedMs: number;
+};
+
+export function encodedPointerMotionSample({
+  deltaX,
+  deltaY,
+  elapsedMs,
+  sequence,
+  timestampMs,
+}: PointerMotionSample): Uint8Array {
   if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY) || !Number.isFinite(elapsedMs) || elapsedMs <= 0) {
     throw new Error('invalid pointer motion sample');
   }
@@ -1420,12 +1375,14 @@ export function normalizedPointerDelta(
   return [movementX, movementY];
 }
 
-export function accumulateRelativePointerDelta(
-  currentX: number,
-  currentY: number,
-  deltaX: number,
-  deltaY: number,
-): [number, number] {
+type RelativePointerDelta = { currentX: number; currentY: number; deltaX: number; deltaY: number };
+
+export function accumulateRelativePointerDelta({
+  currentX,
+  currentY,
+  deltaX,
+  deltaY,
+}: RelativePointerDelta): [number, number] {
   return [
     clamp(currentX + deltaX, -MAX_COREVM_POINTER_DELTA, MAX_COREVM_POINTER_DELTA),
     clamp(currentY + deltaY, -MAX_COREVM_POINTER_DELTA, MAX_COREVM_POINTER_DELTA),
@@ -1602,18 +1559,17 @@ function askFileInputConsent(
 }
 
 /** Host-side controls for runtime-registered local file input. */
-export interface LocalFileInputControls {
+export type LocalFileInputControls = {
   update: (registrations: FileInputRegistration[]) => void;
   ready: () => void;
   request: (handle: number) => void;
   cancel: (handle: number) => void;
   cleanup: () => void;
-}
+};
 
-export function installFileInputControls(
-  surface: HTMLElement,
-  status: HTMLElement,
-  product: FileInputProduct,
+type FileInputOptions = {
+  surface: HTMLElement;
+  product: FileInputProduct;
   send: (
     message:
       | FileInputRuntimeMessage
@@ -1623,9 +1579,12 @@ export function installFileInputControls(
           status: 3;
           bytes: Uint8Array;
         },
-  ) => void,
-  menu: PolkaVmMenu,
-): LocalFileInputControls {
+  ) => void;
+  menu: PolkaVmMenu;
+};
+
+export function installFileInputControls({ surface, product, send, menu }: FileInputOptions): LocalFileInputControls {
+  const status = menu.status;
   const open = menu.changeFile;
   const picker = document.createElement('input');
   picker.type = 'file';
@@ -1838,20 +1797,54 @@ export function installFileInputControls(
   };
 }
 
-function installInput(
-  canvas: HTMLCanvasElement,
-  webGpu: WebGpuBridge | null,
-  graphicsProfile: GraphicsProfile,
-  inputFeatures: readonly string[],
-  send: (bytes: Uint8Array) => void,
-  sendMotion: (bytes: Uint8Array) => void,
-  sendMotionStatus: (availability: 0 | 1 | 2) => void,
-  sendPointerCaptureState: (active: boolean) => void,
-  pointerCaptureRequested: () => boolean,
-  motionRequested: () => boolean,
-  parentOrigin: string | null,
-  resumeAudio: () => void,
-): {
+type InputOptions = {
+  canvas: HTMLCanvasElement;
+  webGpu: WebGpuBridge | null;
+  graphicsProfile: GraphicsProfile;
+  inputFeatures: readonly string[];
+  send: (bytes: Uint8Array) => void;
+  sendMotion: (bytes: Uint8Array) => void;
+  sendMotionStatus: (availability: 0 | 1 | 2) => void;
+  sendPointerCaptureState: (active: boolean) => void;
+  pointerCaptureRequested: () => boolean;
+  motionRequested: () => boolean;
+  parentOrigin: string | null;
+  resumeAudio: () => void;
+};
+
+function isPasteShortcut(event: KeyboardEvent): boolean {
+  return (
+    !event.altKey &&
+    ((event.code === 'KeyV' && (event.ctrlKey || event.metaKey)) ||
+      (event.code === 'Insert' && event.shiftKey && !event.ctrlKey && !event.metaKey))
+  );
+}
+
+const zeroAcceleration = { x: 0, y: 0, z: 0 };
+const zeroRotation = { alpha: 0, beta: 0, gamma: 0 };
+
+function isFiniteAcceleration(value: DeviceMotionEventAcceleration | null): value is typeof zeroAcceleration {
+  return value !== null && isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z);
+}
+
+function isFiniteRotation(value: DeviceMotionEventRotationRate | null): value is typeof zeroRotation {
+  return value !== null && isFiniteNumber(value.alpha) && isFiniteNumber(value.beta) && isFiniteNumber(value.gamma);
+}
+
+function installInput({
+  canvas,
+  webGpu,
+  graphicsProfile,
+  inputFeatures,
+  send,
+  sendMotion,
+  sendMotionStatus,
+  sendPointerCaptureState,
+  pointerCaptureRequested,
+  motionRequested,
+  parentOrigin,
+  resumeAudio,
+}: InputOptions): {
   applyUiOutput: (output: UiPlatformOutput) => void;
   cleanup: () => void;
   sendSurfaceMetrics: () => void;
@@ -1916,7 +1909,7 @@ function installInput(
   let previousPointer: [number, number] | null = null;
   let motionPermissionRequested = false;
   const nextMotionSequence = (): number => {
-    motionSequence = motionSequence === 0xffffffff ? 1 : motionSequence + 1;
+    motionSequence = advanceMotionSequence(motionSequence);
     return motionSequence;
   };
   const flushPointerMotion = (now: number): void => {
@@ -1930,7 +1923,9 @@ function installInput(
     }
     const elapsedMs = Math.max(1, now - motionWindowStarted);
     motionWindowStarted = now;
-    sendMotion(encodedPointerMotionSample(x, y, elapsedMs, nextMotionSequence(), now));
+    sendMotion(
+      encodedPointerMotionSample({ deltaX: x, deltaY: y, elapsedMs, sequence: nextMotionSequence(), timestampMs: now }),
+    );
   };
   const queuePointerMotion = (x: number, y: number): void => {
     if (!motionRequested()) {
@@ -1968,24 +1963,24 @@ function installInput(
     }
     const acceleration = event.accelerationIncludingGravity;
     const rotation = event.rotationRate;
-    const accelerationValues = [acceleration?.x, acceleration?.y, acceleration?.z];
-    const rotationValues = [rotation?.alpha, rotation?.beta, rotation?.gamma];
-    const hasAcceleration = accelerationValues.every(value => typeof value === 'number' && Number.isFinite(value));
-    const hasRotation = rotationValues.every(value => typeof value === 'number' && Number.isFinite(value));
+    const hasAcceleration = isFiniteAcceleration(acceleration);
+    const hasRotation = isFiniteRotation(rotation);
     if (!hasAcceleration && !hasRotation) {
       return;
     }
+    const { x, y, z } = hasAcceleration ? acceleration : zeroAcceleration;
+    const { alpha, beta, gamma } = hasRotation ? rotation : zeroRotation;
     sendMotion(
       encodedMotionSample({
         flags: (hasAcceleration ? MOTION_FLAG_ACCELERATION : 0) | (hasRotation ? MOTION_FLAG_ROTATION : 0),
         sequence: nextMotionSequence(),
         timestampMs: performance.now(),
-        accelerationX: hasAcceleration ? (acceleration?.x ?? 0) : 0,
-        accelerationY: hasAcceleration ? (acceleration?.y ?? 0) : 0,
-        accelerationZ: hasAcceleration ? (acceleration?.z ?? 0) : 0,
-        rotationAlpha: hasRotation ? (rotation?.alpha ?? 0) : 0,
-        rotationBeta: hasRotation ? (rotation?.beta ?? 0) : 0,
-        rotationGamma: hasRotation ? (rotation?.gamma ?? 0) : 0,
+        accelerationX: x,
+        accelerationY: y,
+        accelerationZ: z,
+        rotationAlpha: alpha,
+        rotationBeta: beta,
+        rotationGamma: gamma,
       }),
     );
   };
@@ -1996,12 +1991,17 @@ function installInput(
     relativeX = 0;
     relativeY = 0;
     if (x !== 0 || y !== 0) {
-      send(encodedInput(6, 0, x, y));
+      send(encodedInput({ type: 6, code: 0, x, y }));
       queuePointerMotion(x, y);
     }
   };
   const queueRelativePointer = (x: number, y: number): void => {
-    [relativeX, relativeY] = accumulateRelativePointerDelta(relativeX, relativeY, x, y);
+    [relativeX, relativeY] = accumulateRelativePointerDelta({
+      currentX: relativeX,
+      currentY: relativeY,
+      deltaX: x,
+      deltaY: y,
+    });
     relativeFrame ??= window.requestAnimationFrame(flushRelativePointer);
   };
   const clearPointerMotion = (): void => {
@@ -2027,7 +2027,7 @@ function installInput(
     try {
       document.exitPointerLock();
     } catch (error) {
-      console.warn(`Could not release PolkaVM pointer lock: ${error instanceof Error ? error.message : String(error)}`);
+      runtimeReport.log.warn('Could not release PolkaVM pointer lock', error);
     }
   };
   const pointerLockChanged = (): void => {
@@ -2066,6 +2066,19 @@ function installInput(
     }
     return null;
   };
+  const activateHost = (event: Event): void => {
+    if (event.isTrusted && parentOrigin !== null) {
+      window.parent.postMessage({ type: 'dotli:polkavm-user-activation' }, parentOrigin);
+    }
+  };
+  const capturePointer = (pointerId: number): void => {
+    try {
+      canvas.setPointerCapture(pointerId);
+    } catch (error) {
+      // A browser that refuses capture still delivers events over the canvas.
+      runtimeReport.log.warn('Could not capture the PolkaVM pointer', error);
+    }
+  };
   const touch = (event: PointerEvent, type: 18 | 19 | 20 | 21): void => {
     const [x, y] = canvasPosition(event);
     let contact = activeTouches.get(event.pointerId);
@@ -2080,20 +2093,12 @@ function installInput(
       contact = { id, x, y };
       activeTouches.set(event.pointerId, contact);
       requestDeviceMotionPermission();
-      if (event.isTrusted && parentOrigin !== null) {
-        window.parent.postMessage({ type: 'dotli:polkavm-user-activation' }, parentOrigin);
-      }
+      activateHost(event);
       (wantsTextInput && textInput !== null ? textInput : canvas).focus({
         preventScroll: true,
       });
       resumeAudio();
-      try {
-        canvas.setPointerCapture(event.pointerId);
-      } catch (error) {
-        console.warn(
-          `Could not capture the PolkaVM touch pointer: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+      capturePointer(event.pointerId);
     } else if (contact === undefined) {
       return;
     } else {
@@ -2101,7 +2106,7 @@ function installInput(
       contact.y = y;
     }
     event.preventDefault();
-    send(encodedInput(type, contact.id, x, y));
+    send(encodedInput({ type, code: contact.id, x, y }));
     if (type === 20 || type === 21) {
       activeTouches.delete(event.pointerId);
       releaseCapturedPointer(event.pointerId);
@@ -2111,6 +2116,40 @@ function installInput(
     for (const record of encodedTextInput(type, text)) {
       send(record);
     }
+  };
+  const clearComposition = (): void => {
+    if (composing && inputFeatureSet.has('ime')) {
+      send(encodedInput({ type: 12, code: 0 }));
+    }
+    composing = false;
+    lastPreedit = null;
+    pendingCompositionCommit = null;
+  };
+  const releaseFocusedInput = (): void => {
+    touchControls?.reset();
+    touchCaptureActive = false;
+    pointerLockChanged();
+    for (const code of pressed) {
+      send(encodedInput({ type: 2, code }));
+    }
+    pressed.clear();
+    for (const button of heldPointerButtons) {
+      send(encodedInput({ type: 4, code: button }));
+    }
+    heldPointerButtons.clear();
+    if (activePointer !== null) {
+      releaseCapturedPointer(activePointer);
+      activePointer = null;
+    }
+    clearComposition();
+    if (textInput !== null) {
+      textInput.value = '';
+    }
+    for (const [pointerId, { id, x, y }] of activeTouches) {
+      send(encodedInput({ type: 21, code: id, x, y }));
+      releaseCapturedPointer(pointerId);
+    }
+    activeTouches.clear();
   };
   const syncFocus = (): void => {
     const focused =
@@ -2123,38 +2162,10 @@ function installInput(
     }
     reportedFocused = focused;
     if (!focused) {
-      touchControls?.reset();
-      touchCaptureActive = false;
-      pointerLockChanged();
-      for (const code of pressed) {
-        send(encodedInput(2, code));
-      }
-      pressed.clear();
-      for (const button of heldPointerButtons) {
-        send(encodedInput(4, button));
-      }
-      heldPointerButtons.clear();
-      if (activePointer !== null) {
-        releaseCapturedPointer(activePointer);
-        activePointer = null;
-      }
-      if (composing && inputFeatureSet.has('ime')) {
-        send(encodedInput(12, 0));
-      }
-      composing = false;
-      lastPreedit = null;
-      pendingCompositionCommit = null;
-      if (textInput !== null) {
-        textInput.value = '';
-      }
-      for (const [pointerId, contact] of activeTouches) {
-        send(encodedInput(21, contact.id, contact.x, contact.y));
-        releaseCapturedPointer(pointerId);
-      }
-      activeTouches.clear();
+      releaseFocusedInput();
     }
     if (inputFeatureSet.has('focus')) {
-      send(encodedInput(13, focused ? 1 : 0));
+      send(encodedInput({ type: 13, code: focused ? 1 : 0 }));
     }
   };
   const focusChanged = (): void => {
@@ -2213,7 +2224,7 @@ function installInput(
     lastPreedit = null;
     pendingCompositionCommit = null;
     if (inputFeatureSet.has('ime')) {
-      send(encodedInput(11, 0));
+      send(encodedInput({ type: 11, code: 0 }));
     }
   };
   const compositionUpdate = (event: CompositionEvent): void => {
@@ -2231,7 +2242,7 @@ function installInput(
     pendingCompositionCommit = event.data;
     if (inputFeatureSet.has('ime')) {
       sendTextRecords(10, event.data);
-      send(encodedInput(12, 0));
+      send(encodedInput({ type: 12, code: 0 }));
     } else if (inputFeatureSet.has('text')) {
       sendTextRecords(8, event.data);
     }
@@ -2252,43 +2263,29 @@ function installInput(
           : 1;
     send(encodedWheelInput(event.deltaX, event.deltaY, scale));
   };
-  const keydown = (event: KeyboardEvent): void => {
-    if (inputPaused || (document.activeElement !== canvas && document.activeElement !== textInput)) {
-      return;
+  const inputHasFocus = (): boolean => document.activeElement === canvas || document.activeElement === textInput;
+  const releasePreviousPress = (event: KeyboardEvent, code: number): boolean => {
+    if (!pressed.has(code) || event.repeat) {
+      return true;
     }
-    // Candidate navigation and confirmation belong to the active IME, not the
-    // guest's editor shortcuts. Text arrives through the composition records.
-    if (composing || event.isComposing) {
-      return;
+    if (!event.metaKey || code >= 0xe0) {
+      return false;
     }
-    requestDeviceMotionPermission();
-    const code = keyCodes[event.code];
-    if (code === undefined) {
-      return;
-    }
-    if (pressed.has(code) && !event.repeat) {
-      if (!event.metaKey || code >= 0xe0) {
-        return;
-      }
-      // A fresh Command chord can arrive without macOS releasing its last key.
-      send(encodedInput(2, code));
-    }
-    if (event.isTrusted && parentOrigin !== null) {
-      window.parent.postMessage({ type: 'dotli:polkavm-user-activation' }, parentOrigin);
-    }
+    // A fresh Command chord can arrive without macOS releasing its last key.
+    send(encodedInput({ type: 2, code }));
+    return true;
+  };
+  const handleBrowserKeyboard = (event: KeyboardEvent): boolean => {
     if (
       inputFeatureSet.has('text') &&
       wantsTextInput &&
       textInput !== null &&
-      (document.activeElement === canvas || document.activeElement === textInput) &&
-      !event.altKey &&
-      ((event.code === 'KeyV' && (event.ctrlKey || event.metaKey)) ||
-        (event.code === 'Insert' && event.shiftKey && !event.ctrlKey && !event.metaKey))
+      inputHasFocus() &&
+      isPasteShortcut(event)
     ) {
-      // Let the browser deliver clipboard data through the trusted paste event.
-      // Do not also dispatch the guest's session-clipboard paste shortcut.
+      // The browser delivers clipboard data through a trusted paste event.
       textInput.focus({ preventScroll: true });
-      return;
+      return true;
     }
     if (
       textInput === null ||
@@ -2300,10 +2297,30 @@ function installInput(
     ) {
       event.preventDefault();
     }
+    return false;
+  };
+  const keydown = (event: KeyboardEvent): void => {
+    if (inputPaused || !inputHasFocus()) {
+      return;
+    }
+    // Candidate navigation and confirmation belong to the active IME, not the
+    // guest's editor shortcuts. Text arrives through the composition records.
+    if (composing || event.isComposing) {
+      return;
+    }
+    requestDeviceMotionPermission();
+    const code = keyCodes[event.code];
+    if (code === undefined || !releasePreviousPress(event, code)) {
+      return;
+    }
+    activateHost(event);
+    if (handleBrowserKeyboard(event)) {
+      return;
+    }
     pressed.add(code);
     resumeAudio();
     if (!touchKeys.has(code) || event.repeat) {
-      send(encodedInput(1, code));
+      send(encodedInput({ type: 1, code }));
     }
   };
   const keyup = (event: KeyboardEvent): void => {
@@ -2316,7 +2333,7 @@ function installInput(
     }
     event.preventDefault();
     if (!touchKeys.has(code)) {
-      send(encodedInput(2, code));
+      send(encodedInput({ type: 2, code }));
     }
     if (!event.metaKey && (code === keyCodes['MetaLeft'] || code === keyCodes['MetaRight'])) {
       // macOS can omit keyup for keys released while Command is held.
@@ -2324,7 +2341,7 @@ function installInput(
         if (held < 0xe0) {
           pressed.delete(held);
           if (!touchKeys.has(held)) {
-            send(encodedInput(2, held));
+            send(encodedInput({ type: 2, code: held }));
           }
         }
       }
@@ -2346,7 +2363,7 @@ function installInput(
       return;
     }
     const [x, y] = canvasPosition(event);
-    send(encodedInput(type, button, x, y));
+    send(encodedInput({ type, code: button, x, y }));
   };
   const move = (event: PointerEvent): void => {
     if (inputPaused) {
@@ -2371,11 +2388,25 @@ function installInput(
       return;
     }
     const [x, y] = canvasPosition(event);
-    send(encodedInput(5, 0, x, y));
+    send(encodedInput({ type: 5, code: 0, x, y }));
     if (previousPointer !== null) {
       queuePointerMotion(event.clientX - previousPointer[0], event.clientY - previousPointer[1]);
     }
     previousPointer = [event.clientX, event.clientY];
+  };
+  const captureMouse = (event: PointerEvent): void => {
+    if (
+      pointerCaptureArmed &&
+      event.button === 0 &&
+      typeof canvas.requestPointerLock === 'function' &&
+      document.pointerLockElement !== canvas
+    ) {
+      void canvas.requestPointerLock().catch(() => undefined);
+    }
+    if (event.button in pointerButtons && document.pointerLockElement !== canvas) {
+      activePointer = event.pointerId;
+      capturePointer(event.pointerId);
+    }
   };
   const down = (event: PointerEvent): void => {
     if (inputPaused) {
@@ -2389,8 +2420,8 @@ function installInput(
       return;
     }
     requestDeviceMotionPermission();
-    if (event.isTrusted && event.button in pointerButtons && parentOrigin !== null) {
-      window.parent.postMessage({ type: 'dotli:polkavm-user-activation' }, parentOrigin);
+    if (event.button in pointerButtons) {
+      activateHost(event);
     }
     previousPointer = [event.clientX, event.clientY];
     (wantsTextInput && textInput !== null ? textInput : canvas).focus({
@@ -2398,26 +2429,7 @@ function installInput(
     });
     move(event);
     pointer(event, 3);
-    if (
-      pointerCaptureArmed &&
-      event.button === 0 &&
-      typeof canvas.requestPointerLock === 'function' &&
-      document.pointerLockElement !== canvas
-    ) {
-      void canvas.requestPointerLock().catch(() => undefined);
-    }
-    if (event.button in pointerButtons && document.pointerLockElement !== canvas) {
-      activePointer = event.pointerId;
-      try {
-        canvas.setPointerCapture(event.pointerId);
-      } catch (error) {
-        // Capture is an optimisation: a browser that refuses it still delivers
-        // events while the pointer stays over the canvas.
-        console.warn(
-          `Could not capture the PolkaVM pointer: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
+    captureMouse(event);
   };
   const releaseCapturedPointer = (pointerId: number): void => {
     try {
@@ -2425,9 +2437,7 @@ function installInput(
         canvas.releasePointerCapture(pointerId);
       }
     } catch (error) {
-      console.warn(
-        `Could not release the PolkaVM pointer capture: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      runtimeReport.log.warn('Could not release the PolkaVM pointer capture', error);
     }
   };
   const up = (event: PointerEvent): void => {
@@ -2462,7 +2472,7 @@ function installInput(
     const [x, y] = canvasPosition(event);
     for (const button of heldPointerButtons) {
       if (!touchButtons.has(button)) {
-        send(encodedInput(4, button, x, y));
+        send(encodedInput({ type: 4, code: button, x, y }));
       }
     }
     heldPointerButtons.clear();
@@ -2482,7 +2492,7 @@ function installInput(
     const scale = surfaceScale();
     const width = clamp(bounds.width * scale, 1, 4_096);
     const height = clamp(bounds.height * scale, 1, 4_096);
-    send(encodedInput(7, clamp(scale * 32, 1, 128), width, height));
+    send(encodedInput({ type: 7, code: clamp(scale * 32, 1, 128), x: width, y: height }));
   };
   const applyUiOutput = (output: UiPlatformOutput): void => {
     if (inputPaused) {
@@ -2495,12 +2505,7 @@ function installInput(
     }
     if (output.ime === null) {
       if (composing) {
-        composing = false;
-        lastPreedit = null;
-        pendingCompositionCommit = null;
-        if (inputFeatureSet.has('ime')) {
-          send(encodedInput(12, 0));
-        }
+        clearComposition();
       }
       if (document.activeElement === textInput) {
         canvas.focus({ preventScroll: true });
@@ -2553,7 +2558,7 @@ function installInput(
             touchKeys.delete(code);
           }
           if (!pressed.has(code)) {
-            send(encodedInput(down ? 1 : 2, code));
+            send(encodedInput({ type: down ? 1 : 2, code }));
           }
         },
         button: (button, down) => {
@@ -2566,11 +2571,11 @@ function installInput(
             touchButtons.delete(button);
           }
           if (!heldPointerButtons.has(button)) {
-            send(encodedInput(down ? 3 : 4, button, canvas.width / 2, canvas.height / 2));
+            send(encodedInput({ type: down ? 3 : 4, code: button, x: canvas.width / 2, y: canvas.height / 2 }));
           }
         },
         look: (x, y) => {
-          send(encodedInput(6, 0, x, y));
+          send(encodedInput({ type: 6, code: 0, x, y }));
           queuePointerMotion(x, y);
         },
       },
@@ -2755,50 +2760,68 @@ export function installWorkerShutdown(
   };
 }
 
-export async function runPolkaVmApplication(
-  files: ArchiveFiles,
-  cid: string,
-  externalManifest: string | null = null,
-): Promise<void> {
+type ApplicationOptions = {
+  files: ArchiveFiles;
+  cid: string;
+  externalManifest: string | null;
+  parentOrigin: string;
+};
+
+const startupFailure: PolkaVmFailureDetails = {
+  backend: 'starting',
+  phase: 'startup',
+  programSha256: 'unavailable',
+  source: 'sandbox',
+  startupStage: 'pre-worker',
+};
+
+export async function runPolkaVmApplication({
+  files,
+  cid,
+  externalManifest,
+  parentOrigin,
+}: ApplicationOptions): Promise<void> {
   const descriptor = parseManifest(files, externalManifest);
   if (descriptor === null) {
     throw new Error('package is not a PolkaVM application');
   }
-  validateFiles(files, descriptor);
+  const program = validateFiles(files, descriptor);
   const reportedErrors = new WeakSet<Error>();
-  const reportFailure = (error: unknown, details?: PolkaVmFailureDetails): void => {
+  const reportFailure = (error: unknown, details = startupFailure): void => {
     const runtimeError = error instanceof Error ? error : new Error(String(error));
     if (reportedErrors.has(runtimeError)) {
       return;
     }
     reportedErrors.add(runtimeError);
     const trapPc = /\btrapped at (\d+)\b/.exec(runtimeError.message)?.[1];
-    captureException(runtimeError, {
-      flow: 'content',
+    runtimeReport.capture(runtimeError, {
       step: 'polkavm_runtime',
       tags: {
         surface: 'sandbox_polkavm_runtime',
         cid,
-        polkavm_backend: details?.backend ?? 'starting',
-        polkavm_failure_source: details?.source ?? 'sandbox',
+        polkavm_backend: details.backend,
+        polkavm_failure_source: details.source,
         polkavm_graphics_profile: descriptor.graphicsProfile,
-        polkavm_phase: details?.phase ?? 'startup',
-        polkavm_program_sha256: details?.programSha256 ?? 'unavailable',
+        polkavm_phase: details.phase,
+        polkavm_program_sha256: details.programSha256,
         polkavm_runtime_source: POLKAVM_RUNTIME_SOURCE,
-        polkavm_startup_stage: details?.startupStage ?? 'pre-worker',
+        polkavm_startup_stage: details.startupStage,
         ...(trapPc === undefined ? {} : { polkavm_trap_pc: trapPc }),
       },
     });
   };
   let cleanupRecovery = (): void => undefined;
-  const launch = async (fileRelaunch?: FileRelaunch): Promise<void> => {
+  const launch = async (fileRelaunch?: FileRelaunch, initial = false): Promise<void> => {
     cleanupRecovery();
     cleanupRecovery = () => undefined;
     const recover = (error: unknown): void => {
       reportFailure(error);
       const { surface, canvas, status } = createShell();
       status.textContent = '';
-      const menu = installPolkaVmMenu(surface, canvas, descriptor.controls, {
+      const menu = installPolkaVmMenu({
+        surface,
+        canvas,
+        controls: descriptor.controls,
         pause: () => undefined,
         hasFileInput: false,
         hasLauncher: fileRelaunch !== undefined,
@@ -2814,51 +2837,49 @@ export async function runPolkaVmApplication(
       cleanupRecovery = menu.cleanup;
     };
     try {
-      await startPolkaVmApplication(files, cid, descriptor, fileRelaunch, launch, recover, reportFailure);
+      await startPolkaVmApplication({
+        files,
+        programBytes: program,
+        cid,
+        parentOrigin,
+        descriptor,
+        fileRelaunch,
+        launch,
+        recover,
+        reportFailure,
+      });
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        if (initial) {
+          throw error;
+        }
+        return;
+      }
+      if (initial) {
+        reportFailure(error);
+        throw error;
+      }
       recover(error);
     }
   };
-  await launch();
+  await launch(undefined, true);
 }
 
-async function startPolkaVmApplication(
-  files: ArchiveFiles,
-  cid: string,
-  descriptor: PolkaVmDescriptor,
-  fileRelaunch: FileRelaunch | undefined,
-  launch: (fileRelaunch?: FileRelaunch) => Promise<void>,
-  recover: (error: unknown) => void,
-  reportFailure: (error: unknown, details?: PolkaVmFailureDetails) => void,
-): Promise<void> {
-  const programBytes = validateFiles(files, descriptor);
-  const forceInterpreter = new URLSearchParams(location.search).get('polkavmMode') === 'interpreter';
+type StartOptions = Pick<ApplicationOptions, 'files' | 'cid' | 'parentOrigin'> & {
+  programBytes: Uint8Array;
+  descriptor: PolkaVmDescriptor;
+  fileRelaunch: FileRelaunch | undefined;
+  launch: (fileRelaunch?: FileRelaunch) => Promise<void>;
+  recover: (error: unknown) => void;
+  reportFailure: (error: unknown, details?: PolkaVmFailureDetails) => void;
+};
 
-  const started = performance.now();
-  if (
-    descriptor.inputFeatures.includes('motion') &&
-    typeof PointerEvent === 'undefined' &&
-    typeof DeviceMotionEvent === 'undefined'
-  ) {
-    throw new Error('required motion input is unavailable');
-  }
-  const { surface, canvas, status } = createShell();
-  if (forceInterpreter) {
-    status.textContent = 'Starting PolkaVM interpreter…';
-  }
-  const context = descriptor.graphicsProfile === 'framebuffer' ? canvas.getContext('2d', { alpha: false }) : null;
-  if (descriptor.graphicsProfile === 'framebuffer' && context === null) {
-    throw new Error('2D canvas is unavailable');
-  }
-  const tri2d = descriptor.graphicsProfile === 'tri2d' ? new Tri2dRenderer(canvas) : null;
-  canvas.dataset['polkavmProfile'] = descriptor.graphicsProfile;
-
-  const runtime = await runtimeBytes();
-  const program = ownedBytes(programBytes);
-  const programSha256 = await programDigest(program);
-  const cacheKey = `${POLKAVM_RUNTIME_SOURCE}:${programSha256}`;
-  const compiledProgram = forceInterpreter ? undefined : compiledPrograms.get(cacheKey);
-  const compiledBytes = !forceInterpreter && compiledProgram === undefined ? await loadTranslation(cacheKey) : null;
+async function loadLaunchAssets({
+  files,
+  cid,
+  descriptor,
+  fileRelaunch,
+}: Pick<StartOptions, 'files' | 'cid' | 'descriptor' | 'fileRelaunch'>) {
   let saveIdentity = cid;
   const saveIdentityPaths = new Set(descriptor.requiredAssets);
   if (fileRelaunch !== undefined) {
@@ -2888,17 +2909,103 @@ async function startPolkaVmApplication(
   if (save !== null && !assets.some(asset => asset.path === 'save/cartridge.sav')) {
     assets.push({ path: 'save/cartridge.sav', bytes: ownedBytes(save) });
   }
+  return { saveKey, assets };
+}
 
-  const parentOrigin = expectedPolkaVmParentOrigin(location.hostname, location.protocol, location.port);
-  if (parentOrigin === null) {
-    throw new Error('cannot authenticate the PolkaVM host origin');
+function openRuntimeSurface(descriptor: PolkaVmDescriptor, forceInterpreter: boolean) {
+  const motionAvailability = typeof PointerEvent !== 'undefined' || typeof DeviceMotionEvent !== 'undefined' ? 1 : 0;
+  if (descriptor.inputFeatures.includes('motion') && motionAvailability === 0) {
+    throw new Error('required motion input is unavailable');
   }
+  const shell = createShell();
+  const { canvas, status } = shell;
+  if (forceInterpreter) {
+    status.textContent = 'Starting PolkaVM interpreter…';
+  }
+  const context = descriptor.graphicsProfile === 'framebuffer' ? canvas.getContext('2d', { alpha: false }) : null;
+  if (descriptor.graphicsProfile === 'framebuffer' && context === null) {
+    throw new Error('2D canvas is unavailable');
+  }
+  const tri2d = descriptor.graphicsProfile === 'tri2d' ? new Tri2dRenderer(canvas) : null;
+  canvas.dataset['polkavmProfile'] = descriptor.graphicsProfile;
+  return { ...shell, context, tri2d, motionAvailability };
+}
+
+function validAudioChunk(message: Record<string, unknown>): message is Record<string, unknown> & WorkerAudio {
+  const { channels, sampleRate, samples } = message;
+  return (
+    isIntegerInRange(channels, 1, 2) &&
+    isIntegerInRange(sampleRate, 8_000, 96_000) &&
+    samples instanceof Uint8Array &&
+    samples.byteLength > 0 &&
+    samples.byteLength <= MAX_AUDIO_BYTES &&
+    samples.byteLength % (channels * 2) === 0
+  );
+}
+
+function isFramebuffer(message: Record<string, unknown>): message is Record<string, unknown> & WorkerFrame {
+  const { type, width, height, pixels } = message;
+  return (
+    type === 'frame' &&
+    isIntegerInRange(width, 1, Infinity) &&
+    isIntegerInRange(height, 1, Infinity) &&
+    pixels instanceof Uint8Array &&
+    pixels.byteLength === width * height * 4
+  );
+}
+
+type CameraRequest = { handle: number; mediaType: string; maxBytes: number };
+
+function parseCameraRequest(message: Record<string, unknown>): CameraRequest | null {
+  const { kind, mediaType } = message;
+  const handle = Number(message['handle']);
+  const maxBytes = Number(message['maxBytes']);
+  if (
+    kind !== 'camera-ur' ||
+    !isIntegerInRange(handle, 1, 0xffffffff) ||
+    typeof mediaType !== 'string' ||
+    mediaType.length > 64 ||
+    !/^[a-z0-9](?:[a-z0-9+._-]*[a-z0-9])?$/.test(mediaType) ||
+    !isIntegerInRange(maxBytes, 1, MAX_MEDIATED_INPUT_BYTES)
+  ) {
+    return null;
+  }
+  return { handle, mediaType, maxBytes };
+}
+
+async function startPolkaVmApplication({
+  files,
+  programBytes,
+  cid,
+  parentOrigin,
+  descriptor,
+  fileRelaunch,
+  launch,
+  recover,
+  reportFailure,
+}: StartOptions): Promise<void> {
+  const forceInterpreter = new URLSearchParams(location.search).get('polkavmMode') === 'interpreter';
+
+  const started = performance.now();
+  const { surface, canvas, status, context, tri2d, motionAvailability } = openRuntimeSurface(
+    descriptor,
+    forceInterpreter,
+  );
+
+  const runtime = await runtimeBytes();
+  const program = ownedBytes(programBytes);
+  const programSha256 = await programDigest(program);
+  const cacheKey = `${POLKAVM_RUNTIME_SOURCE}:${programSha256}`;
+  const compiledProgram = forceInterpreter ? undefined : compiledPrograms.get(cacheKey);
+  const compiledBytes = !forceInterpreter && compiledProgram === undefined ? await loadTranslation(cacheKey) : null;
+  const { saveKey, assets } = await loadLaunchAssets({ files, cid, descriptor, fileRelaunch });
+
   const {
     promise: startedPromise,
     resolve: resolveStarted,
     reject: rejectStarted,
   } = Promise.withResolvers<undefined>();
-  const hostFramePort = await waitForTruapiPort(window, window.parent, parentOrigin);
+  const hostFramePort = await waitForTruapiPort({ scope: window, target: window.parent, parentOrigin });
   // Every application may dial a JAM network, but only after the host grants
   // `RemotePermission::JamPeers { genesis }` for this product. The request
   // travels over the authenticated host port with the sandbox's own request
@@ -2914,15 +3021,12 @@ async function startPolkaVmApplication(
   });
   const worker = new Worker(polkaVmRuntimeAssetUrl('polkavm-worker.js'));
   const stopWorker = installWorkerShutdown(worker, message => {
-    console.warn(message);
+    runtimeReport.log.warn(message);
   });
   const closeHostFramePort = (): void => {
     hostFramePort.onmessage = null;
     hostFramePort.onmessageerror = null;
     hostFramePort.close();
-    if (window.__HOST_API_PORT__ === hostFramePort) {
-      delete window.__HOST_API_PORT__;
-    }
   };
   canvas.dataset['polkavmHostFrameRequests'] = '0';
   canvas.dataset['polkavmHostFrameResponses'] = '0';
@@ -2993,7 +3097,7 @@ async function startPolkaVmApplication(
     audioChunks: 0,
     audioSamples: 0,
   };
-  window.__dotliPolkaVmMetrics = polkavmMetrics;
+  Object.assign(window, { __dotliPolkaVmMetrics: polkavmMetrics });
 
   const updateMetrics = (): void => {
     canvas.dataset['polkavmBackend'] = polkavmMetrics.backend;
@@ -3060,22 +3164,8 @@ async function startPolkaVmApplication(
       void audioContext.resume();
     }
   };
-  const playAudio = (message: WorkerAudio): void => {
-    if (
-      paused ||
-      backgroundPending ||
-      !descriptor.audioEnabled ||
-      !Number.isInteger(message.channels) ||
-      message.channels < 1 ||
-      message.channels > 2 ||
-      !Number.isInteger(message.sampleRate) ||
-      message.sampleRate < 8_000 ||
-      message.sampleRate > 96_000 ||
-      !(message.samples instanceof Uint8Array) ||
-      message.samples.byteLength === 0 ||
-      message.samples.byteLength > MAX_AUDIO_BYTES ||
-      message.samples.byteLength % (message.channels * 2) !== 0
-    ) {
+  const playAudio = (message: Record<string, unknown>): void => {
+    if (paused || backgroundPending || !descriptor.audioEnabled || !validAudioChunk(message)) {
       return;
     }
     polkavmMetrics.audioChunks++;
@@ -3161,7 +3251,7 @@ async function startPolkaVmApplication(
 
   let usesMotion = false;
   let usesPointerCapture = false;
-  let activeMediatedInput: { handle: number; mediaType: string; maxBytes: number } | undefined;
+  let activeMediatedInput: CameraRequest | undefined;
   let relayedMotionSequence = 0;
   let workerReady = false;
   let safeAreaInsets: PolkaVmViewInsets = {
@@ -3231,95 +3321,84 @@ async function startPolkaVmApplication(
     canvas.dataset['polkavmMotionSource'] = (flags & MOTION_FLAG_POINTER_EMULATED) !== 0 ? 'pointer' : 'device';
     worker.postMessage({ type: 'motion', bytes }, [bytes.buffer]);
   };
+  const receiveMediatedInput = (message: Record<string, unknown>): void => {
+    const active = activeMediatedInput;
+    const status = Number(message['status']);
+    if (
+      active === undefined ||
+      message['handle'] !== active.handle ||
+      !Number.isInteger(status) ||
+      status < 3 ||
+      status > 6
+    ) {
+      return;
+    }
+    const resultBytes = message['bytes'];
+    if (status === 3) {
+      if (
+        !(resultBytes instanceof Uint8Array) ||
+        resultBytes.byteLength === 0 ||
+        resultBytes.byteLength > active.maxBytes ||
+        resultBytes.byteLength > MAX_MEDIATED_INPUT_BYTES
+      ) {
+        return;
+      }
+      activeMediatedInput = undefined;
+      const bytes = ownedBytes(resultBytes);
+      worker.postMessage({ type: 'mediated-input-result', handle: active.handle, status, bytes }, [bytes.buffer]);
+    } else if (resultBytes === undefined) {
+      activeMediatedInput = undefined;
+      worker.postMessage({ type: 'mediated-input-result', handle: active.handle, status });
+    }
+  };
+  const relayMotionSample = (message: Record<string, unknown>): void => {
+    const { x: accelerationX, y: accelerationY, z: accelerationZ } = object(message['acceleration']) ?? emptyFields;
+    const {
+      alpha: rotationAlpha,
+      beta: rotationBeta,
+      gamma: rotationGamma,
+    } = object(message['rotation']) ?? emptyFields;
+    const hasAcceleration =
+      isFiniteNumber(accelerationX) && isFiniteNumber(accelerationY) && isFiniteNumber(accelerationZ);
+    const hasRotation = isFiniteNumber(rotationAlpha) && isFiniteNumber(rotationBeta) && isFiniteNumber(rotationGamma);
+    if (!hasAcceleration && !hasRotation) {
+      return;
+    }
+    relayedMotionSequence = advanceMotionSequence(relayedMotionSequence);
+    sendMotion(
+      encodedMotionSample({
+        flags: (hasAcceleration ? MOTION_FLAG_ACCELERATION : 0) | (hasRotation ? MOTION_FLAG_ROTATION : 0),
+        sequence: relayedMotionSequence,
+        timestampMs: isFiniteNumber(message['timestampMs']) ? message['timestampMs'] : performance.now(),
+        accelerationX: finiteOrZero(accelerationX),
+        accelerationY: finiteOrZero(accelerationY),
+        accelerationZ: finiteOrZero(accelerationZ),
+        rotationAlpha: finiteOrZero(rotationAlpha),
+        rotationBeta: finiteOrZero(rotationBeta),
+        rotationGamma: finiteOrZero(rotationGamma),
+      }),
+    );
+  };
   const onParentMotion = (event: MessageEvent<unknown>): void => {
     if (event.source !== window.parent || event.origin !== parentOrigin) {
       return;
     }
     const message = object(event.data);
-    if (message?.['type'] === 'dotli:polkavm-mediated-input-result') {
-      const active = activeMediatedInput;
-      const resultStatus = Number(message['status']);
-      const resultBytes = message['bytes'];
-      const ready = resultStatus === 3;
-      if (
-        active === undefined ||
-        message['handle'] !== active.handle ||
-        !Number.isInteger(resultStatus) ||
-        resultStatus < 3 ||
-        resultStatus > 6 ||
-        (ready &&
-          (!(resultBytes instanceof Uint8Array) ||
-            resultBytes.byteLength === 0 ||
-            resultBytes.byteLength > active.maxBytes ||
-            resultBytes.byteLength > MAX_MEDIATED_INPUT_BYTES)) ||
-        (!ready && resultBytes !== undefined)
-      ) {
-        return;
+    switch (message?.['type']) {
+      case 'dotli:polkavm-mediated-input-result':
+        receiveMediatedInput(message);
+        break;
+      case 'dotli:polkavm-motion-status': {
+        const availability = message['availability'];
+        if (Number.isInteger(availability) && Number(availability) >= 0 && Number(availability) <= 2) {
+          worker.postMessage({ type: 'motion-status', availability: Number(availability) });
+        }
+        break;
       }
-      activeMediatedInput = undefined;
-      if (ready) {
-        const bytes = ownedBytes(resultBytes as Uint8Array);
-        worker.postMessage(
-          {
-            type: 'mediated-input-result',
-            handle: active.handle,
-            status: resultStatus,
-            bytes,
-          },
-          [bytes.buffer],
-        );
-      } else {
-        worker.postMessage({
-          type: 'mediated-input-result',
-          handle: active.handle,
-          status: resultStatus,
-        });
-      }
-      return;
+      case 'dotli:polkavm-motion-sample':
+        relayMotionSample(message);
+        break;
     }
-    if (
-      message?.['type'] === 'dotli:polkavm-motion-status' &&
-      Number.isInteger(message['availability']) &&
-      Number(message['availability']) >= 0 &&
-      Number(message['availability']) <= 2
-    ) {
-      worker.postMessage({
-        type: 'motion-status',
-        availability: Number(message['availability']),
-      });
-      return;
-    }
-    if (message?.['type'] !== 'dotli:polkavm-motion-sample') {
-      return;
-    }
-    const acceleration = object(message['acceleration']);
-    const rotation = object(message['rotation']);
-    const accelerationX = acceleration?.['x'];
-    const accelerationY = acceleration?.['y'];
-    const accelerationZ = acceleration?.['z'];
-    const rotationAlpha = rotation?.['alpha'];
-    const rotationBeta = rotation?.['beta'];
-    const rotationGamma = rotation?.['gamma'];
-    const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-    const hasAcceleration = finite(accelerationX) && finite(accelerationY) && finite(accelerationZ);
-    const hasRotation = finite(rotationAlpha) && finite(rotationBeta) && finite(rotationGamma);
-    if (!hasAcceleration && !hasRotation) {
-      return;
-    }
-    relayedMotionSequence = relayedMotionSequence === 0xffffffff ? 1 : relayedMotionSequence + 1;
-    sendMotion(
-      encodedMotionSample({
-        flags: (hasAcceleration ? MOTION_FLAG_ACCELERATION : 0) | (hasRotation ? MOTION_FLAG_ROTATION : 0),
-        sequence: relayedMotionSequence,
-        timestampMs: finite(message['timestampMs']) ? message['timestampMs'] : performance.now(),
-        accelerationX: finite(accelerationX) ? accelerationX : 0,
-        accelerationY: finite(accelerationY) ? accelerationY : 0,
-        accelerationZ: finite(accelerationZ) ? accelerationZ : 0,
-        rotationAlpha: finite(rotationAlpha) ? rotationAlpha : 0,
-        rotationBeta: finite(rotationBeta) ? rotationBeta : 0,
-        rotationGamma: finite(rotationGamma) ? rotationGamma : 0,
-      }),
-    );
   };
   window.addEventListener('message', onParentMotion);
   window.addEventListener('message', onParentViewInsets);
@@ -3331,29 +3410,29 @@ async function startPolkaVmApplication(
     setPointerCaptureRequest,
     supportsPointerCapture,
     setPaused: setInputPaused,
-  } = installInput(
+  } = installInput({
     canvas,
     webGpu,
-    descriptor.graphicsProfile,
-    descriptor.inputFeatures,
-    bytes => {
+    graphicsProfile: descriptor.graphicsProfile,
+    inputFeatures: descriptor.inputFeatures,
+    send: bytes => {
       if (paused || backgroundPending) {
         return;
       }
       worker.postMessage({ type: 'input', bytes }, [bytes.buffer]);
     },
     sendMotion,
-    availability => {
+    sendMotionStatus: availability => {
       worker.postMessage({ type: 'motion-status', availability });
     },
-    active => {
+    sendPointerCaptureState: active => {
       worker.postMessage({ type: 'pointer-capture-state', active });
     },
-    () => usesPointerCapture,
-    () => usesMotion,
+    pointerCaptureRequested: () => usesPointerCapture,
+    motionRequested: () => usesMotion,
     parentOrigin,
     resumeAudio,
-  );
+  });
   let cleanupFileInputControls = (): void => undefined;
   let stopped = false;
   function onTri2dContextLost(event: Event): void {
@@ -3371,7 +3450,7 @@ async function startPolkaVmApplication(
     cleanupFileInputControls();
     menu.cleanup();
     document.removeEventListener('visibilitychange', visibilityChanged);
-    window.removeEventListener('pagehide', stop);
+    window.removeEventListener('pagehide', onPageHide);
     window.clearTimeout(timer);
     if (activeMediatedInput !== undefined) {
       window.parent.postMessage(
@@ -3437,11 +3516,27 @@ async function startPolkaVmApplication(
   if (tri2d !== null) {
     canvas.addEventListener('webglcontextlost', onTri2dContextLost);
   }
-  window.addEventListener('pagehide', stop, { once: true });
+  function onPageHide(): void {
+    stop();
+    rejectStarted(new DOMException('The sandbox frame went away.', 'AbortError'));
+  }
+  window.addEventListener('pagehide', onPageHide, { once: true });
   // pagehide stops the runtime, so a back-forward cache restore must recreate
   // it. Ordinary tab/app switches only change visibility and must preserve
   // the live guest and its session-only state.
   installPageCacheRestoreReload();
+  const suspendPlayback = (): void => {
+    window.clearTimeout(timer);
+    for (const source of audioSources) {
+      source.stop();
+      source.disconnect();
+    }
+    audioSources.clear();
+    audioCursor = 0;
+    if (audioContext?.state === 'running') {
+      void audioContext.suspend();
+    }
+  };
   const syncPause = (): void => {
     const next = menuPaused || document.visibilityState === 'hidden';
     if (next === paused || stopped) {
@@ -3466,26 +3561,23 @@ async function startPolkaVmApplication(
       seq: ++backgroundSequence,
     });
     if (paused) {
-      window.clearTimeout(timer);
-      for (const source of audioSources) {
-        source.stop();
-        source.disconnect();
-      }
-      audioSources.clear();
-      audioCursor = 0;
-      if (audioContext?.state === 'running') {
-        void audioContext.suspend();
-      }
-    } else {
-      if (!firstFrame) {
-        timer = window.setTimeout(onStartTimeout, START_TIMEOUT_MS);
-      }
+      suspendPlayback();
+    } else if (!firstFrame) {
+      timer = window.setTimeout(onStartTimeout, START_TIMEOUT_MS);
     }
   };
   const visibilityChanged = (): void => {
     syncPause();
   };
-  const menu = installPolkaVmMenu(surface, canvas, descriptor.controls, {
+  const relaunch = (file?: FileRelaunch): void => {
+    resolveStarted(undefined);
+    stop();
+    void stopWorker().then(() => launch(file));
+  };
+  const menu = installPolkaVmMenu({
+    surface,
+    canvas,
+    controls: descriptor.controls,
     pause: value => {
       menuPaused = value;
       syncPause();
@@ -3494,455 +3586,453 @@ async function startPolkaVmApplication(
     hasLauncher: fileRelaunch !== undefined,
     grants: () => jamPeersGrantText(jamPeersPermission.granted()),
     retry: () => {
-      resolveStarted(undefined);
-      stop();
-      void stopWorker().then(() => launch(fileRelaunch));
+      relaunch(fileRelaunch);
     },
     launcher: () => {
-      resolveStarted(undefined);
-      stop();
-      void stopWorker().then(() => launch());
+      relaunch();
     },
   });
   finishFileLoading = () => {
     menu.setLoadingFile(null);
   };
-  const fileControls = installFileInputControls(
+  const fileControls = installFileInputControls({
     surface,
-    menu.status,
-    { id: location.hostname, entrypoint: descriptor.programPath, registrations: [] },
-    message => {
+    product: { id: location.hostname, entrypoint: descriptor.programPath, registrations: [] },
+    send: message => {
       worker.postMessage(message);
     },
     menu,
-  );
+  });
   cleanupFileInputControls = fileControls.cleanup;
   document.addEventListener('visibilitychange', visibilityChanged);
+
+  const receiveFileDelivery = (message: Record<string, unknown>): void => {
+    if (message['outcome'] === 'relaunch') {
+      // The runtime authorizes the mount. Retain the bytes for Retry.
+      const file = object(message['relaunch']);
+      if (file === null) {
+        failRuntime(new Error('PolkaVM returned an invalid file relaunch'));
+        return;
+      }
+      const { bytes, id, mimeType, mountPath, name } = file;
+      if (
+        !(bytes instanceof Uint8Array) ||
+        typeof id !== 'string' ||
+        typeof mimeType !== 'string' ||
+        typeof mountPath !== 'string' ||
+        typeof name !== 'string'
+      ) {
+        failRuntime(new Error('PolkaVM returned an invalid file relaunch'));
+        return;
+      }
+      relaunch({ bytes, id, mimeType, mountPath, name });
+    } else if (message['outcome'] === 'ready') {
+      // A retained GPU surface submitted before selection cannot finish file loading.
+      loadingGpuSequence = lastSubmittedGpuSequence;
+      menu.loadingReady();
+    } else {
+      menu.setLoadingFile(null);
+      menu.status.textContent = 'The app could not accept this file. Choose another file or resume.';
+    }
+  };
+
+  const settleBackgroundState = (message: Record<string, unknown>): void => {
+    if (message['seq'] !== backgroundSequence || message['backgrounded'] !== paused) {
+      return;
+    }
+    backgroundPending = false;
+    if (paused) {
+      return;
+    }
+    try {
+      if (tri2d?.setBackgrounded(false) === true) {
+        presentedFrame(false);
+      }
+    } catch (error) {
+      recoverTri2d(error instanceof Error ? error : new Error('Tri2D resume failed', { cause: error }));
+      return;
+    }
+    webGpu?.setBackgrounded(false);
+    setInputPaused(false);
+    // Resize events can arrive while the foreground acknowledgement is pending.
+    sendSurfaceMetrics();
+    if (pendingPointerCapture !== null) {
+      setPointerCaptureRequest(pendingPointerCapture);
+      pendingPointerCapture = null;
+    }
+    if (pendingFrame !== null) {
+      const frame = pendingFrame;
+      pendingFrame = null;
+      handleWorkerMessage(frame);
+    }
+    if (pendingUiOutput !== null) {
+      const output = pendingUiOutput;
+      pendingUiOutput = null;
+      handleWorkerMessage({ type: 'ui-output', output });
+    }
+    resumeAudio();
+  };
+
+  const receiveTranslation = (message: Record<string, unknown>): void => {
+    setStartupStage('translated');
+    if (message['cacheKey'] === cacheKey && message['bytes'] instanceof Uint8Array) {
+      void storeTranslation(cacheKey, message['bytes']).catch((error: unknown) => {
+        runtimeReport.log.warn('PolkaVM translation cache write failed', error);
+      });
+    }
+  };
+
+  const receiveCompiledProgram = (message: Record<string, unknown>): void => {
+    setStartupStage('compiled');
+    const program = object(message['program']);
+    if (
+      message['cacheKey'] !== cacheKey ||
+      !(program?.['module'] instanceof WebAssembly.Module) ||
+      !isUnknownArray(program['parts']) ||
+      !program['parts'].every(part => part instanceof WebAssembly.Module)
+    ) {
+      return;
+    }
+    compiledPrograms.delete(cacheKey);
+    compiledPrograms.set(cacheKey, { module: program['module'], parts: program['parts'] });
+    if (compiledPrograms.size > 8) {
+      const oldest = compiledPrograms.keys().next().value;
+      if (oldest !== undefined) {
+        compiledPrograms.delete(oldest);
+      }
+    }
+  };
+
+  const readyStatus = (): string => {
+    if (polkavmMetrics.backend === 'compiler') {
+      return 'PolkaVM→Wasm JIT ready';
+    }
+    if (forceInterpreter) {
+      return 'PolkaVM interpreter ready (forced)';
+    }
+    const { compilerFallbackReason: reason, compilerFallbackStage: stage } = polkavmMetrics;
+    if (reason === undefined) {
+      return 'PolkaVM interpreter ready';
+    }
+    return `PolkaVM interpreter ready (${stage === undefined ? '' : `${stage}: `}${reason})`;
+  };
+
+  const workerBecameReady = (message: Record<string, unknown>): void => {
+    const { backend, compilerFallbackReason, compilerFallbackStage } = message;
+    if (backend !== 'compiler' && backend !== 'interpreter') {
+      failRuntime(new Error('PolkaVM worker reported an invalid backend'));
+      return;
+    }
+    polkavmMetrics.backend = backend;
+    delete polkavmMetrics.compilerFallbackReason;
+    delete polkavmMetrics.compilerFallbackStage;
+    if (backend === 'interpreter' && !forceInterpreter) {
+      if (typeof compilerFallbackReason === 'string') {
+        polkavmMetrics.compilerFallbackReason = compilerFallbackReason;
+      }
+      if (typeof compilerFallbackStage === 'string') {
+        polkavmMetrics.compilerFallbackStage = compilerFallbackStage;
+      }
+    }
+    polkavmMetrics.cacheHit = message['cacheHit'] === true;
+    polkavmMetrics.translationMs = finiteOrZero(message['translationMs']);
+    polkavmMetrics.compilationMs = finiteOrZero(message['compilationMs']);
+    polkavmMetrics.startupMs = finiteOrZero(message['startupMs']);
+    polkavmMetrics.translatedWasmBytes = finiteOrZero(message['translatedWasmBytes']);
+    polkavmMetrics.startupStage = 'ready';
+    status.textContent = readyStatus();
+    canvas.dataset['polkavmReady'] = 'true';
+    updateMetrics();
+    workerReady = true;
+    fileControls.ready();
+    postViewInsets(INPUT_SAFE_AREA_INSETS, safeAreaInsets);
+    postViewInsets(INPUT_KEYBOARD_INSETS, keyboardInsets);
+    usesMotion = message['usesMotion'] === true;
+    usesPointerCapture = message['usesPointerCapture'] === true;
+    if (usesPointerCapture) {
+      worker.postMessage({ type: 'pointer-capture-support', supported: supportsPointerCapture() });
+    }
+    if (usesMotion) {
+      window.parent.postMessage({ type: 'dotli:polkavm-motion-request' }, parentOrigin);
+    }
+    sendSurfaceMetrics();
+    hostFrameQueue.start();
+  };
+
+  const receivePointerCapture = (capture: unknown): void => {
+    if (!usesPointerCapture || typeof capture !== 'boolean') {
+      failRuntime(new Error('PolkaVM guest emitted an invalid pointer capture request'));
+      return;
+    }
+    if (paused || backgroundPending) {
+      pendingPointerCapture = capture;
+      if (!capture) {
+        setPointerCaptureRequest(false);
+      }
+      return;
+    }
+    setPointerCaptureRequest(capture);
+  };
+
+  const requestCamera = (message: Record<string, unknown>): void => {
+    const request = parseCameraRequest(message);
+    if (request === null || activeMediatedInput !== undefined || !descriptor.inputFeatures.includes('camera-ur')) {
+      rejectStarted(new Error('PolkaVM guest emitted an invalid mediated input request'));
+      return;
+    }
+    if (paused || backgroundPending) {
+      // Interactive requests cannot open a camera while the app is inactive.
+      worker.postMessage({ type: 'mediated-input-result', handle: request.handle, status: 4 });
+      return;
+    }
+    activeMediatedInput = request;
+    window.parent.postMessage(
+      { type: 'dotli:polkavm-mediated-input-request', kind: 'camera-ur', ...request },
+      parentOrigin,
+    );
+  };
+
+  const cancelMediatedInput = (handle: number): void => {
+    if (activeMediatedInput?.handle !== handle) {
+      // Only the active camera handle belongs to the parent.
+      fileControls.cancel(handle);
+      return;
+    }
+    activeMediatedInput = undefined;
+    window.parent.postMessage({ type: 'dotli:polkavm-mediated-input-cancel', handle }, parentOrigin);
+  };
+
+  const route: HostFrameRoute = {
+    hostFramePort,
+    peerSession,
+    onPeerResponse(response) {
+      if (stopped || response.byteLength === 0) {
+        return;
+      }
+      canvas.dataset['polkavmHostFrameResponses'] = String(Number(canvas.dataset['polkavmHostFrameResponses']) + 1);
+      hostFrameQueue.enqueue(response);
+    },
+    onPeerError: failRuntime,
+  };
+  const relayHostFrame = (bytes: unknown): void => {
+    if (
+      !(bytes instanceof Uint8Array) ||
+      bytes.byteLength === 0 ||
+      bytes.byteLength > JAM_PEER_TRANSPORT_MAX_FRAME_BYTES
+    ) {
+      failRuntime(new Error('PolkaVM guest emitted an invalid host frame'));
+      return;
+    }
+    const request = ownedBytes(bytes);
+    canvas.dataset['polkavmHostFrameRequests'] = String(Number(canvas.dataset['polkavmHostFrameRequests']) + 1);
+    if (!dispatchHostFrame(request, route)) {
+      failRuntime(new Error('PolkaVM guest emitted an invalid host frame'));
+    }
+  };
+
+  const paintFramebuffer = (message: Record<string, unknown>): void => {
+    if (context === null || !isFramebuffer(message)) {
+      failRuntime(new Error('PolkaVM guest emitted an invalid framebuffer'));
+      return;
+    }
+    const { width, height, pixels } = message;
+    const pixelBuffer = pixels.buffer;
+    if (!(pixelBuffer instanceof ArrayBuffer)) {
+      failRuntime(new Error('PolkaVM guest emitted a shared framebuffer'));
+      return;
+    }
+    if (paused || backgroundPending) {
+      pendingFrame = message;
+      return;
+    }
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.setProperty('--dotli-polkavm-frame-aspect', String(width / height));
+      canvas.style.setProperty('--dotli-polkavm-frame-inverse-aspect', String(height / width));
+    }
+    const pixelView = new Uint8ClampedArray(pixelBuffer, pixels.byteOffset, pixels.byteLength);
+    context.putImageData(new ImageData(pixelView, width, height), 0, 0);
+    presentedFrame();
+  };
+
+  const paintTri2d = (bytes: unknown): void => {
+    if (tri2d === null || !(bytes instanceof Uint8Array)) {
+      failRuntime(new Error('PolkaVM guest emitted an invalid Tri2D frame'));
+      return;
+    }
+    try {
+      const metadata = tri2d.render(bytes);
+      canvas.dataset['polkavmTri2dDraws'] = String(metadata.drawCount);
+      canvas.dataset['polkavmTri2dVertices'] = String(metadata.vertexCount);
+      canvas.dataset['polkavmTri2dIndices'] = String(metadata.indexCount);
+      if (!paused && !backgroundPending) {
+        presentedFrame();
+      }
+    } catch (error) {
+      const runtimeError =
+        error instanceof Error ? error : new Error('PolkaVM Tri2D rendering failed', { cause: error });
+      if (tri2d.isContextLost()) {
+        recoverTri2d(runtimeError);
+      } else {
+        failRuntime(runtimeError);
+      }
+    }
+  };
+
+  const receiveUiOutput = (value: unknown): void => {
+    const output = validatedUiPlatformOutput(value);
+    if (output === null) {
+      failRuntime(new Error('PolkaVM guest emitted an invalid UI platform output'));
+      return;
+    }
+    if (paused || backgroundPending) {
+      // Cursor and IME state can replay. Clipboard and navigation actions cannot.
+      output.commands = [];
+      pendingUiOutput = output;
+      return;
+    }
+    applyUiOutput(output);
+    canvas.dataset['polkavmCursor'] = output.cursorIcon;
+    canvas.dataset['polkavmIme'] = String(output.ime !== null);
+    canvas.dataset['polkavmUiCommands'] = String(
+      Number(canvas.dataset['polkavmUiCommands'] ?? 0) + output.commands.length,
+    );
+    canvas.dataset['polkavmUiLastCommands'] = output.commands.map(command => command.type).join(',');
+    const command = output.commands.at(0);
+    if (command !== undefined) {
+      const counter = command.type === 'open-url' ? 'polkavmNavigationRequests' : 'polkavmClipboardRequests';
+      canvas.dataset[counter] = String(Number(canvas.dataset[counter] ?? 0) + 1);
+    }
+    postFirstUiPlatformCommand(output, window.parent, parentOrigin);
+  };
+
+  const submitGpuBatch = (bytes: unknown): void => {
+    if (
+      webGpu === null ||
+      !(bytes instanceof Uint8Array) ||
+      !(bytes.buffer instanceof ArrayBuffer) ||
+      bytes.byteLength < 24 ||
+      bytes.byteLength > 4 * 1024 * 1024
+    ) {
+      failRuntime(new Error('PolkaVM guest emitted an invalid WebGPU batch'));
+      return;
+    }
+    lastSubmittedGpuSequence = Number(
+      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getBigUint64(16, true),
+    );
+    webGpu.submit(bytes);
+  };
+
+  const receiveWorkerMetrics = (message: Record<string, unknown>): void => {
+    polkavmMetrics.updates = finiteOrZero(message['updates']);
+    polkavmMetrics.updateP50Ms = finiteOrZero(message['updateP50Ms']);
+    polkavmMetrics.updateP95Ms = finiteOrZero(message['updateP95Ms']);
+    polkavmMetrics.updateMaxMs = finiteOrZero(message['updateMaxMs']);
+    updateMetrics();
+  };
+
+  const receiveWorkerError = (message: Record<string, unknown>): void => {
+    const text = typeof message['message'] === 'string' ? message['message'] : 'PolkaVM runtime failed';
+    if (message['fatal'] === false) {
+      runtimeReport.log.debug(text);
+      menu.status.textContent = text;
+    } else {
+      failRuntime(new Error(text), 'worker-message');
+    }
+  };
 
   const handleWorkerMessage = (data: unknown): void => {
     if (stopped) {
       return;
     }
     const message = object(data);
-    if (hostFrameQueue.handleMessage(message)) {
+    if (message === null || hostFrameQueue.handleMessage(message)) {
       return;
     }
-    switch (message?.['type']) {
-      case 'file-registrations': {
+    switch (message['type']) {
+      case 'file-registrations':
         try {
+          // The public router validates the complete registration snapshot.
           fileControls.update(message['registrations'] as FileInputRegistration[]);
         } catch (error) {
-          failRuntime(error instanceof Error ? error : new Error('Invalid file registrations'));
+          failRuntime(error instanceof Error ? error : new Error('Invalid file registrations', { cause: error }));
         }
         break;
-      }
-      case 'file-input-request': {
+      case 'file-input-request':
         fileControls.request(Number(message['handle']));
         break;
-      }
-      case 'file-input-delivery': {
-        if (message['outcome'] === 'relaunch') {
-          // Only the runtime may authorize a mount/relaunch. Retain its bytes
-          // for Retry; the start message clones them rather than detaching them.
-          const relaunch = message['relaunch'] as FileRelaunch;
-          resolveStarted(undefined);
-          stop();
-          void stopWorker().then(() => launch(relaunch));
-        } else if (message['outcome'] === 'ready') {
-          // Resuming can display a retained GPU surface that was submitted
-          // before selection. Only a later batch can finish file loading.
-          loadingGpuSequence = lastSubmittedGpuSequence;
-          menu.loadingReady();
-        } else {
-          menu.setLoadingFile(null);
-          menu.status.textContent = 'The app could not accept this file. Choose another file or resume.';
-        }
+      case 'file-input-delivery':
+        receiveFileDelivery(message);
         break;
-      }
-      case 'terminated': {
+      case 'terminated':
         resolveStarted(undefined);
         stop();
         break;
-      }
-      case 'background-state': {
-        if (message['seq'] !== backgroundSequence || message['backgrounded'] !== paused) {
-          break;
-        }
-        backgroundPending = false;
-        if (!paused) {
-          try {
-            if (tri2d?.setBackgrounded(false) === true) {
-              presentedFrame(false);
-            }
-          } catch (error) {
-            recoverTri2d(error instanceof Error ? error : new Error('Tri2D resume failed'));
-            return;
-          }
-          webGpu?.setBackgrounded(false);
-          setInputPaused(false);
-          // Resize events can arrive while the foreground acknowledgement is pending.
-          sendSurfaceMetrics();
-          if (pendingPointerCapture !== null) {
-            setPointerCaptureRequest(pendingPointerCapture);
-            pendingPointerCapture = null;
-          }
-          if (pendingFrame !== null) {
-            const frame = pendingFrame;
-            pendingFrame = null;
-            handleWorkerMessage(frame);
-          }
-          if (pendingUiOutput !== null) {
-            const output = pendingUiOutput;
-            pendingUiOutput = null;
-            handleWorkerMessage({ type: 'ui-output', output });
-          }
-          resumeAudio();
-        }
+      case 'background-state':
+        settleBackgroundState(message);
         break;
-      }
       case 'startup': {
-        const startup = message as unknown as WorkerStartup;
-        if (typeof startup.stage === 'string' && startup.stage !== '') {
-          setStartupStage(startup.stage);
+        const stage = message['stage'];
+        if (typeof stage === 'string' && stage !== '') {
+          setStartupStage(stage);
         }
         break;
       }
-      case 'translated': {
-        setStartupStage('translated');
-        if (message['cacheKey'] === cacheKey && message['bytes'] instanceof Uint8Array) {
-          void storeTranslation(cacheKey, message['bytes']).catch((error: unknown) => {
-            console.warn(
-              `PolkaVM translation cache write failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          });
-        }
+      case 'translated':
+        receiveTranslation(message);
         break;
-      }
-      case 'compiled': {
-        setStartupStage('compiled');
-        const program = object(message['program']);
-        if (
-          message['cacheKey'] === cacheKey &&
-          program?.['module'] instanceof WebAssembly.Module &&
-          isUnknownArray(program['parts']) &&
-          program['parts'].every((part: unknown) => part instanceof WebAssembly.Module)
-        ) {
-          compiledPrograms.delete(cacheKey);
-          compiledPrograms.set(cacheKey, {
-            module: program['module'],
-            parts: program['parts'],
-          });
-          if (compiledPrograms.size > 8) {
-            const oldest = compiledPrograms.keys().next().value;
-            if (oldest !== undefined) {
-              compiledPrograms.delete(oldest);
-            }
-          }
-        }
+      case 'compiled':
+        receiveCompiledProgram(message);
         break;
-      }
-      case 'ready': {
-        const ready = message as unknown as WorkerReady;
-        polkavmMetrics.backend = ready.backend;
-        delete polkavmMetrics.compilerFallbackReason;
-        delete polkavmMetrics.compilerFallbackStage;
-        if (ready.backend === 'interpreter' && !forceInterpreter) {
-          if (ready.compilerFallbackReason !== undefined) {
-            polkavmMetrics.compilerFallbackReason = ready.compilerFallbackReason;
-          }
-          if (ready.compilerFallbackStage !== undefined) {
-            polkavmMetrics.compilerFallbackStage = ready.compilerFallbackStage;
-          }
-        }
-        polkavmMetrics.cacheHit = ready.cacheHit === true;
-        polkavmMetrics.translationMs = ready.translationMs ?? 0;
-        polkavmMetrics.compilationMs = ready.compilationMs ?? 0;
-        polkavmMetrics.startupMs = ready.startupMs ?? 0;
-        polkavmMetrics.translatedWasmBytes = ready.translatedWasmBytes ?? 0;
-        polkavmMetrics.startupStage = 'ready';
-        status.textContent =
-          ready.backend === 'compiler'
-            ? 'PolkaVM→Wasm JIT ready'
-            : forceInterpreter
-              ? 'PolkaVM interpreter ready (forced)'
-              : polkavmMetrics.compilerFallbackReason !== undefined
-                ? `PolkaVM interpreter ready (${polkavmMetrics.compilerFallbackStage === undefined ? '' : `${polkavmMetrics.compilerFallbackStage}: `}${polkavmMetrics.compilerFallbackReason})`
-                : 'PolkaVM interpreter ready';
-        canvas.dataset['polkavmReady'] = 'true';
-        updateMetrics();
-        workerReady = true;
-        fileControls.ready();
-        postViewInsets(INPUT_SAFE_AREA_INSETS, safeAreaInsets);
-        postViewInsets(INPUT_KEYBOARD_INSETS, keyboardInsets);
-        usesMotion = ready.usesMotion === true;
-        usesPointerCapture = ready.usesPointerCapture === true;
-        if (usesPointerCapture) {
-          worker.postMessage({
-            type: 'pointer-capture-support',
-            supported: supportsPointerCapture(),
-          });
-        }
-        if (usesMotion) {
-          window.parent.postMessage({ type: 'dotli:polkavm-motion-request' }, parentOrigin);
-        }
-        sendSurfaceMetrics();
-        hostFrameQueue.start();
+      case 'ready':
+        workerBecameReady(message);
         break;
-      }
-      case 'pointer-capture': {
-        if (!usesPointerCapture || typeof message['capture'] !== 'boolean') {
-          failRuntime(new Error('PolkaVM guest emitted an invalid pointer capture request'));
-          return;
-        }
-        if (paused || backgroundPending) {
-          pendingPointerCapture = message['capture'];
-          if (!message['capture']) {
-            setPointerCaptureRequest(false);
-          }
-          break;
-        }
-        setPointerCaptureRequest(message['capture']);
+      case 'pointer-capture':
+        receivePointerCapture(message['capture']);
         break;
-      }
-      case 'mediated-input-request': {
-        const handle = Number(message['handle']);
-        const maxBytes = Number(message['maxBytes']);
-        if (
-          activeMediatedInput !== undefined ||
-          !descriptor.inputFeatures.includes('camera-ur') ||
-          message['kind'] !== 'camera-ur' ||
-          !Number.isInteger(handle) ||
-          handle < 1 ||
-          handle > 0xffffffff ||
-          typeof message['mediaType'] !== 'string' ||
-          message['mediaType'].length > 64 ||
-          !/^[a-z0-9](?:[a-z0-9+._-]*[a-z0-9])?$/.test(message['mediaType']) ||
-          !Number.isInteger(maxBytes) ||
-          maxBytes < 1 ||
-          maxBytes > MAX_MEDIATED_INPUT_BYTES
-        ) {
-          rejectStarted(new Error('PolkaVM guest emitted an invalid mediated input request'));
-          return;
-        }
-        if (paused || backgroundPending) {
-          // Interactive requests cannot open a camera while the app is inactive.
-          worker.postMessage({
-            type: 'mediated-input-result',
-            handle,
-            status: 4,
-          });
-          break;
-        }
-        activeMediatedInput = {
-          handle,
-          mediaType: message['mediaType'],
-          maxBytes,
-        };
-        window.parent.postMessage(
-          {
-            type: 'dotli:polkavm-mediated-input-request',
-            handle,
-            kind: 'camera-ur',
-            mediaType: message['mediaType'],
-            maxBytes,
-          },
-          parentOrigin,
-        );
+      case 'mediated-input-request':
+        requestCamera(message);
         break;
-      }
-      case 'mediated-input-cancel': {
-        const handle = Number(message['handle']);
-        if (activeMediatedInput?.handle !== handle) {
-          // File requests and released streams share cancellation records with
-          // camera input. Only an active camera handle belongs to the parent.
-          fileControls.cancel(handle);
-          break;
-        }
-        activeMediatedInput = undefined;
-        window.parent.postMessage({ type: 'dotli:polkavm-mediated-input-cancel', handle }, parentOrigin);
+      case 'mediated-input-cancel':
+        cancelMediatedInput(Number(message['handle']));
         break;
-      }
-      case 'host-frame-request': {
-        const bytes = message['bytes'];
-        if (
-          !(bytes instanceof Uint8Array) ||
-          bytes.byteLength === 0 ||
-          bytes.byteLength > JAM_PEER_TRANSPORT_MAX_FRAME_BYTES
-        ) {
-          failRuntime(new Error('PolkaVM guest emitted an invalid host frame'));
-          return;
-        }
-        const request = ownedBytes(bytes);
-        canvas.dataset['polkavmHostFrameRequests'] = String(Number(canvas.dataset['polkavmHostFrameRequests']) + 1);
-        const routed = dispatchHostFrame(
-          request,
-          hostFramePort,
-          peerSession,
-          response => {
-            if (stopped || response.byteLength === 0) {
-              return;
-            }
-            canvas.dataset['polkavmHostFrameResponses'] = String(
-              Number(canvas.dataset['polkavmHostFrameResponses']) + 1,
-            );
-            hostFrameQueue.enqueue(response);
-          },
-          failRuntime,
-        );
-        if (!routed) {
-          failRuntime(new Error('PolkaVM guest emitted an invalid host frame'));
-          return;
-        }
+      case 'host-frame-request':
+        relayHostFrame(message['bytes']);
         break;
-      }
-      case 'frame': {
-        const frame = message as unknown as WorkerFrame;
-        if (
-          descriptor.graphicsProfile !== 'framebuffer' ||
-          context === null ||
-          !Number.isInteger(frame.width) ||
-          !Number.isInteger(frame.height) ||
-          frame.width <= 0 ||
-          frame.height <= 0 ||
-          !(frame.pixels instanceof Uint8Array) ||
-          frame.pixels.byteLength !== frame.width * frame.height * 4
-        ) {
-          failRuntime(new Error('PolkaVM guest emitted an invalid framebuffer'));
-          return;
-        }
-        const pixelBuffer = frame.pixels.buffer;
-        if (!(pixelBuffer instanceof ArrayBuffer)) {
-          failRuntime(new Error('PolkaVM guest emitted a shared framebuffer'));
-          return;
-        }
-        if (paused || backgroundPending) {
-          pendingFrame = frame;
-          break;
-        }
-        const resized = canvas.width !== frame.width || canvas.height !== frame.height;
-        if (resized) {
-          canvas.width = frame.width;
-          canvas.height = frame.height;
-          canvas.style.setProperty('--dotli-polkavm-frame-aspect', String(frame.width / frame.height));
-          canvas.style.setProperty('--dotli-polkavm-frame-inverse-aspect', String(frame.height / frame.width));
-        }
-        const pixels = new Uint8ClampedArray(pixelBuffer, frame.pixels.byteOffset, frame.pixels.byteLength);
-        context.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
-        presentedFrame();
+      case 'frame':
+        paintFramebuffer(message);
         break;
-      }
-      case 'tri2d': {
-        const frame = message as unknown as WorkerTri2d;
-        if (descriptor.graphicsProfile !== 'tri2d' || tri2d === null || !(frame.bytes instanceof Uint8Array)) {
-          failRuntime(new Error('PolkaVM guest emitted an invalid Tri2D frame'));
-          return;
-        }
-        try {
-          const metadata = tri2d.render(frame.bytes);
-          canvas.dataset['polkavmTri2dDraws'] = String(metadata.drawCount);
-          canvas.dataset['polkavmTri2dVertices'] = String(metadata.vertexCount);
-          canvas.dataset['polkavmTri2dIndices'] = String(metadata.indexCount);
-          if (!paused && !backgroundPending) {
-            presentedFrame();
-          }
-        } catch (error) {
-          const runtimeError = error instanceof Error ? error : new Error('PolkaVM Tri2D rendering failed');
-          if (tri2d.isContextLost()) {
-            recoverTri2d(runtimeError);
-          } else {
-            failRuntime(runtimeError);
-          }
-        }
+      case 'tri2d':
+        paintTri2d(message['bytes']);
         break;
-      }
-      case 'ui-output': {
-        const output = validatedUiPlatformOutput(message['output']);
-        if (output === null) {
-          failRuntime(new Error('PolkaVM guest emitted an invalid UI platform output'));
-          return;
-        }
-        if (paused || backgroundPending) {
-          // Cursor/IME are replaceable state. Clipboard/navigation are actions
-          // and must neither run in the background nor replay on return.
-          output.commands = [];
-          pendingUiOutput = output;
-          break;
-        }
-        applyUiOutput(output);
-        canvas.dataset['polkavmCursor'] = output.cursorIcon;
-        canvas.dataset['polkavmIme'] = String(output.ime !== null);
-        canvas.dataset['polkavmUiCommands'] = String(
-          Number(canvas.dataset['polkavmUiCommands'] ?? 0) + output.commands.length,
-        );
-        canvas.dataset['polkavmUiLastCommands'] = output.commands.map(command => command.type).join(',');
-        const command = output.commands.at(0);
-        if (command?.type === 'copy-text' || command?.type === 'copy-image') {
-          canvas.dataset['polkavmClipboardRequests'] = String(
-            Number(canvas.dataset['polkavmClipboardRequests'] ?? 0) + 1,
-          );
-        } else if (command !== undefined) {
-          canvas.dataset['polkavmNavigationRequests'] = String(
-            Number(canvas.dataset['polkavmNavigationRequests'] ?? 0) + 1,
-          );
-        }
-        postFirstUiPlatformCommand(output, window.parent, parentOrigin);
+      case 'ui-output':
+        receiveUiOutput(message['output']);
         break;
-      }
-      case 'gpu-batch': {
-        const batch = message as unknown as WorkerGpuBatch;
-        if (
-          (descriptor.graphicsProfile !== 'webgpu-raster' && descriptor.graphicsProfile !== 'webgpu') ||
-          webGpu === null ||
-          !(batch.bytes instanceof Uint8Array) ||
-          !(batch.bytes.buffer instanceof ArrayBuffer) ||
-          batch.bytes.byteLength < 24 ||
-          batch.bytes.byteLength > 4 * 1024 * 1024
-        ) {
-          failRuntime(new Error('PolkaVM guest emitted an invalid WebGPU batch'));
-          return;
-        }
-        lastSubmittedGpuSequence = Number(
-          new DataView(batch.bytes.buffer, batch.bytes.byteOffset, batch.bytes.byteLength).getBigUint64(16, true),
-        );
-        webGpu.submit(batch.bytes);
+      case 'gpu-batch':
+        submitGpuBatch(message['bytes']);
         break;
-      }
       case 'audio':
-        playAudio(message as unknown as WorkerAudio);
+        playAudio(message);
         break;
       case 'save': {
         const bytes = message['bytes'];
         if (bytes instanceof Uint8Array) {
           void storeSave(saveKey, bytes).catch((error: unknown) => {
-            console.warn(`PolkaVM save write failed: ${error instanceof Error ? error.message : String(error)}`);
+            runtimeReport.log.warn('PolkaVM save write failed', error);
           });
         }
         break;
       }
-      case 'metrics': {
-        const values = message as unknown as WorkerMetrics;
-        polkavmMetrics.updates = values.updates;
-        polkavmMetrics.updateP50Ms = values.updateP50Ms;
-        polkavmMetrics.updateP95Ms = values.updateP95Ms;
-        polkavmMetrics.updateMaxMs = values.updateMaxMs;
-        updateMetrics();
+      case 'metrics':
+        receiveWorkerMetrics(message);
         break;
-      }
-      case 'log': {
-        const text = typeof message['message'] === 'string' ? message['message'] : '';
-        console.warn(`[PolkaVM] ${text}`);
+      case 'log':
+        runtimeReport.log.debug('[PolkaVM]', message['message']);
         break;
-      }
-      case 'error': {
-        const text = typeof message['message'] === 'string' ? message['message'] : 'PolkaVM runtime failed';
-        if (message['fatal'] === false) {
-          console.warn(text);
-          menu.status.textContent = text;
-        } else {
-          failRuntime(new Error(text), 'worker-message');
-        }
+      case 'error':
+        receiveWorkerError(message);
         break;
-      }
     }
   };
   worker.onmessage = (event: MessageEvent<unknown>): void => {
@@ -3955,39 +4045,44 @@ async function startPolkaVmApplication(
     );
   };
 
-  const runtimeCopy = runtime.slice(0);
-  const transfers: Transferable[] = [runtimeCopy, program.buffer];
-  if (compiledBytes !== null) {
-    transfers.push(compiledBytes.buffer);
-  }
-  for (const asset of assets) {
-    transfers.push(asset.bytes.buffer);
-  }
-  const gpuCapabilitiesBuffer = gpuCapabilities?.buffer;
-  if (gpuCapabilitiesBuffer !== undefined) {
-    transfers.push(gpuCapabilitiesBuffer);
-  }
-  worker.postMessage(
-    {
-      type: 'start',
-      runtime: runtimeCopy,
-      program,
-      assets,
-      audioEnabled: descriptor.audioEnabled,
-      cacheKey,
-      compiledProgram,
-      compiledBytes: compiledBytes?.buffer,
-      graphicsProfile: descriptor.graphicsProfile,
-      gpuCapabilities: gpuCapabilitiesBuffer,
-      mediatedInputKinds: descriptor.inputFeatures.filter(feature => feature === 'camera-ur'),
-      fileInput: { inline: true, relaunch: true, stream: true, entrypoint: descriptor.programPath },
-      fileCache: true,
-      fileRelaunch,
-      motionAvailability: typeof PointerEvent !== 'undefined' || typeof DeviceMotionEvent !== 'undefined' ? 1 : 0,
-      forceInterpreter,
-    },
-    transfers,
-  );
+  const startWorker = (): void => {
+    const runtimeCopy = runtime.slice(0);
+    const compiledBytesBuffer = compiledBytes?.buffer;
+    const gpuCapabilitiesBuffer = gpuCapabilities?.buffer;
+    const transfers: Transferable[] = [runtimeCopy, program.buffer];
+    if (compiledBytesBuffer !== undefined) {
+      transfers.push(compiledBytesBuffer);
+    }
+    for (const asset of assets) {
+      transfers.push(asset.bytes.buffer);
+    }
+    if (gpuCapabilitiesBuffer !== undefined) {
+      transfers.push(gpuCapabilitiesBuffer);
+    }
+    worker.postMessage(
+      {
+        type: 'start',
+        runtime: runtimeCopy,
+        program,
+        assets,
+        audioEnabled: descriptor.audioEnabled,
+        cacheKey,
+        compiledProgram,
+        compiledBytes: compiledBytesBuffer,
+        graphicsProfile: descriptor.graphicsProfile,
+        gpuCapabilities: gpuCapabilitiesBuffer,
+        mediatedInputKinds: descriptor.inputFeatures.filter(feature => feature === 'camera-ur'),
+        fileInput: { inline: true, relaunch: true, stream: true, entrypoint: descriptor.programPath },
+        fileCache: true,
+        fileRelaunch,
+        motionAvailability,
+        forceInterpreter,
+      },
+      transfers,
+    );
+  };
+
+  startWorker();
 
   syncPause();
   await startedPromise.then(

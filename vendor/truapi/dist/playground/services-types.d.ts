@@ -18,7 +18,7 @@ export interface MethodInfo {
     errorType?: string;
 }
 /** Trusted executable kind required to access a generated service. */
-export type ProductExecutionKind = "App" | "Widget" | "Worker";
+export type ExecutableKind = "App" | "Widget" | "Worker";
 export interface ServiceInfo {
     name: string;
     /**
@@ -30,4 +30,4 @@ export interface ServiceInfo {
     methods: MethodInfo[];
 }
 /** Services visible to one trusted executable kind. */
-export declare function servicesForExecution(services: ServiceInfo[], execution: ProductExecutionKind): ServiceInfo[];
+export declare function servicesForExecution(services: ServiceInfo[], execution: ExecutableKind): ServiceInfo[];

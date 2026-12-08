@@ -4,7 +4,7 @@
 import 'fake-indexeddb/auto';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CORE_CUSTODY_BUSY_ERROR, isCoreCustodyOperation, localWalletCustodyId } from '@dotli/protocol';
-import { forgetLocalWallet, saveLocalWallet } from '@dotli/storage';
+import { localWallet } from '@dotli/storage';
 import { handleCoreCustody } from '../src/core-custody.js';
 
 const ENTROPY = Uint8Array.from({ length: 16 }, (_, i) => i + 1);
@@ -63,13 +63,13 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
-  await forgetLocalWallet();
+  await localWallet.forget();
 });
 
 describe('native Chat custody under the local wallet', () => {
   it('As a local wallet core, I keep a private record across leases and lose access once I release', async () => {
     // Given
-    await saveLocalWallet(ENTROPY);
+    await localWallet.save(ENTROPY, null);
     const first = await acquire();
 
     // When
@@ -95,7 +95,7 @@ describe('native Chat custody under the local wallet', () => {
 
   it('As a page booted on one wallet, I cannot take custody of a replacement wallet', async () => {
     // Given: the frame now stores a different wallet than the page booted
-    await saveLocalWallet(OTHER_ENTROPY);
+    await localWallet.save(OTHER_ENTROPY, null);
 
     // Then
     await expect(acquire(ENTROPY)).rejects.toThrow('The local wallet changed');
@@ -103,11 +103,11 @@ describe('native Chat custody under the local wallet', () => {
 
   it('As a lease holder, I lose authority when the local wallet is forgotten', async () => {
     // Given
-    await saveLocalWallet(ENTROPY);
+    await localWallet.save(ENTROPY, null);
     const lease = await acquire();
 
     // When
-    await forgetLocalWallet();
+    await localWallet.forget();
 
     // Then
     await expect(
@@ -118,7 +118,7 @@ describe('native Chat custody under the local wallet', () => {
 
   it('As a replacement core, I wait for the previous holder to release', async () => {
     // Given
-    await saveLocalWallet(ENTROPY);
+    await localWallet.save(ENTROPY, null);
     const first = await acquire();
 
     // When
@@ -133,7 +133,7 @@ describe('native Chat custody under the local wallet', () => {
 
   it('As a second tab, I am refused as busy while another holder keeps custody', async () => {
     // Given
-    await saveLocalWallet(ENTROPY);
+    await localWallet.save(ENTROPY, null);
     const holder = await acquire();
 
     // When: the request budget runs out before the holder releases

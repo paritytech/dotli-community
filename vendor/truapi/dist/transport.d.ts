@@ -15,7 +15,10 @@ export declare class UnsupportedMessageError extends Error {
     readonly methodId: number;
     constructor(traitId: number, methodId: number);
 }
-/** The host connection ended; interrupted operations are not retried. */
+/**
+ * The host connection ended after this operation was sent, before its frame
+ * could be written, or with no reconnect left to wait for.
+ */
 export declare class ConnectionResetError extends Error {
     constructor(options?: ErrorOptions);
 }
@@ -117,6 +120,17 @@ export interface ObservableLike<Item, Reason = never> {
  **/
 export type HostInitiatedSubscriptionHandler<Request, Item, Reason = never> = (request: Request, send: (item: Item) => void, interrupt: (reason?: Reason) => void) => (() => void) | void;
 /**
+ * One answer to a host request, with cooperative cancellation. Return an Err
+ * for a declared failure; throws and rejected promises become HostFailure.
+ * Stop or connection loss aborts pending work and discards late results.
+ * Cancellation cannot undo work already performed.
+ */
+export type HostInitiatedRequestHandler<Request, Response, Failure> = (request: Request, context: {
+    readonly signal: AbortSignal;
+}) => Result<Response, Failure> | PromiseLike<Result<Response, Failure>>;
+/** Adapt one typed answer to an item; the host stops after receiving it. */
+export declare function hostRequestHandler<Request, Response, Failure>(handler: HostInitiatedRequestHandler<Request, Response, Failure>): HostInitiatedSubscriptionHandler<Request, Response, Failure | CallErrorValue<never>>;
+/**
  * Wire discriminant pair addressing a method. One id addresses a method
  * regardless of shape (request/response, or a subscription's four phases):
  * which leg of the exchange a frame carries is the wire's own `messageType`
@@ -176,7 +190,7 @@ export interface RequestParams<Ok, Err> {
      *
      * A host that predates the `Cancel` leg drops the frame, so an aborted call
      * against one settles on its deadline instead. There is no way to detect that
-     * first: `system.featureSupported` answers only about chains, so an abort
+     * first: `system.featureSupported` has no question for it, so an abort
      * against an older host is indistinguishable from one it honoured.
      **/
     signal?: AbortSignal;
@@ -240,6 +254,10 @@ export interface RegisterHostInitiatedSubscriptionParams<Request, Item, Reason =
     declinePayload: Uint8Array;
     /** Number of starts retained before a handler is installed. **/
     bufferCapacity: number;
+    /** Serve one answer, accepting only this request wrapper version. */
+    singleResponse?: {
+        requestVersion: number;
+    };
 }
 /**
  * Byte-level transport used by generated client stubs.
@@ -385,7 +403,8 @@ export declare function createIframeProvider(options: {
  **/
 export declare function createMessagePortProvider(port: MessagePort | Promise<MessagePort>): WireProvider;
 /**
- * Wire provider over a binary WebSocket, one message per SCALE frame.
+ * Wire provider over a binary WebSocket at an absolute URL, one message per
+ * SCALE frame.
  *
  * This is the transport a host exposes on a loopback socket: the Rust core's
  * `ws-bridge`, and `truapi-host signing-host --frame-listen`. The frame bytes

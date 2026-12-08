@@ -1,28 +1,41 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { isRecord } from '@dotli/shared';
 import { polkaVmRuntimeAssetUrl } from './polkavm-runtime-assets.js';
 
 const GPU_READY_TIMEOUT_MS = 30_000;
 
-export interface WebGpuRequirements {
+export type WebGpuRequirements = {
   requiredFeatures: string[];
   requiredLimits: Record<string, number>;
-}
+};
 
-interface Dimensions {
+type Dimensions = {
   physicalWidth: number;
   physicalHeight: number;
   logicalWidth: number;
   logicalHeight: number;
   scale: number;
-}
+};
 
-interface Callbacks {
+type Callbacks = {
   event: (bytes: Uint8Array) => void;
   capabilities: (bytes: Uint8Array) => void;
   presented: (sequence: number) => void;
   error: (error: Error) => void;
+};
+
+function capabilitiesView(bytes: Uint8Array): DataView | null {
+  if (bytes.byteLength < 56) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return view.getUint32(0, true) === 0x31434745 &&
+    view.getUint16(4, true) === 1 &&
+    view.getUint32(8, true) === bytes.byteLength
+    ? view
+    : null;
 }
 
 function dimensions(canvas: HTMLCanvasElement): Dimensions {
@@ -79,48 +92,54 @@ export class WebGpuBridge {
     }, GPU_READY_TIMEOUT_MS);
     this.#worker = worker;
     this.capabilities = promise;
+    const fail = (message: string): void => {
+      this.#clearCapabilityTimer();
+      const error = new Error(message);
+      reject(error);
+      callbacks.error(error);
+    };
+    const receiveCapabilities = (value: Uint8Array): void => {
+      const bytes = value.slice();
+      const view = capabilitiesView(bytes);
+      if (view === null) {
+        fail('Invalid WebGPU capability record');
+        return;
+      }
+      this.#physicalWidth = view.getUint32(16, true);
+      this.#physicalHeight = view.getUint32(20, true);
+      this.#clearCapabilityTimer();
+      canvas.dataset['polkavmGpu'] = 'ready';
+      callbacks.capabilities(bytes);
+      resolve(bytes);
+    };
     worker.onmessage = (event: MessageEvent<unknown>): void => {
-      const message =
-        event.data !== null && typeof event.data === 'object' ? (event.data as Record<string, unknown>) : null;
-      if (message?.['type'] === 'capabilities' && message['bytes'] instanceof Uint8Array) {
-        const bytes = message['bytes'].slice();
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        if (
-          bytes.byteLength < 56 ||
-          view.getUint32(0, true) !== 0x31434745 ||
-          view.getUint16(4, true) !== 1 ||
-          view.getUint32(8, true) !== bytes.byteLength
-        ) {
-          this.#clearCapabilityTimer();
-          const error = new Error('Invalid WebGPU capability record');
-          reject(error);
-          callbacks.error(error);
-          return;
-        }
-        this.#physicalWidth = view.getUint32(16, true);
-        this.#physicalHeight = view.getUint32(20, true);
-        this.#clearCapabilityTimer();
-        canvas.dataset['polkavmGpu'] = 'ready';
-        callbacks.capabilities(bytes);
-        resolve(bytes);
-      } else if (message?.['type'] === 'event' && message['bytes'] instanceof Uint8Array) {
-        callbacks.event(message['bytes']);
-      } else if (message?.['type'] === 'presented' && typeof message['sequence'] === 'number') {
-        if (!this.#backgrounded) {
-          callbacks.presented(message['sequence']);
-        }
-      } else if (message?.['type'] === 'error') {
-        this.#clearCapabilityTimer();
-        const error = new Error(typeof message['message'] === 'string' ? message['message'] : 'WebGPU worker failed');
-        reject(error);
-        callbacks.error(error);
+      const message = event.data;
+      if (!isRecord(message)) {
+        return;
+      }
+      switch (message['type']) {
+        case 'capabilities':
+          if (message['bytes'] instanceof Uint8Array) {
+            receiveCapabilities(message['bytes']);
+          }
+          break;
+        case 'event':
+          if (message['bytes'] instanceof Uint8Array) {
+            callbacks.event(message['bytes']);
+          }
+          break;
+        case 'presented':
+          if (!this.#backgrounded && typeof message['sequence'] === 'number') {
+            callbacks.presented(message['sequence']);
+          }
+          break;
+        case 'error':
+          fail(typeof message['message'] === 'string' ? message['message'] : 'WebGPU worker failed');
+          break;
       }
     };
     worker.onerror = (): void => {
-      this.#clearCapabilityTimer();
-      const error = new Error('WebGPU worker failed');
-      reject(error);
-      callbacks.error(error);
+      fail('WebGPU worker failed');
     };
     worker.postMessage(
       {

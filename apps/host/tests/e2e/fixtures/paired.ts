@@ -1,12 +1,14 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { test as base, type Page, type Frame } from '@playwright/test';
+import { test as base, expect, type Page, type Frame } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { STATE_FILE } from './paths.js';
-import { E2E_CHAIN_BACKEND, initializeChainBackend } from '../helpers/chain-backend.js';
+import { E2E_CHAIN_BACKEND, initializeChainBackend } from '../helpers/chainBackend.js';
+import { answerAccountDialog } from '../helpers/signing.js';
+import { BROWSER_PERMISSIONS } from '../../browserPermissions.js';
+import { dotliOrigin, productOrigin } from './origin.js';
 
-const PORT = process.env['PORT'] ?? '5173';
 const HOST = process.env['E2E_HOST'] ?? 'host-playground';
 const PRODUCT_URL = process.env['E2E_PRODUCT_URL'];
 
@@ -15,68 +17,60 @@ const USER_BADGE_TIMEOUT_MS = 15_000;
 // Every new context downloads the product's CAR from the public gateway again, which takes up to ~23s on CI.
 const PRODUCT_IFRAME_TIMEOUT_MS = 60_000;
 // The product asks for its account right after rendering, and a click during that host modal hits its backdrop.
-const HOST_MODAL_QUIET_MS = 750;
 const HOST_MODAL_SETTLE_TIMEOUT_MS = 15_000;
 
-/** Found by its heading, since the frame URL is a per-CID subdomain that varies between builds. */
-export async function waitForHostPlaygroundFrame(page: Page, timeoutMs: number): Promise<Frame> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    for (const f of page.frames()) {
-      if (f === page.mainFrame()) {
-        continue;
-      }
-      const ok = await f
-        .locator('h1:has-text("Host Playground")')
-        .first()
-        .isVisible({ timeout: 500 })
-        .catch(() => false);
-      if (ok) {
-        return f;
-      }
+// The worker's pages that shared the product account. The core keeps the account it fetched for the session, so only
+// a worker's first frame is asked, and a host that stops asking fails that worker's first test.
+const accountShared = new WeakSet<Page>();
+
+/** The first frame that shows the playground's heading, or null. */
+async function visiblePlaygroundFrame(page: Page): Promise<Frame | null> {
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame() || frame.isDetached()) {
+      continue;
     }
-    await page.waitForTimeout(250);
+    const visible = await frame
+      .locator('h1:has-text("Host Playground")')
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (visible) {
+      return frame;
+    }
   }
-  throw new Error(`host-playground iframe not visible within ${String(timeoutMs)}ms`);
+  return null;
 }
 
-/** Startup may request only the playground's own Product Account; tests own all later consent. */
-async function waitForHostModalsSettled(page: Page): Promise<void> {
-  const backdrop = page.getByTestId('signing-modal-backdrop');
-  const deadline = Date.now() + HOST_MODAL_SETTLE_TIMEOUT_MS;
-  const accountDialog = page.getByTestId('signing-modal').filter({
-    has: page.getByRole('heading', { name: 'Product Account', exact: true }),
-  });
-  let quietSince = Date.now();
-  while (Date.now() < deadline) {
-    if ((await backdrop.count()) > 0) {
-      if (await accountDialog.isVisible()) {
-        await accountDialog.getByRole('button', { name: 'Allow', exact: true }).click();
-      }
-      quietSince = Date.now();
-    } else if (Date.now() - quietSince >= HOST_MODAL_QUIET_MS) {
-      return;
-    }
-    await page.waitForTimeout(100);
+/** Found by its heading, since the frame URL is a per-CID subdomain that varies between builds. */
+async function waitForHostPlaygroundFrame(page: Page, timeoutMs: number): Promise<Frame> {
+  const seen: { frame: Frame | null } = { frame: null };
+  await expect
+    .poll(
+      async () => {
+        seen.frame = await visiblePlaygroundFrame(page);
+        return seen.frame !== null;
+      },
+      { timeout: timeoutMs, message: `host-playground iframe not visible within ${String(timeoutMs)}ms` },
+    )
+    .toBe(true);
+  if (seen.frame === null) {
+    // Narrowing only: the poll above resolves after the callback has set a frame.
+    throw new Error('invariant: the poll passed without a host-playground frame');
   }
-  throw new Error(`Unexpected or unsettled host modal after ${String(HOST_MODAL_SETTLE_TIMEOUT_MS)}ms`);
+  return seen.frame;
+}
+
+async function waitForHostModalsSettled(page: Page): Promise<void> {
+  await expect(page.getByTestId('host-prompt-backdrop')).toHaveCount(0, { timeout: HOST_MODAL_SETTLE_TIMEOUT_MS });
 }
 
 /** A test that sends the page to another product calls this to hand the next test a host-playground page. */
 export async function openHostPlayground(page: Page): Promise<void> {
   const productHostUrl =
-    PRODUCT_URL === undefined
-      ? `http://${HOST}.localhost:${PORT}/`
-      : `http://localhost:${PORT}/${new URL(PRODUCT_URL).host}`;
+    PRODUCT_URL === undefined ? `${productOrigin(HOST)}/` : `${dotliOrigin()}/${new URL(PRODUCT_URL).host}`;
   await page.goto(productHostUrl, {
     timeout: 60_000,
   });
-  if (E2E_CHAIN_BACKEND === 'rpc-gateway') {
-    await page
-      .getByRole('button', { name: 'Switch to Gateway' })
-      .click({ timeout: 5_000 })
-      .catch(() => {});
-  }
 
   const restoreStart = Date.now();
   await page
@@ -92,13 +86,15 @@ export const test = base.extend<{ productFrame: Frame }, { pairedPage: Page }>({
     async ({ browser }, use) => {
       if (!existsSync(STATE_FILE)) {
         throw new Error(
-          `pairedPage: ${STATE_FILE} missing — globalSetup must run first. ` +
+          `pairedPage: ${STATE_FILE} missing. Run globalSetup first. ` +
             `If you ran the test directly, ensure SIGNING_HOST_NETWORK is set ` +
             `and re-run via \`npm run test:e2e\`.`,
         );
       }
 
-      const ctx = await browser.newContext({ storageState: STATE_FILE });
+      // The host asks or reads the browser's own permissions, and a browser that denies either shows a dialog these
+      // steps do not answer or makes the product's device ask reject.
+      const ctx = await browser.newContext({ storageState: STATE_FILE, permissions: [...BROWSER_PERMISSIONS] });
       const page = await ctx.newPage();
 
       // Filtered to dotli internals, enough to diagnose SDK calls that never resolve without flooding logs.
@@ -132,13 +128,13 @@ export const test = base.extend<{ productFrame: Frame }, { pairedPage: Page }>({
         cdp.on('Network.webSocketFrameSent', e => {
           const text = e.response.payloadData;
           if (/statement_submit|statement_store|broadcast/i.test(text)) {
-            console.log(`[ws→] ${text.slice(0, 500)}`);
+            console.log(`[ws out] ${text.slice(0, 500)}`);
           }
         });
         cdp.on('Network.webSocketFrameReceived', e => {
           const text = e.response.payloadData;
           if (/statement_submit|statement_store|"error"|broadcast/i.test(text)) {
-            console.log(`[ws←] ${text.slice(0, 500)}`);
+            console.log(`[ws in] ${text.slice(0, 500)}`);
           }
         });
       } catch (e) {
@@ -158,15 +154,26 @@ export const test = base.extend<{ productFrame: Frame }, { pairedPage: Page }>({
     async ({ pairedPage }, use) => {
       const start = Date.now();
       const frame = await waitForHostPlaygroundFrame(pairedPage, PRODUCT_IFRAME_TIMEOUT_MS);
+      if (!accountShared.has(pairedPage)) {
+        await answerAccountDialog(pairedPage, HOST_MODAL_SETTLE_TIMEOUT_MS);
+        // A request made before the fetched account comes back is asked again, so the frame is handed over only once
+        // the product holds its account, which the balance card shows as its default address.
+        await expect(frame.getByTestId('arg-chain-query-balance-address')).not.toHaveValue('', {
+          timeout: HOST_MODAL_SETTLE_TIMEOUT_MS,
+        });
+        accountShared.add(pairedPage);
+      }
       await waitForHostModalsSettled(pairedPage);
       console.log(`[productFrame] iframe ready in ${String(Date.now() - start)}ms`);
       await use(frame);
+      // A dialog still open fails the test that left it, not the next one.
+      await expect(pairedPage.getByTestId('host-prompt-backdrop')).toHaveCount(0);
     },
     // Test-scoped, since a product handoff or reload replaces the iframe. Its own timeout, since a gateway download
     // can exceed the test's.
     {
       scope: 'test',
-      timeout: PRODUCT_IFRAME_TIMEOUT_MS + HOST_MODAL_SETTLE_TIMEOUT_MS + 10_000,
+      timeout: PRODUCT_IFRAME_TIMEOUT_MS + 3 * HOST_MODAL_SETTLE_TIMEOUT_MS + 10_000,
     },
   ],
 });

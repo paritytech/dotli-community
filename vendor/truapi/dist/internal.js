@@ -1,5 +1,5 @@
 import { Err, Ok, ResultAsync } from "neverthrow";
-export { createHostConnection, } from "./host-connection.js";
+export { createWebSocketProviderFactory } from "./transport.js";
 export { createInternalClient, } from "./generated/internal-client.js";
 /** Protects result handling when host authorization shares the product's realm. */
 export function freezeInternalResults() {

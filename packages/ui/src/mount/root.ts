@@ -1,45 +1,37 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createComponent, Errored } from 'solid-js';
+import { createComponent } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
-import { captureException } from '@dotli/metrics';
-import { disposeAppRoot, registerAppRoot } from './app-roots.js';
+import { RootBoundary } from './rootBoundary.js';
 
-export interface MountRootOptions {
-  /** Runs inside the error boundary on the first render error, while the view's nodes are still in place. */
-  onError?: () => void;
-  /** Runs after the broken root is disposed, a microtask later since a root cannot dispose inside its own boundary. */
-  onBroken?: () => void;
-  removeContainer?: boolean;
-}
+type Params = {
+  /** The root's name, which a broken root is reported under. */
+  name: string;
+  /** The element the view renders into. */
+  container: HTMLElement;
+  /** Builds what the root renders. */
+  view: () => JSX.Element;
+  /** The container goes with the root, for one the caller made for it. */
+  removeContainer?: boolean | undefined;
+  /** Runs once the broken root is disposed. */
+  onBroken?: (() => void) | undefined;
+};
 
 /**
- * A throwing view renders nothing, so other roots keep working, and the owner recovers in `onBroken`.
- * Solid may re-invoke the fallback, but a broken root is handled once. The disposer may run more than once.
+ * Renders `view` into `container` inside a root boundary, so a view that throws renders nothing and other roots keep
+ * working. A broken root is reported once under `name` and disposed a microtask later, since a root cannot dispose
+ * inside its own boundary. The returned disposer may run more than once. A view that throws never makes it throw.
  */
-export function mountRoot(
-  name: string,
-  container: HTMLElement,
-  view: () => JSX.Element,
-  options: MountRootOptions = {},
-): () => void {
-  disposeAppRoot(name);
-  let broken = false;
+export function mountRoot({ name, container, view, removeContainer = false, onBroken }: Params): () => void {
+  let disposed = false;
   const disposeView = render(
     () =>
-      createComponent(Errored, {
-        fallback: (err: () => unknown) => {
-          if (!broken) {
-            broken = true;
-            captureException(err(), { flow: 'ui', step: 'root_render', tags: { root: name } });
-            options.onError?.();
-            queueMicrotask(() => {
-              dispose();
-              options.onBroken?.();
-            });
-          }
-          return null;
+      createComponent(RootBoundary, {
+        root: name,
+        onBroken: () => {
+          dispose();
+          onBroken?.();
         },
         get children() {
           return view();
@@ -47,11 +39,17 @@ export function mountRoot(
       }),
     container,
   );
-  const dispose = registerAppRoot(name, () => {
+
+  function dispose(): void {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
     disposeView();
-    if (options.removeContainer === true) {
+    if (removeContainer) {
       container.remove();
     }
-  });
+  }
+
   return dispose;
 }

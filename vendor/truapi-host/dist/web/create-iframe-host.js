@@ -1,3 +1,5 @@
+/** Ports a product may hold unused before the oldest are closed. */
+const MAX_PENDING_OFFERS = 16;
 const DEFAULT_IFRAME_SANDBOX = "allow-forms allow-same-origin allow-scripts";
 function sandboxCreatesOpaqueOrigin(sandbox) {
     // Sandbox tokens are matched ASCII case-insensitively by the browser.
@@ -25,14 +27,20 @@ function resolveAllowedOrigin(iframeUrl, allowedOrigin) {
  */
 export function createIframeHost(options) {
     const { iframeUrl, container, onPort, allowedOrigin, allow, sandbox = DEFAULT_IFRAME_SANDBOX, } = options;
-    const channel = new MessageChannel();
-    const hostPort = channel.port1;
-    const productPort = channel.port2;
     const targetOrigin = resolveAllowedOrigin(iframeUrl, allowedOrigin);
+    // The port serving the product's current document, and what to run when a
+    // newer document replaces it.
+    const first = new MessageChannel();
+    let current = {
+        port: first.port1,
+    };
     // Hand the host-side port to the caller immediately so it can wire up
     // a provider before the iframe finishes loading. Queued postMessage
     // calls are delivered once the channel is started by the provider.
-    onPort(hostPort);
+    current.retire = teardownOf(onPort(first.port1));
+    let firstProductPort = first.port2;
+    // Ports offered to a document after the first, not yet used by it.
+    const offers = new Set();
     const iframe = document.createElement("iframe");
     iframe.style.width = "100%";
     iframe.style.height = "100%";
@@ -51,17 +59,59 @@ export function createIframeHost(options) {
     // Opaque sandbox origins cannot be addressed by URL origin. Use "*" only
     // for that explicit sandbox mode; otherwise pin the capability port transfer.
     const initTargetOrigin = acceptsOpaqueOrigin ? "*" : targetOrigin;
-    let initSent = false;
-    const sendInit = () => {
-        if (initSent)
-            return;
-        const contentWindow = iframe.contentWindow;
-        if (!contentWindow)
-            return;
-        initSent = true;
-        contentWindow.postMessage({ type: "truapi-init" }, initTargetOrigin, [
-            productPort,
-        ]);
+    const sendInit = (productPort) => {
+        iframe.contentWindow?.postMessage({ type: "truapi-init" }, initTargetOrigin, [productPort]);
+    };
+    // A product repeats `truapi-ready` until it holds a port, so a ready that
+    // follows an init is either one more from the document that already took
+    // its port, or the first from a document that replaced it. The two cannot
+    // be told apart, so each such ready gets a port of its own, and that port
+    // becomes the product's connection only once a frame arrives on it. A ready
+    // the connected document sent before it took its port leaves an idle offer
+    // and the connection untouched.
+    const offer = () => {
+        // Only a document that has not taken a port still sends ready, so once
+        // readies outnumber the cap the oldest offers went to documents that are
+        // gone or will never connect.
+        for (const oldest of offers) {
+            if (offers.size < MAX_PENDING_OFFERS)
+                break;
+            offers.delete(oldest);
+            oldest.channel.port1.close();
+        }
+        const channel = new MessageChannel();
+        const pending = { channel };
+        offers.add(pending);
+        pending.channel.port1.onmessage = (event) => {
+            promote(pending, event.data);
+        };
+        sendInit(channel.port2);
+    };
+    // The relay keeps the first frame, which arrived before the caller had a
+    // port to read it from: a message posted to a port waits until that port
+    // is started, so the caller reads it whenever it attaches.
+    const promote = (pending, firstFrame) => {
+        for (const older of offers) {
+            offers.delete(older);
+            if (older === pending)
+                break;
+            older.channel.port1.close();
+        }
+        retire(current);
+        const relay = new MessageChannel();
+        const productSide = pending.channel.port1;
+        productSide.onmessage = (event) => {
+            relay.port2.postMessage(event.data);
+        };
+        relay.port2.onmessage = (event) => {
+            productSide.postMessage(event.data);
+        };
+        relay.port2.postMessage(firstFrame);
+        current = {
+            port: relay.port1,
+            relay: { productSide, hostSide: relay.port2 },
+        };
+        current.retire = teardownOf(onPort(relay.port1));
     };
     const onWindowMessage = (event) => {
         if (event.source !== iframe.contentWindow)
@@ -70,8 +120,14 @@ export function createIframeHost(options) {
             !(acceptsOpaqueOrigin && event.origin === "null")) {
             return;
         }
-        if (event.data?.type === "truapi-ready") {
-            sendInit();
+        if (event.data?.type !== "truapi-ready")
+            return;
+        if (firstProductPort) {
+            sendInit(firstProductPort);
+            firstProductPort = undefined;
+        }
+        else if (!acceptsOpaqueOrigin) {
+            offer();
         }
     };
     window.addEventListener("message", onWindowMessage);
@@ -80,19 +136,39 @@ export function createIframeHost(options) {
         iframe,
         dispose() {
             window.removeEventListener("message", onWindowMessage);
-            try {
-                hostPort.close();
-            }
-            catch {
-                // already closed
-            }
-            try {
-                productPort.close();
-            }
-            catch {
-                // already closed
-            }
+            for (const pending of offers)
+                pending.channel.port1.close();
+            offers.clear();
+            retire(current);
+            firstProductPort?.close();
             iframe.remove();
         },
     };
+}
+/** What `onPort` returned, if it is a teardown to run later. */
+function teardownOf(value) {
+    return typeof value === "function" ? value : undefined;
+}
+/** Run a connection's teardown and close every port it holds. */
+function retire(connection) {
+    try {
+        connection.retire?.();
+    }
+    catch (error) {
+        // The ports still close, so a caller's failure cannot keep the
+        // replaced document's connection open.
+        console.error("createIframeHost: onPort teardown threw", error);
+    }
+    for (const port of [
+        connection.port,
+        connection.relay?.productSide,
+        connection.relay?.hostSide,
+    ]) {
+        try {
+            port?.close();
+        }
+        catch {
+            // already closed
+        }
+    }
 }

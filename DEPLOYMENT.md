@@ -8,9 +8,9 @@ command works for the first boot and for later top-ups.
 ### Remote server
 
 - Ubuntu 24.04+ (Noble).
-- The SSH user must have **passwordless `sudo`** — the provisioning steps run `sudo` non-interactively over SSH (no
-  TTY), so a password prompt makes them fail. Either grant the user `NOPASSWD` sudo (e.g. a drop-in in
-  `/etc/sudoers.d/`), or connect as `root` directly (`REMOTE=root@<ip>`).
+- The SSH user must have **passwordless `sudo`**. The provisioning steps run `sudo` non-interactively over SSH (no TTY),
+  so a password prompt makes them fail. Either grant the user `NOPASSWD` sudo (e.g. a drop-in in `/etc/sudoers.d/`), or
+  connect as `root` directly (`REMOTE=root@<ip>`).
 - Reachable over SSH from your machine without a password (key-based auth).
 - Public IP with ports `22`, `80`, and `443` open (the firewall step opens these via `ufw`).
 
@@ -18,14 +18,14 @@ command works for the first boot and for later top-ups.
 
 - The zone for the env's base domain (e.g. `paseo.li`) managed in Cloudflare.
 - `A` / `AAAA` records pointing to the box for the apex.
-- A Cloudflare API token scoped to **Zone → DNS → Edit** on that zone.
+- A Cloudflare API token with the **Zone / DNS / Edit** permission on that zone.
 
 **Important:** The token needs to exist for all the time this is hosted as it will be required to renew the
 certificates.
 
 ### Local machine
 
-- `make`, `ssh`, `rsync`, and Node 26 with npm 12+.
+- `make`, `ssh`, `rsync`, and Node 26.3+ with npm 11.16+.
 - SSH agent loaded with the key the remote accepts (`ssh-add`).
 - This repo checked out and on the branch/commit you want to deploy.
 
@@ -55,17 +55,19 @@ deploys do not use these: the GitHub Actions path reads `DEPLOY_HOST` / `DEPLOY_
 
 `Makefile:81` chains these targets in order:
 
-1. `provision-prereqs` — apt-installs nginx (with brotli modules), certbot, the Cloudflare DNS plugin, rsync, ufw, curl;
-   removes the default nginx site.
-2. `provision-firewall` — allows `OpenSSH` and `Nginx Full`, then enables `ufw`. SSH is whitelisted before enable so you
+1. `provision-prereqs`: apt-installs nginx (with brotli modules), certbot, the Cloudflare DNS plugin, rsync, ufw and
+   curl, and removes the default nginx site.
+2. `provision-firewall`: allows `OpenSSH` and `Nginx Full`, then enables `ufw`. SSH is whitelisted before enable so you
    don't lock yourself out.
-3. `provision-cloudflare-creds` — writes `/etc/letsencrypt/cloudflare.ini` (`0600`, `root:root`) from the token you pass
+3. `provision-cloudflare-creds`: writes `/etc/letsencrypt/cloudflare.ini` (`0600`, `root:root`) from the token you pass
    in.
-4. `provision-cert` — issues a Let's Encrypt cert via DNS-01 covering the apex, `*.<base>`, and `*.app.<base>`.
+4. `provision-cert`: issues a Let's Encrypt cert via DNS-01 covering the apex, `*.<base>`, and `*.app.<base>`.
    `--keep-until-expiring --expand` makes re-runs cheap.
-5. `provision-renewal` — enables `certbot.timer` for auto-renewal.
-6. `deploy` — runs `npm run build` on your machine `dist/` outputs into the env's web root.
-7. `deploy-nginx` — renders `nginx/nginx.conf.template` for the env (envsubst) and installs it plus `nginx/snippets/`
+5. `provision-renewal`: enables `certbot.timer` for auto-renewal.
+6. `deploy`: reinstalls the pinned dependencies with `npm ci`, which also drops a local TrUAPI link, runs
+   `npm run build:prod` on your machine, forced so Turbo cannot reuse a dist cached from a linked build, and rsyncs the
+   `dist/` outputs into the env's web root.
+7. `deploy-nginx`: renders `nginx/nginx.conf.template` for the env (envsubst) and installs it plus `nginx/snippets/`
    into `/etc/nginx/`, runs `nginx -t`, and reloads nginx. Preview the result with `make render-nginx ENV=<env>`.
 
 ## Run it
@@ -82,12 +84,15 @@ On success the last line is `Provisioning complete for ENV=<env>.` and the site 
 
 ## Re-runs and follow-ups
 
-- `make provision` is idempotent; re-run it to pick up nginx config or build changes.
+- `make provision` is idempotent. Re-run it to pick up nginx config or build changes.
 - For code-only redeployments (no infra changes), `make deploy ENV=<env>` is enough.
 - For nginx-only updates, `make deploy-nginx ENV=<env>`, or run the **Deploy nginx** workflow from the Actions tab: pick
   the environment and it runs the same target against that environment's box, behind that environment's protection
   rules. It deploys the config from the ref it was dispatched on, so `paseo.li` has to be dispatched from a release tag
-  and `paseoli.dev` from `main`.
+  and `paseoli.dev` from `main`. Once the config is live, the workflow runs the host-playground E2E suite against the
+  site, except on `paseo.fyi`.
+- To renew a certificate by hand, `make renew-cert ENV=<env>`, or run the **Renew certificate** workflow the same way.
+  certbot renews only when the cert is within 30 days of expiry, and nginx reloads so it serves the new one.
 
 ## Qualify and deploy Chat on paseo.fyi
 
@@ -113,30 +118,26 @@ refresh the matching vendored packages. Never copy Chat, Seity, or PeerTransport
 
 Before publishing the Chat layer:
 
-1. Build `@parity/truapi` and `@parity/truapi-host` from the same committed `host-rust-core#709` source, including
-   codegen and both Wasm bundles from the package's standard `build-wasm.mjs` (`wasm/web` for pairing, `wasm/testing`
-   for the local wallet's signing worker). Replace the two vendored package archives together, retain
-   `@parity/truapi=file:../truapi` in the vendored host package, and update `vendor/truapi-host.lock.json` with the
-   actual source and Wasm revision, archive SHA-256 values, the hash of `vendor/truapi/dist/generated/client.js`, and
-   both uncompressed `truapi_server_bg.wasm` hashes. If package dependency metadata changes, refresh `package-lock.json`
-   with Node 26/npm 12; otherwise retain the existing lock. Never invent pins.
+1. Rebuild the matched packages from the committed Chat host revision using `scripts/build-vendored-truapi-host.sh`.
+   Check `vendor/truapi-host.lock.json` for the source, package and Wasm revisions, features, and hashes. Do not mix
+   pairing and signing artifacts from different revisions. Use production signing Wasm for deployments.
 2. Run the repository quality gate against the candidate head and verify the vendored generated client exposes
    `account.deviceChat` (method 12), `MainPurseChatPayment` review, private storage slots through `NativeChatProducts`,
    and per-product platform callbacks on the shared signing runtime. The independent PolkaVM renderer/runtime asset lock
    is not a substitute for the Host Wasm pin.
 3. Use a debug build with `VITE_NETWORKS=paseo-next-v2`. Confirm People genesis
    `0x4a2b5b737de1da59e209b0000a876ec2fa20035dc34fd292a848da32d255ad48`, Coinage instance `0` (`pUSD`, six chain
-   decimals), and bare identity suffix `paseo`. Native Chat runs on the debug panel's local wallet; it does not claim
+   decimals), and bare identity suffix `paseo`. Native Chat runs on the debug panel's local wallet. It does not claim
    hardware-backed spending approval.
 4. In the actual browser surface, qualify invitation/acceptance, text and attachments, then a rejected payment. Every
    spend must show the exact requesting product, recipient identity, amount, maximum debit, chain, asset instance and
    operation. A prior Chat grant must not skip this review. Only an explicitly authorized real-funds exercise may
-   approve a payment; check actual settlement in both directions, not merely a sent message.
-5. Close the product connection while keeping the page core open; receive in the background. Reload and verify
-   authorized native Chat devices resume without prompting, and that pending payments reconcile rather than show as
-   cleared. Open the same local wallet in a second tab: its Chat must fail as held elsewhere while the first tab keeps
-   receiving, never run a second Chat signer or overwrite inventory. Test storage/crypto failures in an isolated
-   profile, never by clearing an existing wallet's storage.
+   approve a payment. Check actual settlement in both directions, not merely a sent message.
+5. Close the product connection while keeping the page core open and verify that receiving continues in the background.
+   Reload and verify authorized native Chat devices resume without prompting, and that pending payments reconcile rather
+   than show as cleared. Open the same local wallet in a second tab: its Chat must fail as held elsewhere while the
+   first tab keeps receiving, never run a second Chat signer or overwrite inventory. Test storage/crypto failures in an
+   isolated profile, never by clearing an existing wallet's storage.
 
 Verify the repository, PR number, head, base, vendor provenance, and deployment label before publishing the approved
 candidate to #335's existing head branch. Its `pull_request/synchronize` event selects `paseo.fyi` from that label and
@@ -146,8 +147,8 @@ fails.
 
 ## Optional browser background receiving
 
-Receiving is host-owned and opt-in. It is unsupported when both build settings are absent; a partial configuration fails
-the build. There is no default relay or provider credential:
+Receiving is host-owned and opt-in. When both build settings are absent, receiving is unsupported. Partial configuration
+fails the build. There is no default relay or provider credential:
 
 ```dotenv
 VITE_RECEIVING_RELAY_URL=https://relay.example.org
@@ -163,66 +164,52 @@ not the root landing page `https://receiving.test`, the protocol iframe origin, 
 page does not expose the product host Settings. Configure the relay's allowed origin/product for that same route. The
 relay must allow that origin through CORS and expose the canonical receiving transport endpoints. Set
 `VITE_RECEIVING_VAPID_PUBLIC_KEY` to the relay operator's public base64url VAPID application-server key to enable
-user-click Web Push enrollment. When omitted, enrollment reports an unsupported configuration; the key is not guessed or
-fetched from an unrelated provider. Keep VAPID private keys and provider credentials on the relay; never put them in
-`VITE_*`, product frames, or a notification payload. Existing build/deployment environments do not acquire these
-settings automatically.
+user-click Web Push enrollment. When omitted, enrollment reports an unsupported configuration. Keep VAPID private keys
+and provider credentials on the relay, out of `VITE_*`, product frames, and notification payloads. Existing build and
+deployment environments do not acquire these settings automatically.
 
 For GitHub deployments, set the environment-scoped `RECEIVING_RELAY_URL`, `RECEIVING_PUSH_ORIGIN`, and
-`RECEIVING_VAPID_PUBLIC_KEY`; the workflow passes them to the corresponding `VITE_*` build settings. Enable
+`RECEIVING_VAPID_PUBLIC_KEY`. The workflow passes them to the corresponding `VITE_*` build settings. Enable
 `DEPLOY_NGINX` so the same deployment runs `make deploy-nginx` with the worker CSP generated by that build. Dist-only
 upload does not update nginx policy.
 
 For a loopback relay exposed at the configured product origin's `/__receiving`, also set `RECEIVING_PROXY_PORT` to its
 listening port. The nginx deployment requires the matching generated CSP and an HTTPS product subdomain of the
-deployment site. Only that exact hostname can reach the relay; other product hosts receive 404. The relay owns CORS, and
-receiving request paths are excluded from nginx access logs. With no proxy port, `/__receiving/` returns 404. The relay
-and its persistent private keys/database must already be provisioned; the frontend workflow never creates or rotates
-provider credentials.
+deployment site. Only that exact hostname can reach the relay. Other product hosts receive 404. The relay owns CORS, and
+receiving request paths are excluded from nginx access logs. With no proxy port, `/__receiving/` returns 404. Provision
+the relay, persistent private keys, and database separately. The frontend workflow never creates or rotates provider
+credentials.
 
 The vendored `@parity/truapi-host` JS, generated bindings, and PVM web WASM must have compatible receiving-enabled
 contracts and exact recorded source provenance. Required exports are `browser-receiving-worker` and
 `WasmNotificationReceiver` from `wasm/web`. This top integration vendors both SDK archives and upstream's standard
-`wasm/web` (runtime) and `wasm/testing` (local wallet signing worker) bundles from native #1011 at
-`e48777643c52278769a6bac724c7f6577cb87197`. Archive and generated client/WASM checksums are recorded in
-`vendor/truapi-host.lock.json`; the only package override is the host SDK's local `@parity/truapi` dependency. A clean
-#185-based receiving distribution needs its own SDK without Chat/Seity/Jam; never reuse this top integration artifact
-downward. The build bundles `host-receiving.js` as a standalone classic IIFE and copies that SDK's WASM to a
-content-hashed, same-origin `assets/receiving-<sha256>.wasm`. No dynamic imports or second service-worker registration
-are used. The canonical installer owns callback SCALE adaptation. Workbox imports this bundle into `/host-sw.js`,
-retains its existing precache rules and prompted update behavior, and precaches the matching WASM. Deploy the complete
-host output together, not a worker or WASM file in isolation.
+`wasm/web` (runtime) and `wasm/testing` (local signing worker) bundles from the #1011 port. The exact revision and
+archive, generated client, and WASM checksums are in `vendor/truapi-host.lock.json`. The only package override is the
+host SDK's local `@parity/truapi` dependency. Do not reuse the integration artifact on a lower feature layer. The build
+bundles `host-receiving.js` as a standalone classic IIFE and copies its matching WASM to a content-hashed, same-origin
+`assets/receiving-<sha256>.wasm`. `/host-sw.js` imports the bundle on the configured origin without a second
+registration or a shell precache. Deploy the complete host output together.
 
 For CSP-enforcing hosting, the build also emits `host-receiving-csp.conf`, an nginx `add_header` directive with the
 exact relay origin. `deploy-nginx` installs this file as the site-specific `dotli-receiving-csp.conf` when
-`RECEIVING_CSP_FILE` is set; `/host-sw.js` includes it alongside its existing headers. The CI workflow sets this path
+`RECEIVING_CSP_FILE` is set. `/host-sw.js` includes it alongside its existing headers. The CI workflow sets this path
 from the matching configured host build. An unconfigured nginx deployment reinstalls the empty policy rather than
 retaining an old relay. It permits only same-origin scripts, WASM compilation (`'wasm-unsafe-eval'`), and connections to
-self/the configured relay. Install the matching policy whenever the relay changes; do not copy a policy between
-environments. If an existing page CSP is enforced by a proxy, preserve its other directives while permitting
-`worker-src 'self'` and the configured relay in `connect-src`. HTML meta policies do not set a service worker's CSP.
-Static hosting other than nginx must translate the generated policy into the `/host-sw.js` response header.
+self and the configured relay. Regenerate the policy when the relay changes. If an existing page CSP is enforced by a
+proxy, preserve its other directives while permitting `worker-src 'self'` and the relay in `connect-src`. HTML meta
+policies do not set a service worker's CSP. Static hosting other than nginx must translate the generated policy into the
+`/host-sw.js` response header.
 
 Receiving requires HTTPS, service workers, Push API, Notifications, IndexedDB, and Web Locks. A configured build still
 requires separate host receiving consent and OS notification permission. A host-origin mismatch or unavailable Web Locks
-leaves receiving unsupported without breaking Workbox shell updates. The host announces registration through
-`dotli:receiving-registration`; late-mounting UI looks up that same registration instead of registering another worker.
-Development servers do not install this production receiving worker: exercise receiving with a built host served over
-the approved HTTPS origin.
+leaves receiving unsupported. The host preserves the registration and its subscription on the configured origin.
+Exercise receiving with a built host served over the approved HTTPS origin.
 
-The shell exposes **Background receiving** in Settings. Enabling Web Push must come from that button's user gesture; it
-does not enroll products. Enrollment requires a separate trusted host consent prompt. Revoke all receiving disables the
-durable registrations locally before any asynchronous relay synchronization. Explicit disconnect, wallet erase, network
-replacement, and full reset use the same local-first fence. A full reset retains the receiver's durable revocation
-ledger so pending remote deletions are not lost; ordinary product close, page close, and suspension do not erase consent
-or enrollments.
-
-Local Chromium qualification exercised the built host at `https://browser-smoke.receiving.test`: Settings enabled a real
-provider subscription through the button, with exactly one root-scoped `/host-sw.js`; the receiving UI reported enabled
-and the revoke control completed without browser errors. Notification permission was supplied through the isolated
-browser's automation grant. This was host transport setup, not a verified product enrollment—the smoke product name was
-intentionally not published. UI typechecking, 43 notification/session-storage tests and 45 host tests pass. Physical
-mobile delivery and end-to-end activation in a deployed product remain separate qualification gates.
+The shell exposes **Background updates** in Settings. Enabling Web Push must come from that button's user gesture and
+does not enroll products. Enrollment requires separate trusted host consent. Revocation, explicit sign-out, network
+replacement, and full reset disable durable registrations locally before relay synchronization. A full reset retains
+local revocation records so pending remote deletions are not lost. Closing a product or suspending a page does not erase
+consent or enrollments.
 
 Only the native core's authenticated `identityAccountId` can select an account. The host independently runs the existing
 CID content verifier, off the ordinary startup and messaging path, before using a validated SHA-256 root multihash as
@@ -238,17 +225,15 @@ the shared worker queues the canonical notification Activation event for the pro
 ### Publication and qualification gates
 
 This is local source work, not a published SDK or an approved rollout. Before publication, record accessible source
-revisions, archive hashes, and separate WASM provenance in the vendor lock; preserve the clean feature/integration
-boundaries. Obtain explicit approval for the exact publication and deployment environment; a local successful build does
-not authorize either.
+revisions, archive hashes, and WASM provenance in the vendor lock. Obtain explicit approval for the exact publication
+and deployment environment. A local successful build does not authorize either.
 
 After matching artifacts are available, run UI typechecks and receiving tests, then build with the exact
 product-subdomain origin, relay URL, and public VAPID key. Qualify Settings enable/permission denial/revoke, explicit
 product consent, authenticated account/artifact binding, account replacement fences, and the root-scoped `/host-sw.js`
 on that origin. Demonstrate actual provider delivery with no open host page, deduplication, and safe activation after
-readiness. Provider acceptance alone is not notification display; unsupported/unconfigured states and local-first
-revocation during relay failure must remain visible. Do not infer mobile or fully-quit browser delivery from a worker
-smoke test.
+readiness. Provider acceptance alone is not notification display. Exercise unsupported configuration and local
+revocation during relay failure separately. Do not infer mobile or fully quit browser delivery from a worker smoke test.
 
 ## Checking what is deployed
 
@@ -260,11 +245,14 @@ curl -fsS https://paseo.li/host_version.json
 ```
 
 `hash` is a SHA-256 of the build's output, so it changes whenever the bundle's contents do. It is written by the build
-(`config/vite/src/build-info-plugin.ts`) and served `no-cache` (`nginx/snippets/dotli-host-version.conf`). The three
+(`config/vite/src/buildInfoPlugin.ts`) and served `no-cache` (`nginx/snippets/dotli-host-version.conf`). The three
 builds are rsynced separately, so check each origin to cover all of them:
 
 | URL                                      | Build    |
 | ---------------------------------------- | -------- |
 | `https://<base>/host_version.json`       | host     |
-| `https://host.<base>/host_version.json`  | protocol |
+| `https://<base>/p/host_version.json`     | protocol |
 | `https://x.app.<base>/host_version.json` | app      |
+
+The protocol build is served under `/p/` on `<base>`, from the same folder as before, so the rsync layout is unchanged.
+`host.<base>` no longer serves it, so `host` is an ordinary product label.

@@ -14,7 +14,7 @@ export type { ResultPayload } from "scale-ts";
  * `ResultPayload`) in generated `types.ts`.
  */
 export type Result<Ok, Err> = ResultPayload<Ok, Err>;
-export { Bytes, Enum, Option, Result, Struct, Tuple, Vector, _void, compact, i8, i16, i32, i64, i128, str, u8, u16, u32, u64, u128, } from "scale-ts";
+export { Bytes, Enum, Option, Result, Struct, Tuple, Vector, _void, compact, enhanceCodec, i8, i16, i32, i64, i128, str, u8, u16, u32, u64, u128, } from "scale-ts";
 /** SCALE boolean, rejecting byte values Rust cannot decode. */
 export declare const bool: Codec<boolean>;
 /**
@@ -46,6 +46,15 @@ export declare function Hex(length?: number): Codec<HexString>;
  * variants of mixed enums round-trip as `{ tag: "X" }` (no `value` key).
  */
 export declare function TaggedUnion<O extends TaggedUnionCodecs>(inner: O): Codec<TaggedUnionValue<O>>;
+/**
+ * Lets a tagged union also encode plain strings naming its unit variants.
+ *
+ * A plain string encodes as the tagged value of the same name. Decoding always
+ * yields the tagged value. A string outside `plainVariants` throws.
+ */
+export declare function withPlainVariants<T extends {
+    tag: string;
+}, const P extends string>(codec: Codec<T>, plainVariants: readonly P[]): Codec<T | P>;
 /** Public TS value for Rust's derived `CallError<D>` enum. */
 export type CallErrorValue<D> = {
     tag: "Domain";
@@ -107,6 +116,10 @@ type IndexedVariantValue<Variants extends Record<string, IndexedVariantCodec<any
     tag: K;
     value: T;
 } : never;
+/** Thrown when a tagged union's encoded index names none of its variants. */
+export declare class UnknownDiscriminantError extends Error {
+    constructor(index: number);
+}
 /**
  * Builds a tagged union codec with explicit SCALE discriminants.
  *

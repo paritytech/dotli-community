@@ -2,13 +2,82 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, type Frame, type Locator } from '@playwright/test';
+import { entryText } from './runTest.js';
 
 type PageLike = Page | Frame;
 
-/** A test authorizes a specific kind of host review, never any matching button on the page. */
-export interface HostDialogDecision {
-  title: string;
-  button: string;
+/** The title of a host dialog, as the host draws it. */
+export type HostDialogTitle =
+  | 'Account access'
+  | 'Identity disclosure'
+  | 'Permission request'
+  | 'Product account'
+  | 'Approve an allowance'
+  | 'Sign message'
+  | 'Sign transaction';
+
+/** The button that answers a host dialog. */
+export type HostAnswer = 'Always allow' | 'Allow' | 'Allow once' | 'Sign';
+
+/** A dialog the host is expected to show, and the button that answers it. */
+export type HostDialog = {
+  title: HostDialogTitle;
+  answer: HostAnswer;
+};
+
+/**
+ * Answers each expected dialog in order, failing when one never shows. The button is looked up inside the dialog with
+ * that title, so another dialog with the same button does not stand in for it. Each answer waits for its own dialog to
+ * close, found by the title id the host gives every dialog, so two dialogs in a row with the same title stay apart.
+ * A paired phone's approval turns the dialog into the waiting step instead, which is sent to the background, so the
+ * product's own result tells how the request ended.
+ */
+async function answerHostDialogs(page: Page, dialogs: readonly HostDialog[], timeoutMs = 60_000): Promise<void> {
+  for (const { title, answer } of dialogs) {
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    const button = dialog.getByRole('button', { name: answer, exact: true });
+    await expect(button, `the host asked "${title}", answered by "${answer}"`).toBeVisible({ timeout: timeoutMs });
+    const titleId = await dialog.getAttribute('aria-labelledby');
+    if (titleId === null) {
+      throw new Error(`the "${title}" dialog has no title id`);
+    }
+    await button.click();
+    const answered = page.locator(`[data-testid="host-prompt-backdrop"][aria-labelledby="${titleId}"]`);
+    const waiting = answered.getByTestId('phone-waiting');
+    await expect
+      .poll(async () => (await answered.count()) === 0 || (await waiting.count()) > 0, {
+        message: `the "${title}" dialog closed or waits on the phone`,
+        timeout: timeoutMs,
+      })
+      .toBe(true);
+    if ((await waiting.count()) > 0) {
+      const background = answered.getByRole('button', { name: 'Wait in background', exact: true });
+      await background.click({ timeout: 10_000 }).catch(async (error: unknown) => {
+        // The phone may answer first and close the step under the click, which leaves nothing to press.
+        if ((await answered.count()) > 0) {
+          throw error;
+        }
+      });
+    }
+    await expect(answered).toHaveCount(0);
+  }
+}
+
+/**
+ * Answers the dialog the core opens before it first shares the product's account. The product's own account asks
+ * "Product account", and another product's asks "Account access", whose lasting grant keeps later reads quiet.
+ */
+export async function answerAccountDialog(page: Page, timeoutMs: number): Promise<void> {
+  const ownAccount = page.getByRole('dialog', { name: 'Product account', exact: true });
+  const otherAccount = page.getByRole('dialog', { name: 'Account access', exact: true });
+  await expect(ownAccount.or(otherAccount), 'the host asked to share the product account').toBeVisible({
+    timeout: timeoutMs,
+  });
+  const dialog: HostDialog =
+    (await ownAccount.count()) > 0
+      ? { title: 'Product account', answer: 'Allow' }
+      : { title: 'Account access', answer: 'Always allow' };
+  await answerHostDialogs(page, [dialog], timeoutMs);
 }
 
 /** The signing-host CLI signs once the SignRequest reaches the Statement Store, so only host dialogs need clicks. */
@@ -16,11 +85,10 @@ export async function runWebSignedTest(
   hostPage: Page,
   productFrame: PageLike,
   testId: string,
-  dialogs: readonly HostDialogDecision[],
-  opts: { timeoutMs?: number; preClickDelayMs?: number } = {},
+  dialogs: readonly HostDialog[],
+  opts: { timeoutMs?: number } = {},
 ): Promise<'success' | 'error'> {
   const timeoutMs = opts.timeoutMs ?? 90_000;
-  const preClickDelayMs = opts.preClickDelayMs ?? 0;
   const entries = productFrame.locator('[data-testid="log-entry"]');
   const initialCount = await entries.count();
 
@@ -35,84 +103,9 @@ export async function runWebSignedTest(
   console.log(`[signed] ${testId}: clicking run`);
   await btn.click();
 
-  const dialogController = new AbortController();
-  const dialogTask =
-    dialogs.length > 0
-      ? clickHostDialogs(hostPage, dialogs, 60_000, preClickDelayMs, dialogController.signal)
-      : Promise.resolve();
+  await answerHostDialogs(hostPage, dialogs);
 
-  const resultTask = waitForLogResult(entries, initialCount, testId, timeoutMs);
-  let result: 'success' | 'error';
-  try {
-    result = await Promise.race([resultTask, dialogTask.then(() => resultTask)]);
-  } finally {
-    dialogController.abort();
-    await dialogTask;
-  }
-  if (result === 'error') {
-    // Shows a dialog selector mismatch, where the signer signed but no Allow or Sign button was found.
-    const visibleButtons = await hostPage
-      .locator('button:visible')
-      .evaluateAll(els => els.map(e => e.textContent.trim().slice(0, 60)).filter(Boolean))
-      .catch(() => []);
-    console.log(`[signed] ${testId}: visible buttons on host: ${JSON.stringify(visibleButtons)}`);
-  }
-  return result;
-}
-
-/** Handles only the current test's declared reviews until its result or the existing dialog deadline. */
-async function clickHostDialogs(
-  page: Page,
-  dialogs: readonly HostDialogDecision[],
-  timeoutMs: number,
-  preClickDelayMs: number,
-  signal: AbortSignal,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  const seen = new Set<string>();
-  // Re-read cancellation after awaits rather than narrowing a mutable signal to false.
-  const stopped = (): boolean => signal.aborted;
-
-  while (!stopped() && Date.now() < deadline) {
-    let clickedThisPass = false;
-    for (const { title, button: name } of dialogs) {
-      const btn = page
-        .getByTestId('signing-modal')
-        .filter({ has: page.getByRole('heading', { name: title, exact: true }) })
-        .getByRole('button', { name, exact: true });
-      const visible = await btn.isVisible({ timeout: 250 }).catch(() => false);
-      if (!visible) {
-        continue;
-      }
-
-      if (preClickDelayMs > 0) {
-        console.log(`[signed] dialog "${name}" visible — pausing ${String(preClickDelayMs)}ms before click`);
-        await page.waitForTimeout(preClickDelayMs);
-      }
-      if (stopped()) {
-        return;
-      }
-      console.log(`[signed] dialog "${name}" — clicking`);
-      await btn.click({ timeout: 2_000 });
-      seen.add(`${title}: ${name}`);
-      clickedThisPass = true;
-      // Lets the modal close, or the next pass sees the same button.
-      await page.waitForTimeout(500);
-    }
-
-    if (!clickedThisPass) {
-      await page.waitForTimeout(500);
-    }
-  }
-
-  if (stopped()) {
-    return;
-  }
-  if (seen.size === 0) {
-    console.log(`[signed] no host dialog appeared (looked for: ${dialogs.map(({ title }) => title).join(', ')})`);
-  } else {
-    console.log(`[signed] dialog budget exhausted after seeing: ${[...seen].join(', ')}`);
-  }
+  return waitForLogResult(entries, initialCount, testId, timeoutMs);
 }
 
 async function waitForLogResult(
@@ -140,11 +133,7 @@ async function waitForLogResult(
 
   const status = await newest.getAttribute('data-status');
   if (status !== 'success') {
-    const msg = await newest
-      .locator('div.break-all')
-      .textContent()
-      .catch(() => '');
-    console.log(`[signed] ${testId}: ${(msg ?? '').slice(0, 300)}`);
+    console.log(`[signed] ${testId}: ${await entryText(newest)}`);
   }
   return status === 'success' ? 'success' : 'error';
 }

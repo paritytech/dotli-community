@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { defineConfig } from '@playwright/test';
-import { baseConfig } from '../playwright.base.config.js';
+import { baseConfig, previewServer } from '../playwright.base.config.js';
 
 const PORT = process.env['PERF_PORT'] ?? '5173';
 
@@ -16,10 +16,10 @@ export default defineConfig({
     baseURL: `http://browse.localhost:${PORT}`,
   },
   webServer: {
-    command: `PORT=${PORT} node ../../../../scripts/preview-server.ts`,
+    ...previewServer,
     url: `http://localhost:${PORT}`,
+    env: { PORT },
     reuseExistingServer: false,
-    timeout: 30_000,
   },
   reporter: [['list']],
 });

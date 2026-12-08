@@ -44,67 +44,79 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // dist/generated/host-callbacks.js
-var S, import_truapi, AccountAccessReview, AccountAliasReview, AuthState, ChatAuthorityReview, ContactSelection, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, HostChainEntry, HostChainSet, HostContactLookup, HostContactMatches, HostContactPick, HostContactsPick, HostScan, IdentityDisclosureReview, LoginFailureKind, MainPurseChatPaymentReview, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageFailure, NativeCoinageMemo, NativeCoinageOperation, NativeCoinagePaymentIntent, NativeCoinageRequest, NativeCoinageResponse, NativeCoinageScope, NativeCoinageTopUpOutcome, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PlacedAvatar, PlacedAvatars, PlacedContactLabel, PlacedContactLabels, PreimageSubmitReview, PresentedContactProfile, ProductContext, ProductExecutionKind, ProductSubtreeReview, ProfileDisclosureReview, ReceivingAuthority, ReceivingRegistration, ResourceAllocationReview, SessionUiInfo, SharedContactProfile, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, UserConfirmationReview;
+var S, import_truapi2, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, ChatAuthorityReview, ContactSelection, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostContactsPick, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, MainPurseChatPaymentReview, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageFailure, NativeCoinageMemo, NativeCoinageOperation, NativeCoinagePaymentIntent, NativeCoinageRequest, NativeCoinageResponse, NativeCoinageScope, NativeCoinageTopUpOutcome, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PlacedAvatar, PlacedAvatars, PlacedContactLabel, PlacedContactLabels, PreimageSubmitReview, PresentedContactProfile, ProductContext, ProductSubtreeReview, ProfileDisclosureReview, ReceivingAuthority, ReceivingRegistration, ResourceAllocationReview, SessionUiInfo, SharedContactProfile, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
 var init_host_callbacks = __esm({
   "dist/generated/host-callbacks.js"() {
     "use strict";
     S = __toESM(require("@parity/truapi/scale"), 1);
-    import_truapi = require("@parity/truapi");
-    AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: S.str, targetProductId: S.str }));
-    AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: S.str, context: import_truapi.ProductProofContext, ringLocation: import_truapi.RingLocation }));
+    import_truapi2 = require("@parity/truapi");
+    AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: import_truapi2.ProductId, targetProductId: import_truapi2.ProductId }));
+    AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, context: import_truapi2.ProductProofContext, ringLocation: import_truapi2.RingLocation }));
     AuthState = S.lazy(() => S.TaggedUnion({ Disconnected: S._void, Pairing: S.Struct({ deeplink: S.str }), Connected: SessionUiInfo, LoginFailed: S.Struct({ kind: LoginFailureKind, reason: S.str }), Authenticating: S._void }));
-    ChatAuthorityReview = S.lazy(() => S.Struct({ productId: S.str }));
-    ContactSelection = S.lazy(() => S.Struct({ selected: S.Vector(import_truapi.Bytes32) }));
-    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ productId: S.str, request: PermissionAuthorizationRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: S.str })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: S.str })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productId: S.str })], MainPurseCoinage: [13, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], NativeChatDevice: [14, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: S.str })], NativeChatFileChunk: [15, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: S.str, attachmentId: S.Bytes(32), chunkIndex: S.u32 })], NativeChatProducts: [16, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileDisclosure: [17, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileReferencesReceived: [18, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: S.str })], ProfilePersonalReferencesReceived: [19, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], NotificationReceiving: [20, S._void], HostChannelPeers: [22, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })] }));
-    CreateProofReview = S.lazy(() => S.Struct({ callingProductId: S.str, context: import_truapi.ProductProofContext, ringLocation: import_truapi.RingLocation, message: S.Bytes() }));
-    CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), payload: import_truapi.ProductAccountTxPayload }), LegacyAccount: import_truapi.LegacyAccountTxPayload }));
+    ChainExtensionVersion = S.lazy(() => S.Struct({ genesisHash: import_truapi2.Bytes32, extensionVersion: S.u8 }));
+    ChatAuthorityReview = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId }));
+    ContactSelection = S.lazy(() => S.Struct({ selected: S.Vector(import_truapi2.Bytes32) }));
+    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi2.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi2.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], MainPurseCoinage: [13, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })], NativeChatDevice: [23, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId })], NativeChatFileChunk: [24, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId, attachmentId: S.Bytes(32), chunkIndex: S.u32 })], NativeChatProducts: [25, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileDisclosure: [26, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], ProfileReferencesReceived: [27, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi2.ProductId })], ProfilePersonalReferencesReceived: [28, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], HostChannelPeers: [22, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], NotificationReceiving: [20, S._void] }));
+    CreateProofReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, context: import_truapi2.ProductProofContext, ringLocation: import_truapi2.RingLocation, message: S.Bytes() }));
+    CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), payload: import_truapi2.ProductAccountTxPayload }), LegacyAccount: S.Struct({ account: LegacySigningAccount, payload: import_truapi2.LegacyAccountTxPayload }) }));
     CrossProductSignatureKind = S.lazy(() => S.Status("Payload", "Transaction", "Raw", "StatementProof"));
     DevicePermissionStatus = S.lazy(() => S.Status("Granted", "Denied", "NotDetermined", "NotApplicable"));
     ExpandedCardFaceOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported"));
-    HostChainEntry = S.lazy(() => S.Struct({ identifier: import_truapi.ChainIdentifier, genesisHash: import_truapi.Bytes32 }));
-    HostChainSet = S.lazy(() => S.Struct({ network: S.str, chains: S.Vector(HostChainEntry) }));
-    HostContactLookup = S.lazy(() => S.Struct({ handleKey: import_truapi.Bytes32, handles: S.Vector(import_truapi.Bytes32) }));
-    HostContactMatches = S.lazy(() => S.Struct({ accounts: S.Vector(S.Option(import_truapi.Bytes32)) }));
-    HostContactPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ account: import_truapi.Bytes32 }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
-    HostContactsPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ accounts: S.Vector(import_truapi.Bytes32) }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
-    HostScan = S.lazy(() => S.TaggedUnion({ Scanned: S.Struct({ text: S.str, format: import_truapi.CodeFormat }), Dismissed: S._void, CameraUnavailable: S._void, NotVisible: S._void }));
-    IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: S.str }));
+    ExpandedCardTurnOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported", "NoBack"));
+    ExtensionVersionMap = S.lazy(() => S.Struct({ chains: S.Vector(ChainExtensionVersion) }));
+    FundingAmountIssue = S.lazy(() => S.TaggedUnion({ NotEnoughBalance: S._void, BelowMinimum: S.Struct({ min: S.u128 }), AboveMaximum: S.Struct({ max: S.u128 }) }));
+    FundingPresentOutcome = S.lazy(() => S.Status("Started", "Dismissed"));
+    FundingPresentation = S.lazy(() => S.Struct({ intent: S.str, direction: import_truapi2.FundingDirection, amount: S.Option(S.u128) }));
+    FundingQuoteList = S.lazy(() => S.Struct({ requestId: S.u64, rows: S.Vector(FundingQuoteRow), best: S.Option(import_truapi2.ProductId), refreshAtMs: S.u64, amount: S.u128, refusal: S.Option(FundingQuoteUnavailable), issue: S.Option(FundingAmountIssue), complete: S.bool }));
+    FundingQuoteRow = S.lazy(() => S.Struct({ providerId: import_truapi2.ProductId, state: FundingQuoteState }));
+    FundingQuoteState = S.lazy(() => S.TaggedUnion({ Pending: S._void, Quoted: S.Struct({ quote: import_truapi2.FundingQuote }), Unavailable: S.Struct({ reason: FundingQuoteUnavailable }) }));
+    FundingQuoteUnavailable = S.lazy(() => S.TaggedUnion({ Refused: S.Struct({ reason: import_truapi2.FundingQuoteRefusal }), Timeout: S._void }));
+    HostContactLookup = S.lazy(() => S.Struct({ handleKey: import_truapi2.Bytes32, handles: S.Vector(import_truapi2.Bytes32) }));
+    HostContactMatches = S.lazy(() => S.Struct({ accounts: S.Vector(S.Option(import_truapi2.Bytes32)) }));
+    HostContactPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ account: import_truapi2.Bytes32 }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
+    HostContactUsernames = S.lazy(() => S.TaggedUnion({ Listed: S.Struct({ usernames: S.Vector(S.str) }), Unsupported: S._void }));
+    HostContactsPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ accounts: S.Vector(import_truapi2.Bytes32) }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
+    HostScan = S.lazy(() => S.TaggedUnion({ Scanned: S.Struct({ text: S.str, format: import_truapi2.CodeFormat }), Dismissed: S._void, CameraUnavailable: S._void, NotVisible: S._void }));
+    IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId }));
+    LegacySigningAccount = S.lazy(() => S.TaggedUnion({ Identity: S._void, Product: import_truapi2.ProductAccountId }));
     LoginFailureKind = S.lazy(() => S.Status("NoFreeAllowanceSlots", "Other"));
     MainPurseChatPaymentReview = S.lazy(() => S.Struct({ callingProductId: S.str, recipientIdentity: S.Bytes(32), recipientUsername: S.Option(S.str), amountCents: S.u64, maxDebitCents: S.u64, genesisHash: S.Bytes(32), coinageInstanceId: S.Option(S.u32), operationId: S.Bytes(32) }));
-    NativeChatFileExportRequest = S.lazy(() => S.Struct({ productId: S.str, peerIdentity: S.Bytes(32), peerUsername: S.Option(S.str), metadata: import_truapi.HostNativeChatAttachmentMetadata }));
+    NativeChatFileExportRequest = S.lazy(() => S.Struct({ productId: S.str, peerIdentity: S.Bytes(32), peerUsername: S.Option(S.str), metadata: import_truapi2.HostNativeChatAttachmentMetadata }));
     NativeChatFilePickRequest = S.lazy(() => S.Struct({ productId: S.str, peerIdentity: S.Bytes(32), peerUsername: S.Option(S.str), maxFiles: S.u32 }));
-    NativeChatPickedFile = S.lazy(() => S.Struct({ sourceId: S.str, metadata: import_truapi.HostNativeChatAttachmentMetadata }));
+    NativeChatPickedFile = S.lazy(() => S.Struct({ sourceId: S.str, metadata: import_truapi2.HostNativeChatAttachmentMetadata }));
     NativeCoinageFailure = S.lazy(() => S.Status("Unavailable", "InvalidRequest", "InvalidSource", "OperationConflict", "OperationNotFound", "InsufficientBalance", "UserRejected"));
     NativeCoinageMemo = S.lazy(() => S.Struct({ secretKeys: S.Vector(S.Bytes()), totalValueRaw: S.str }));
     NativeCoinageOperation = S.lazy(() => S.TaggedUnion({ Denomination: S._void, PreparePayment: S.Struct({ intent: NativeCoinagePaymentIntent }), CommitHandoff: S.Struct({ productId: S.str, operationId: S.Bytes(32) }), Views: S.Struct({ productId: S.str }), PendingHandoffs: S.Struct({ productId: S.str, acceptedOperations: S.Vector(S.Bytes(32)) }), ReadHandoff: S.Struct({ productId: S.str, operationId: S.Bytes(32) }), NoteDelivery: S.Struct({ productId: S.str, operationId: S.Bytes(32) }), Reconcile: S._void, TopUp: S.Struct({ productId: S.str, operationId: S.Bytes(32), minimumAmountRaw: S.str, secretKeys: S.Vector(S.Bytes()) }) }));
     NativeCoinagePaymentIntent = S.lazy(() => S.Struct({ operationId: S.Bytes(32), productId: S.str, requestId: S.str, peerIdentity: S.Bytes(32), recipientUsername: S.Option(S.str), amountCents: S.u64 }));
     NativeCoinageRequest = S.lazy(() => S.Struct({ scope: NativeCoinageScope, operation: NativeCoinageOperation }));
-    NativeCoinageResponse = S.lazy(() => S.TaggedUnion({ Denomination: S.Struct({ centsUnitRaw: S.str }), Prepared: S.Struct({ payment: import_truapi.HostNativeChatPayment, memo: S.Option(NativeCoinageMemo) }), Payments: S.Struct({ payments: S.Vector(import_truapi.HostNativeChatPayment) }), TopUp: S.Struct({ outcome: NativeCoinageTopUpOutcome }), Done: S._void, Failed: S.Struct({ reason: NativeCoinageFailure }) }));
+    NativeCoinageResponse = S.lazy(() => S.TaggedUnion({ Denomination: S.Struct({ centsUnitRaw: S.str }), Prepared: S.Struct({ payment: import_truapi2.HostNativeChatPayment, memo: S.Option(NativeCoinageMemo) }), Payments: S.Struct({ payments: S.Vector(import_truapi2.HostNativeChatPayment) }), TopUp: S.Struct({ outcome: NativeCoinageTopUpOutcome }), Done: S._void, Failed: S.Struct({ reason: NativeCoinageFailure }) }));
     NativeCoinageScope = S.lazy(() => S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), coinageInstanceId: S.Option(S.u32) }));
     NativeCoinageTopUpOutcome = S.lazy(() => S.TaggedUnion({ Cleared: S._void, Partial: S.Struct({ creditedAmountRaw: S.str }), Pending: S._void, NotClaimed: S._void }));
-    PermissionAuthorizationRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi.HostDevicePermissionRequest, Remote: import_truapi.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ targetProductId: S.str }), ChatAuthority: S._void, StatementStoreAllowance: S.Struct({ derivationIndex: S.Option(import_truapi.DerivationIndex) }), ProfileDisclosure: S._void, CrossProductSignature: S.Struct({ targetProductId: S.str, kind: CrossProductSignatureKind }) }));
+    NftPurseDrainDestination = S.lazy(() => S.TaggedUnion({ Purse: S.Struct({ purse: S.u32 }), ExternalKey: S.Struct({ key: import_truapi2.Bytes32 }), Cheque: S._void, Refund: S._void }));
+    NftPurseDrainReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, fromPurse: S.u32, owner: import_truapi2.NftPurseOwner, itemCount: S.u32, destination: NftPurseDrainDestination }));
+    PermissionAuthorizationRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi2.HostDevicePermissionRequest], Remote: [1, import_truapi2.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ targetProductId: import_truapi2.ProductId })], CrossProductSignature: [4, S.Struct({ targetProductId: import_truapi2.ProductId, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi2.DerivationIndex) })], ProfileDisclosure: [6, S._void] }));
     PermissionAuthorizationStatus = S.lazy(() => S.Status("NotDetermined", "Denied", "Authorized"));
     PermissionDecision = S.lazy(() => S.Status("AllowOnce", "AllowAlways", "Deny"));
-    PlacedAvatar = S.lazy(() => S.Struct({ slot: S.u32, rect: import_truapi.AvatarRect, clip: import_truapi.AvatarRect, reference: S.str, sharedAt: S.u64 }));
+    PlacedAvatar = S.lazy(() => S.Struct({ slot: S.u32, rect: import_truapi2.AvatarRect, clip: import_truapi2.AvatarRect, reference: S.str, sharedAt: S.u64 }));
     PlacedAvatars = S.lazy(() => S.Struct({ surfaceWidth: S.u32, surfaceHeight: S.u32, avatars: S.Vector(PlacedAvatar) }));
-    PlacedContactLabel = S.lazy(() => S.Struct({ slot: S.u32, account: import_truapi.Bytes32, rect: import_truapi.AvatarRect, clip: import_truapi.AvatarRect }));
+    PlacedContactLabel = S.lazy(() => S.Struct({ slot: S.u32, account: import_truapi2.Bytes32, rect: import_truapi2.AvatarRect, clip: import_truapi2.AvatarRect }));
     PlacedContactLabels = S.lazy(() => S.Struct({ surfaceWidth: S.u32, surfaceHeight: S.u32, labels: S.Vector(PlacedContactLabel) }));
     PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64 }));
     PresentedContactProfile = S.lazy(() => S.Struct({ shared: S.Option(SharedContactProfile), peerIdentity: S.Bytes(32), username: S.Option(S.str) }));
-    ProductContext = S.lazy(() => S.Struct({ productId: S.str, executionKind: ProductExecutionKind }));
-    ProductExecutionKind = S.lazy(() => S.Status("App", "Widget", "Worker"));
-    ProductSubtreeReview = S.lazy(() => S.Struct({ productId: S.str }));
-    ProfileDisclosureReview = S.lazy(() => S.Struct({ productId: S.str }));
+    ProductContext = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId, executionKind: import_truapi2.ExecutableKind }));
+    ProductSubtreeReview = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId }));
+    ProfileDisclosureReview = S.lazy(() => S.Struct({ productId: import_truapi2.ProductId }));
     ReceivingAuthority = S.lazy(() => S.Struct({ productId: S.str, account: S.str, environment: S.str, artifact: S.str, genesis: S.str, generation: S.u64, osPermission: S.bool, transportReady: S.bool }));
-    ReceivingRegistration = S.lazy(() => S.Struct({ authority: ReceivingAuthority, revision: S.u64, enabled: S.bool, watches: S.Vector(import_truapi.ReceivingWatch), syncPending: S.bool }));
-    ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: S.str, resources: S.Vector(import_truapi.AllocatableResource) }));
-    SessionUiInfo = S.lazy(() => S.Struct({ publicKey: import_truapi.Bytes32, identityAccountId: S.Option(import_truapi.Bytes32), chatPublicKey: S.Option(import_truapi.Bytes32), deviceEncPublicKey: S.Option(import_truapi.Bytes32), peerStatementAccountId: S.Option(import_truapi.Bytes32), deviceStatementAccountId: S.Option(import_truapi.Bytes32), liteUsername: S.Option(S.str), fullUsername: S.Option(S.str) }));
+    ReceivingRegistration = S.lazy(() => S.Struct({ authority: ReceivingAuthority, revision: S.u64, enabled: S.bool, watches: S.Vector(import_truapi2.ReceivingWatch), syncPending: S.bool }));
+    ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, resources: S.Vector(import_truapi2.AllocatableResource) }));
+    SessionUiInfo = S.lazy(() => S.Struct({ publicKey: import_truapi2.Bytes32, identityAccountId: S.Option(import_truapi2.Bytes32), chatPublicKey: S.Option(import_truapi2.Bytes32), peerDeviceEncPublicKey: S.Option(import_truapi2.Bytes32), peerStatementAccountId: S.Option(import_truapi2.Bytes32), deviceStatementAccountId: S.Option(import_truapi2.Bytes32), deviceEncPublicKey: S.Option(import_truapi2.Bytes32), liteUsername: S.Option(S.str), fullUsername: S.Option(S.str) }));
     SharedContactProfile = S.lazy(() => S.Struct({ reference: S.str, sharedAt: S.u64 }));
-    SignPayloadReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), request: import_truapi.HostSignPayloadRequest }), LegacyAccount: import_truapi.HostSignPayloadWithLegacyAccountRequest }));
-    SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(S.str), request: import_truapi.HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ request: import_truapi.HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
-    SignVrfReview = S.lazy(() => S.Struct({ callingProductId: S.str, request: import_truapi.HostAccountSignVrfRequest }));
-    StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(S.str), account: import_truapi.ProductAccountId, payload: S.Bytes() }));
-    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, ChatAuthority: ChatAuthorityReview, MainPurseChatPayment: MainPurseChatPaymentReview, ProfileDisclosure: ProfileDisclosureReview }));
+    SignPayloadReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), request: import_truapi2.HostSignPayloadRequest }), LegacyAccount: S.Struct({ account: import_truapi2.ProductAccountId, request: import_truapi2.HostSignPayloadWithLegacyAccountRequest }) }));
+    SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), request: import_truapi2.HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ account: LegacySigningAccount, request: import_truapi2.HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
+    SignVrfReview = S.lazy(() => S.Struct({ callingProductId: import_truapi2.ProductId, request: import_truapi2.HostAccountSignVrfRequest }));
+    StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), account: import_truapi2.ProductAccountId, payload: S.Bytes() }));
+    StoredPermissionRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi2.HostDevicePermissionRequest], Remote: [1, import_truapi2.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ target: S.str })], CrossProductSignature: [4, S.Struct({ target: S.str, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi2.DerivationIndex) })], ProfileDisclosure: [6, S._void] }));
+    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, ChatAuthority: ChatAuthorityReview, MainPurseChatPayment: MainPurseChatPaymentReview, ProfileDisclosure: ProfileDisclosureReview }));
   }
 });
 
@@ -129,9 +141,12 @@ var init_error = __esm({
 function contactsHostAdapter(host) {
   if (host === void 0)
     return void 0;
+  if (typeof host.pickContact === "function" && typeof host.contactUsernames === "function" && typeof host.pickContacts === "function" && typeof host.placeContactLabels === "function")
+    return host;
   return {
     contacts: (lookup) => host.contacts(lookup),
     pickContact: (product) => host.pickContact?.(product) ?? Promise.resolve({ tag: "Unsupported" }),
+    contactUsernames: (product) => host.contactUsernames?.(product) ?? Promise.resolve({ tag: "Unsupported" }),
     pickContacts: (product, selection) => host.pickContacts?.(product, selection) ?? Promise.resolve({ tag: "Unsupported" }),
     placeContactLabels: (product, placed) => host.placeContactLabels?.(product, placed) ?? Promise.resolve(false)
   };
@@ -200,6 +215,24 @@ function driveResultStream(stream, sendItem, sendError) {
 }
 function chainConnectAdapter(host) {
   return async (genesisHash, onResponse, onClosed) => rpcConnectionAdapter(await host.connect((0, import_scale.hexToBytes)(genesisHash)), onResponse, onClosed);
+}
+function notificationsHostAdapter(host) {
+  const unsupportedReceiving = async () => {
+    throw new Error("background receiving unsupported");
+  };
+  const unsupportedActivation = async () => {
+    throw new Error("notification activation is unsupported");
+  };
+  return {
+    pushNotification: (notification) => host.pushNotification(notification),
+    cancelNotification: async (id) => host.cancelNotification?.(id),
+    receiverAuthority: async (productId) => host.receiverAuthority?.(productId),
+    receiverConsent: (authority, watches) => host.receiverConsent?.(authority, watches) ?? unsupportedReceiving(),
+    receiverChanged: () => host.receiverChanged?.() ?? unsupportedReceiving(),
+    receiverCommand: async (productId, action, payload) => host.receiverCommand?.(productId, action, payload),
+    activationEvents: () => host.activationEvents?.() ?? unsupportedActivation(),
+    acknowledgeActivation: (request) => host.acknowledgeActivation?.(request) ?? unsupportedActivation()
+  };
 }
 function coinageWalletHostAdapter(host) {
   if (host === void 0)
@@ -353,15 +386,16 @@ function createWasmRawCallbacks(callbacks) {
   const scanner = callbacks.scanner;
   const hop = callbacks.hop ?? unavailableHopProvider;
   const nativeChatFiles = callbacks.nativeChatFiles ?? unavailableNativeChatFilesHost;
+  const notifications = notificationsHostAdapter(callbacks.notifications);
   return {
     authStateChanged: async (state) => await callbacks.auth.authStateChanged(AuthState.dec(state)),
     chainConnect: chainConnectAdapter(callbacks.chain),
     ...chat ? {
-      createChatRoom: async (product, request) => import_truapi2.HostChatCreateRoomResponse.enc(await chat.createChatRoom(ProductContext.dec(product), import_truapi2.HostChatCreateRoomRequest.dec(request))),
-      registerChatBot: async (product, request) => import_truapi2.HostChatRegisterBotResponse.enc(await chat.registerChatBot(ProductContext.dec(product), import_truapi2.HostChatRegisterBotRequest.dec(request))),
-      postChatMessage: async (product, request) => import_truapi2.HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), import_truapi2.HostChatPostMessageRequest.dec(request))),
-      setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), import_truapi2.HostChatSetRoomFooterRequest.dec(request)),
-      subscribeChatRooms: (product, sendItem, sendError) => driveResultStream(chat.subscribeChatRooms(ProductContext.dec(product)), (item) => sendItem(import_truapi2.HostChatListSubscribeItem.enc(item)), sendError)
+      createChatRoom: async (product, roomId, request) => import_truapi3.ChatRoomRegistrationStatus.enc(await chat.createChatRoom(ProductContext.dec(product), roomId, import_truapi3.HostChatCreateRoomRequest.dec(request))),
+      registerChatBot: async (product, request) => import_truapi3.HostChatRegisterBotResponse.enc(await chat.registerChatBot(ProductContext.dec(product), import_truapi3.HostChatRegisterBotRequest.dec(request))),
+      postChatMessage: async (product, request) => import_truapi3.HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), import_truapi3.HostChatPostMessageRequest.dec(request))),
+      setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), import_truapi3.HostChatSetRoomFooterRequest.dec(request)),
+      subscribeChatRooms: (product, sendItem, sendError) => driveResultStream(chat.subscribeChatRooms(ProductContext.dec(product)), (item) => sendItem(import_truapi3.HostChatListSubscribeItem.enc(item)), sendError)
     } : {},
     ...coinageWallet ? {
       nativeCoinage: async (request) => NativeCoinageResponse.enc(await coinageWallet.nativeCoinage(NativeCoinageRequest.dec(request)))
@@ -369,14 +403,15 @@ function createWasmRawCallbacks(callbacks) {
     ...contacts ? {
       contacts: async (lookup) => HostContactMatches.enc(await contacts.contacts(HostContactLookup.dec(lookup))),
       pickContact: async (product) => HostContactPick.enc(await contacts.pickContact(ProductContext.dec(product))),
+      contactUsernames: async (product) => HostContactUsernames.enc(await contacts.contactUsernames(ProductContext.dec(product))),
       pickContacts: async (product, selection) => HostContactsPick.enc(await contacts.pickContacts(ProductContext.dec(product), ContactSelection.dec(selection))),
       placeContactLabels: async (product, placed) => await contacts.placeContactLabels(ProductContext.dec(product), PlacedContactLabels.dec(placed))
     } : {},
     readCoreStorage: async (key) => await callbacks.coreStorage.readCoreStorage(CoreStorageKey.dec(key)),
     writeCoreStorage: async (key, value) => await callbacks.coreStorage.writeCoreStorage(CoreStorageKey.dec(key), value),
     clearCoreStorage: async (key) => await callbacks.coreStorage.clearCoreStorage(CoreStorageKey.dec(key)),
-    featureSupported: async (request) => import_truapi2.HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(import_truapi2.HostFeatureSupportedRequest.dec(request))),
-    supportedChains: async () => HostChainSet.enc(await callbacks.features.supportedChains()),
+    transactionExtensionVersions: async () => ExtensionVersionMap.enc(await callbacks.extrinsicVersion.transactionExtensionVersions()),
+    featureSupported: async (request) => import_truapi3.HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(import_truapi3.HostFeatureSupportedRequest.dec(request))),
     ...game ? {
       scheduleGameReminder: async (product, startsAt) => await game.scheduleGameReminder(ProductContext.dec(product), startsAt),
       cancelGameReminder: async (product) => await game.cancelGameReminder(ProductContext.dec(product))
@@ -386,8 +421,8 @@ function createWasmRawCallbacks(callbacks) {
     ...identityBackend ? {
       identityUsernameCandidates: async (username, peopleChainGenesisHash) => identityUsernameCandidatesResultCodec.enc(await identityBackend.identityUsernameCandidates(username, peopleChainGenesisHash))
     } : {},
-    subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(import_truapi2.HostLocaleSubscribeItem.enc(item)), sendError),
-    localizeTimestamps: async (request) => import_truapi2.HostLocaleLocalizeTimestampsResponse.enc(await callbacks.locale.localizeTimestamps(import_truapi2.HostLocaleLocalizeTimestampsRequest.dec(request))),
+    subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(import_truapi3.HostLocaleSubscribeItem.enc(item)), sendError),
+    localizeTimestamps: async (request) => import_truapi3.HostLocaleLocalizeTimestampsResponse.enc(await callbacks.locale.localizeTimestamps(import_truapi3.HostLocaleLocalizeTimestampsRequest.dec(request))),
     pickChatFiles: async (request) => pickChatFilesResultCodec.enc(await nativeChatFiles.pickChatFiles(NativeChatFilePickRequest.dec(request))),
     readChatFile: async (sourceId, offset, length) => await nativeChatFiles.readChatFile(sourceId, offset, length),
     releaseChatFile: async (sourceId) => await nativeChatFiles.releaseChatFile(sourceId),
@@ -396,52 +431,53 @@ function createWasmRawCallbacks(callbacks) {
     finishChatFileExport: async (exportId) => await nativeChatFiles.finishChatFileExport(exportId),
     cancelChatFileExport: async (exportId) => await nativeChatFiles.cancelChatFileExport(exportId),
     navigateTo: async (url) => await callbacks.navigation.navigateTo(url),
-    pushNotification: async (notification) => import_truapi2.HostPushNotificationResponse.enc(await callbacks.notifications.pushNotification(import_truapi2.HostPushNotificationRequest.dec(notification))),
-    cancelNotification: async (id) => await callbacks.notifications.cancelNotification(id),
+    pushNotification: async (notification) => import_truapi3.HostPushNotificationResponse.enc(await notifications.pushNotification(import_truapi3.HostPushNotificationRequest.dec(notification))),
+    cancelNotification: async (id) => await notifications.cancelNotification(id),
     receiverAuthority: async (productId) => {
-      const value = await callbacks.notifications.receiverAuthority(productId);
+      const value = await notifications.receiverAuthority(productId);
       return value == null ? void 0 : ReceivingAuthority.enc(value);
     },
-    receiverConsent: async (authority, watches) => await callbacks.notifications.receiverConsent(ReceivingAuthority.dec(authority), S2.Vector(import_truapi2.ReceivingWatch).dec(watches)),
-    receiverChanged: async () => await callbacks.notifications.receiverChanged(),
-    receiverCommand: async (productId, action, payload) => await callbacks.notifications.receiverCommand(productId, action, payload),
-    activationEvents: async () => import_truapi2.NotificationActivations.enc(await callbacks.notifications.activationEvents()),
-    acknowledgeActivation: async (request) => await callbacks.notifications.acknowledgeActivation(import_truapi2.NotificationActivationAcknowledgeRequest.dec(request)),
+    receiverConsent: async (authority, watches) => await notifications.receiverConsent(ReceivingAuthority.dec(authority), S2.Vector(import_truapi3.ReceivingWatch).dec(watches)),
+    receiverChanged: async () => await notifications.receiverChanged(),
+    receiverCommand: async (productId, action, payload) => await notifications.receiverCommand(productId, action, payload),
+    activationEvents: async () => import_truapi3.NotificationActivations.enc(await notifications.activationEvents()),
+    acknowledgeActivation: async (request) => await notifications.acknowledgeActivation(import_truapi3.NotificationActivationAcknowledgeRequest.dec(request)),
     ...permissionStatus ? {
-      devicePermissionStatus: async (request) => DevicePermissionStatus.enc(await permissionStatus.devicePermissionStatus(import_truapi2.HostDevicePermissionRequest.dec(request)))
+      devicePermissionStatus: async (request) => DevicePermissionStatus.enc(await permissionStatus.devicePermissionStatus(import_truapi3.HostDevicePermissionRequest.dec(request)))
     } : {},
-    devicePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.devicePermission(ProductContext.dec(product), import_truapi2.HostDevicePermissionRequest.dec(request))),
-    remotePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.remotePermission(ProductContext.dec(product), import_truapi2.RemotePermissionRequest.dec(request))),
+    devicePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.devicePermission(ProductContext.dec(product), import_truapi3.HostDevicePermissionRequest.dec(request))),
+    remotePermission: async (product, request) => PermissionDecision.enc(await callbacks.permissions.remotePermission(ProductContext.dec(product), import_truapi3.RemotePermissionRequest.dec(request))),
     ...pocket ? {
-      subscribePocketCards: (product, sendItem, sendError) => driveResultStream(pocket.subscribePocketCards(ProductContext.dec(product)), (item) => sendItem(import_truapi2.HostPocketListSubscribeItem.enc(item)), sendError),
-      removePocketCard: async (product, request) => await pocket.removePocketCard(ProductContext.dec(product), import_truapi2.HostPocketRemoveCardRequest.dec(request))
+      subscribePocketCards: (product, sendItem, sendError) => driveResultStream(pocket.subscribePocketCards(ProductContext.dec(product)), (item) => sendItem(import_truapi3.HostPocketListSubscribeItem.enc(item)), sendError),
+      removePocketCard: async (product, request) => await pocket.removePocketCard(ProductContext.dec(product), import_truapi3.HostPocketRemoveCardRequest.dec(request))
     } : {},
     lookupPreimage: (key, sendItem, sendError) => driveResultStream(callbacks.preimage.lookupPreimage(key), sendItem, sendError),
-    beginOperation: async (product, label) => import_truapi2.HostWorkerBeginOperationResponse.enc(await callbacks.productOperations.beginOperation(ProductContext.dec(product), label)),
+    beginOperation: async (product, label) => import_truapi3.HostWorkerBeginOperationResponse.enc(await callbacks.productOperations.beginOperation(ProductContext.dec(product), label)),
     endOperation: async (product, id) => await callbacks.productOperations.endOperation(ProductContext.dec(product), id),
     read: async (key) => await callbacks.productStorage.read(key),
     write: async (key, value) => await callbacks.productStorage.write(key, value),
     clear: async (key) => await callbacks.productStorage.clear(key),
-    subscribeStorage: (key, sendItem, sendError) => driveResultStream(callbacks.productStorage.subscribeStorage(key), (item) => sendItem(import_truapi2.HostLocalStorageChangeItem.enc(item)), sendError),
+    clearProduct: async (productId) => await callbacks.productStorage.clearProduct(productId),
+    subscribeStorage: (key, sendItem, sendError) => driveResultStream(callbacks.productStorage.subscribeStorage(key), (item) => sendItem(import_truapi3.HostLocalStorageChangeItem.enc(item)), sendError),
     ...profile ? {
-      presentProfile: async (product, request) => await profile.presentProfile(ProductContext.dec(product), import_truapi2.HostProfilePresentRequest.dec(request)),
+      presentProfile: async (product, request) => await profile.presentProfile(ProductContext.dec(product), import_truapi3.HostProfilePresentRequest.dec(request)),
       presentContactProfile: async (product, presented) => await profile.presentContactProfile(ProductContext.dec(product), PresentedContactProfile.dec(presented)),
       placeContactAvatars: async (product, placed) => await profile.placeContactAvatars(ProductContext.dec(product), PlacedAvatars.dec(placed))
     } : {},
     ...scanner ? {
-      scanCode: async (product, request) => HostScan.enc(await scanner.scanCode(ProductContext.dec(product), import_truapi2.HostScannerScanRequest.dec(request)))
+      scanCode: async (product, request) => HostScan.enc(await scanner.scanCode(ProductContext.dec(product), import_truapi3.HostScannerScanRequest.dec(request)))
     } : {},
-    subscribeTheme: (sendItem, sendError) => driveResultStream(callbacks.theme.subscribeTheme(), (item) => sendItem(import_truapi2.HostThemeSubscribeItem.enc(item)), sendError),
+    subscribeTheme: (sendItem, sendError) => driveResultStream(callbacks.theme.subscribeTheme(), (item) => sendItem(import_truapi3.HostThemeSubscribeItem.enc(item)), sendError),
     confirmPermission: async (review) => PermissionDecision.enc(await callbacks.userConfirmation.confirmPermission(UserConfirmationReview.dec(review))),
     confirmUserAction: async (review) => await callbacks.userConfirmation.confirmUserAction(UserConfirmationReview.dec(review))
   };
 }
-var S2, import_truapi2, allowedHopEndpointsResultCodec, identityUsernameCandidatesResultCodec, pickChatFilesResultCodec;
+var S2, import_truapi3, allowedHopEndpointsResultCodec, identityUsernameCandidatesResultCodec, pickChatFilesResultCodec;
 var init_host_callbacks_adapter = __esm({
   "dist/generated/host-callbacks-adapter.js"() {
     "use strict";
     S2 = __toESM(require("@parity/truapi/scale"), 1);
-    import_truapi2 = require("@parity/truapi");
+    import_truapi3 = require("@parity/truapi");
     init_host_callbacks();
     init_adapter_support();
     allowedHopEndpointsResultCodec = S2.Vector(S2.str);
@@ -961,9 +997,116 @@ __export(host_page_exports, {
   startTestHost: () => startTestHost
 });
 module.exports = __toCommonJS(host_page_exports);
-var import_truapi6 = require("@parity/truapi");
+var import_truapi8 = require("@parity/truapi");
+
+// dist/testing/login-requests.js
+var import_truapi = require("@parity/truapi");
+var import_wire_table = require("@parity/truapi/wire-table");
+var LoginResult = import_truapi.scale.Result(import_truapi.VersionedHostRequestLoginResponse, import_truapi.scale.CallError(import_truapi.VersionedHostRequestLoginError));
+function loginFrameId(frame, messageType) {
+  const message = (0, import_truapi.decodeWireMessage)(frame);
+  if (message.isErr())
+    return void 0;
+  const { requestId, payload } = message.value;
+  return payload.traitId === import_wire_table.ACCOUNT_REQUEST_LOGIN.trait && payload.methodId === import_wire_table.ACCOUNT_REQUEST_LOGIN.method && payload.messageType === messageType ? requestId : void 0;
+}
+function loginRequestId(frame) {
+  const requestId = loginFrameId(frame, import_truapi.MESSAGE_TYPE_REQUEST);
+  if (requestId === void 0)
+    return void 0;
+  try {
+    const { payload } = (0, import_truapi.decodeWireMessage)(frame)._unsafeUnwrap();
+    const request = import_truapi.VersionedHostRequestLoginRequest.dec(payload.value);
+    return request.tag === "V1" ? requestId : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function loginCancelId(frame) {
+  return loginFrameId(frame, import_truapi.MESSAGE_TYPE_CANCEL);
+}
+function loginResponse(requestId, response) {
+  const frame = (0, import_truapi.encodeWireMessage)({
+    requestId,
+    payload: {
+      traitId: import_wire_table.ACCOUNT_REQUEST_LOGIN.trait,
+      methodId: import_wire_table.ACCOUNT_REQUEST_LOGIN.method,
+      messageType: import_truapi.MESSAGE_TYPE_RESPONSE,
+      value: LoginResult.enc(response === "Cancelled" ? { success: false, value: { tag: "Cancelled" } } : { success: true, value: { tag: "V1", value: response } })
+    }
+  });
+  if (frame.isErr())
+    throw frame.error;
+  return frame.value;
+}
+function createLoginRequests(host) {
+  let answer;
+  let signingIn;
+  const pending = /* @__PURE__ */ new Map();
+  const unknownAccount = (account) => `no account "${account}" on this host; have ${host.accounts().join(", ")}`;
+  return {
+    set(behavior, account) {
+      if (behavior !== "success" && behavior !== "reject") {
+        throw new Error(`testHost.setLoginBehavior takes "success" or "reject", got ${JSON.stringify(behavior)}. Whether the host starts signed in is the \`loginBehavior: "auto" | "manual"\` fixture option.`);
+      }
+      if (account !== void 0 && !host.accounts().includes(account)) {
+        throw new Error(unknownAccount(account));
+      }
+      answer = { behavior, account };
+    },
+    clear() {
+      answer = void 0;
+    },
+    handle(frame, reply) {
+      if (pending.size > 0) {
+        const withdrawn = loginCancelId(frame);
+        const withdraw = withdrawn === void 0 ? void 0 : pending.get(withdrawn);
+        if (withdraw) {
+          withdraw();
+          return true;
+        }
+      }
+      if (!answer || host.signedIn())
+        return false;
+      const requestId = loginRequestId(frame);
+      if (requestId === void 0)
+        return false;
+      if (answer.behavior === "reject") {
+        reply(loginResponse(requestId, "Rejected"));
+        return true;
+      }
+      const account = answer.account ?? host.accounts()[0];
+      if (account === void 0 || !host.accounts().includes(account)) {
+        console.error("test host could not answer a login request:", account === void 0 ? "it has no accounts" : unknownAccount(account));
+        reply(loginResponse(requestId, "Rejected"));
+        return true;
+      }
+      const owner = signingIn === void 0;
+      signingIn ??= host.signIn(account).finally(() => {
+        signingIn = void 0;
+      });
+      let answered = false;
+      const settle = (response) => {
+        if (answered)
+          return;
+        answered = true;
+        pending.delete(requestId);
+        reply(loginResponse(requestId, response));
+      };
+      pending.set(requestId, () => settle("Cancelled"));
+      signingIn.then(() => settle(owner ? "Success" : "AlreadyConnected"), (error) => {
+        console.error("test host could not sign in for a login request", error);
+        settle("Rejected");
+      });
+      return true;
+    },
+    settled: () => (signingIn ?? Promise.resolve()).catch(() => {
+    })
+  };
+}
 
 // dist/web/create-iframe-host.js
+var MAX_PENDING_OFFERS = 16;
 var DEFAULT_IFRAME_SANDBOX = "allow-forms allow-same-origin allow-scripts";
 function sandboxCreatesOpaqueOrigin(sandbox) {
   return !sandbox.toLowerCase().split(/\s+/).includes("allow-same-origin");
@@ -984,11 +1127,14 @@ function resolveAllowedOrigin(iframeUrl, allowedOrigin) {
 }
 function createIframeHost(options) {
   const { iframeUrl, container, onPort, allowedOrigin, allow, sandbox = DEFAULT_IFRAME_SANDBOX } = options;
-  const channel = new MessageChannel();
-  const hostPort = channel.port1;
-  const productPort = channel.port2;
   const targetOrigin = resolveAllowedOrigin(iframeUrl, allowedOrigin);
-  onPort(hostPort);
+  const first = new MessageChannel();
+  let current = {
+    port: first.port1
+  };
+  current.retire = teardownOf(onPort(first.port1));
+  let firstProductPort = first.port2;
+  const offers = /* @__PURE__ */ new Set();
   const iframe = document.createElement("iframe");
   iframe.style.width = "100%";
   iframe.style.height = "100%";
@@ -1003,17 +1149,46 @@ function createIframeHost(options) {
   iframe.src = iframeUrl;
   const acceptsOpaqueOrigin = sandboxCreatesOpaqueOrigin(sandbox);
   const initTargetOrigin = acceptsOpaqueOrigin ? "*" : targetOrigin;
-  let initSent = false;
-  const sendInit = () => {
-    if (initSent)
-      return;
-    const contentWindow = iframe.contentWindow;
-    if (!contentWindow)
-      return;
-    initSent = true;
-    contentWindow.postMessage({ type: "truapi-init" }, initTargetOrigin, [
-      productPort
-    ]);
+  const sendInit = (productPort) => {
+    iframe.contentWindow?.postMessage({ type: "truapi-init" }, initTargetOrigin, [productPort]);
+  };
+  const offer = () => {
+    for (const oldest of offers) {
+      if (offers.size < MAX_PENDING_OFFERS)
+        break;
+      offers.delete(oldest);
+      oldest.channel.port1.close();
+    }
+    const channel = new MessageChannel();
+    const pending = { channel };
+    offers.add(pending);
+    pending.channel.port1.onmessage = (event) => {
+      promote(pending, event.data);
+    };
+    sendInit(channel.port2);
+  };
+  const promote = (pending, firstFrame) => {
+    for (const older of offers) {
+      offers.delete(older);
+      if (older === pending)
+        break;
+      older.channel.port1.close();
+    }
+    retire(current);
+    const relay = new MessageChannel();
+    const productSide = pending.channel.port1;
+    productSide.onmessage = (event) => {
+      relay.port2.postMessage(event.data);
+    };
+    relay.port2.onmessage = (event) => {
+      productSide.postMessage(event.data);
+    };
+    relay.port2.postMessage(firstFrame);
+    current = {
+      port: relay.port1,
+      relay: { productSide, hostSide: relay.port2 }
+    };
+    current.retire = teardownOf(onPort(relay.port1));
   };
   const onWindowMessage = (event) => {
     if (event.source !== iframe.contentWindow)
@@ -1021,8 +1196,13 @@ function createIframeHost(options) {
     if (event.origin !== targetOrigin && !(acceptsOpaqueOrigin && event.origin === "null")) {
       return;
     }
-    if (event.data?.type === "truapi-ready") {
-      sendInit();
+    if (event.data?.type !== "truapi-ready")
+      return;
+    if (firstProductPort) {
+      sendInit(firstProductPort);
+      firstProductPort = void 0;
+    } else if (!acceptsOpaqueOrigin) {
+      offer();
     }
   };
   window.addEventListener("message", onWindowMessage);
@@ -1031,21 +1211,38 @@ function createIframeHost(options) {
     iframe,
     dispose() {
       window.removeEventListener("message", onWindowMessage);
-      try {
-        hostPort.close();
-      } catch {
-      }
-      try {
-        productPort.close();
-      } catch {
-      }
+      for (const pending of offers)
+        pending.channel.port1.close();
+      offers.clear();
+      retire(current);
+      firstProductPort?.close();
       iframe.remove();
     }
   };
 }
+function teardownOf(value) {
+  return typeof value === "function" ? value : void 0;
+}
+function retire(connection) {
+  try {
+    connection.retire?.();
+  } catch (error) {
+    console.error("createIframeHost: onPort teardown threw", error);
+  }
+  for (const port of [
+    connection.port,
+    connection.relay?.productSide,
+    connection.relay?.hostSide
+  ]) {
+    try {
+      port?.close();
+    } catch {
+    }
+  }
+}
 
 // dist/web/create-worker-host-runtime.js
-var import_truapi3 = require("@parity/truapi");
+var import_truapi4 = require("@parity/truapi");
 init_host_callbacks();
 init_host_callbacks_adapter();
 
@@ -1865,6 +2062,7 @@ var nextSessionChatIdentityKeyRequestId = 0;
 var nextDeviceStatementKeyRequestId = 0;
 var nextDeviceEncryptionKeyRequestId = 0;
 var nextProductSubtreePublicKeyRequestId = 0;
+var nextProductIdRequestId = 0;
 var nextSessionActivationRequestId = 0;
 var nextLocalIdentityRequestId = 0;
 var nextAllowanceSnapshotRequestId = 0;
@@ -1875,8 +2073,16 @@ function encodePermissionAuthorizationRequest(request) {
   return PermissionAuthorizationRequest.enc(request);
 }
 var DEV_LOG_LEVEL_KEY = "truapi:logLevel";
+function devStorage() {
+  try {
+    const storage = globalThis.localStorage;
+    return typeof storage?.getItem === "function" ? storage : void 0;
+  } catch {
+    return void 0;
+  }
+}
 function readPersistedLogLevel() {
-  return globalThis.localStorage?.getItem(DEV_LOG_LEVEL_KEY) ?? null;
+  return devStorage()?.getItem(DEV_LOG_LEVEL_KEY) ?? null;
 }
 function buildTimeDebuggerUrl() {
   let raw;
@@ -1945,7 +2151,7 @@ function reportDebuggerEnablement(e) {
   console.info(`[truapi] wire debugger: off (this host passed no \`debugger\` option and the build carries no VITE_TRUAPI_DEBUGGER_URL) on origin ${origin}`);
 }
 function persistLogLevel(level) {
-  globalThis.localStorage?.setItem(DEV_LOG_LEVEL_KEY, level);
+  devStorage()?.setItem(DEV_LOG_LEVEL_KEY, level);
 }
 var devLogLevelOverride = readPersistedLogLevel();
 var devGlobalTargets = /* @__PURE__ */ new Set();
@@ -1973,7 +2179,7 @@ function operationIdFrom(value) {
   if (!(value instanceof Uint8Array))
     return null;
   try {
-    return import_truapi3.HostWorkerBeginOperationResponse.dec(value).id;
+    return import_truapi4.HostWorkerBeginOperationResponse.dec(value).id;
   } catch {
     return null;
   }
@@ -2274,6 +2480,7 @@ function rejectPendingRuntimeRequests(state, error) {
   rejectAll(state.pendingDeviceStatementKeys, error);
   rejectAll(state.pendingDeviceEncryptionKeys, error);
   rejectAll(state.pendingProductSubtreePublicKeys, error);
+  rejectAll(state.pendingProductIds, error);
   rejectAll(state.pendingActions, error);
   for (const renderId of [...state.renders.keys()]) {
     const sink = takeRender(state, renderId);
@@ -2481,6 +2688,19 @@ function teardown(state, error, fault) {
     setTimeout(() => state.worker.terminate(), 0);
   }
 }
+function optionalCapabilities(host, runtimeCallbacks) {
+  return {
+    chat: host.chat !== void 0,
+    permissionStatus: host.permissionStatus !== void 0,
+    pocket: host.pocket !== void 0,
+    profile: host.profile !== void 0,
+    game: host.game !== void 0,
+    contacts: host.contacts !== void 0,
+    scanner: host.scanner !== void 0,
+    identityBackend: host.identityBackend !== void 0,
+    coinageWallet: runtimeCallbacks.nativeCoinage !== void 0
+  };
+}
 function createWebWorkerSigningHostRuntime(worker, host, options) {
   return createWebWorkerHostRuntime(worker, host, {
     ...options,
@@ -2497,7 +2717,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
     const state = {
       worker,
       role: options.role ?? "pairing",
-      networkSuffix: "networkSuffix" in options.hostConfig ? options.hostConfig.networkSuffix : void 0,
+      networkSuffix: void 0,
       identityAccountId: null,
       identityGeneration: 0,
       pendingAllowanceSnapshots: /* @__PURE__ */ new Map(),
@@ -2522,6 +2742,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
       pendingSetPermissionAuthorizationStatuses: /* @__PURE__ */ new Map(),
       pendingSessionChatIdentityKeys: /* @__PURE__ */ new Map(),
       pendingProductSubtreePublicKeys: /* @__PURE__ */ new Map(),
+      pendingProductIds: /* @__PURE__ */ new Map(),
       pendingDeviceStatementKeys: /* @__PURE__ */ new Map(),
       pendingDeviceEncryptionKeys: /* @__PURE__ */ new Map(),
       pendingActions: /* @__PURE__ */ new Map(),
@@ -2615,6 +2836,9 @@ function createWebWorkerHostRuntime(worker, host, options) {
         case "productSubtreePublicKeyResponse":
           handleProductSubtreePublicKeyResponse(state, msg);
           break;
+        case "parseProductIdResponse":
+          settlePending(state.pendingProductIds, msg.requestId, msg);
+          break;
         case "workerDemandChanged":
           if (!state.disposed) {
             handleWorkerDemandChanged(state, msg.productId, msg.wanted);
@@ -2629,7 +2853,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
           if (!sink)
             break;
           try {
-            sink.onUpdate(import_truapi3.RendererNode.dec(msg.node));
+            sink.onUpdate(import_truapi4.RendererNode.dec(msg.node));
           } catch (err2) {
             takeRender(state, msg.renderId);
             state.worker.postMessage({
@@ -2720,21 +2944,12 @@ function createWebWorkerHostRuntime(worker, host, options) {
           logLevel: devLogLevelOverride ?? options.logLevel ?? "off",
           hostConfig: options.hostConfig,
           role: options.role,
-          capabilities: {
-            chat: host.chat !== void 0,
-            permissionStatus: host.permissionStatus !== void 0,
-            pocket: host.pocket !== void 0,
-            profile: host.profile !== void 0,
-            identityBackend: host.identityBackend !== void 0,
-            coinageWallet: callbacks.nativeCoinage !== void 0,
-            game: host.game !== void 0,
-            contacts: host.contacts !== void 0,
-            scanner: host.scanner !== void 0
-          },
+          capabilities: optionalCapabilities(host, callbacks),
           debuggerUrl: debuggerDial
         });
       } else if (msg.kind === "ready") {
         state.coreWireSchemaHash = msg.schema;
+        state.networkSuffix = msg.networkSuffix;
         cleanupInit();
         worker.addEventListener("message", onMessage);
         worker.addEventListener("error", onRuntimeError);
@@ -2744,6 +2959,8 @@ function createWebWorkerHostRuntime(worker, host, options) {
         resolve(runtime);
       } else if (msg.kind === "fatalError") {
         failInit(new Error(`worker init reported error: ${msg.error}`));
+      } else {
+        onMessage(ev);
       }
     };
     const cleanupInit = () => {
@@ -2816,8 +3033,6 @@ function buildRuntime(state) {
       }
       return new Promise((resolve, reject) => {
         const coreId = ++state.nextCoreId;
-        if (callbacks)
-          state.coreCallbacks.set(coreId, createWasmRawCallbacks(callbacks));
         state.pendingCores.set(coreId, {
           productId: product.productId,
           resolve,
@@ -2831,16 +3046,7 @@ function buildRuntime(state) {
             coreId,
             product,
             ...callbacks === void 0 ? {} : {
-              capabilities: {
-                chat: callbacks.chat !== void 0,
-                contacts: callbacks.contacts !== void 0,
-                permissionStatus: callbacks.permissionStatus !== void 0,
-                pocket: callbacks.pocket !== void 0,
-                profile: callbacks.profile !== void 0,
-                identityBackend: callbacks.identityBackend !== void 0,
-                coinageWallet: state.rawCallbacks.nativeCoinage !== void 0,
-                game: callbacks.game !== void 0
-              }
+              capabilities: optionalCapabilities(callbacks, state.rawCallbacks)
             }
           });
         } catch (err2) {
@@ -2853,6 +3059,24 @@ function buildRuntime(state) {
     disconnectSession() {
       invalidateAllowanceIdentity(state);
       return sendWorkerRequest(state, state.pendingDisconnects, () => ++nextDisconnectRequestId, void 0, (requestId) => ({ kind: "disconnectSession", requestId }));
+    },
+    parseProductId(value) {
+      if (state.disposed)
+        return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+      return new Promise((resolve, reject) => {
+        const requestId = ++nextProductIdRequestId;
+        state.pendingProductIds.set(requestId, { resolve, reject });
+        try {
+          state.worker.postMessage({
+            kind: "parseProductId",
+            requestId,
+            value
+          });
+        } catch (error) {
+          state.pendingProductIds.delete(requestId);
+          reject(error);
+        }
+      });
     },
     cancelPairing() {
       if (state.disposed)
@@ -2868,10 +3092,7 @@ function buildRuntime(state) {
       return sendWorkerRequest(state, state.pendingDeviceStatementKeys, () => ++nextDeviceStatementKeyRequestId, void 0, (requestId) => ({ kind: "getDeviceStatementKey", requestId }));
     },
     getDeviceEncryptionKey() {
-      if (state.disposed) {
-        return Promise.reject(new Error("worker host runtime is disposed"));
-      }
-      return sendWorkerRequest(state, state.pendingDeviceEncryptionKeys, () => ++nextDeviceEncryptionKeyRequestId, new Uint8Array(), (requestId) => ({ kind: "getDeviceEncryptionKey", requestId }));
+      return sendWorkerRequest(state, state.pendingDeviceEncryptionKeys, () => ++nextDeviceEncryptionKeyRequestId, void 0, (requestId) => ({ kind: "getDeviceEncryptionKey", requestId }));
     },
     getProductSubtreePublicKey(productId, timeoutMs) {
       return sendWorkerRequest(state, state.pendingProductSubtreePublicKeys, () => ++nextProductSubtreePublicKeyRequestId, void 0, (requestId) => ({
@@ -2985,6 +3206,9 @@ function buildRuntime(state) {
         baseUsername,
         identityBackendBaseUrl
       }), onProgress);
+    },
+    clearProductState(productId) {
+      return sendSessionActivationRequest(state, (requestId) => ({ kind: "clearProductState", requestId, productId }), false);
     },
     getPermissionAuthorizationStatus(productId, request) {
       return sendWorkerRequest(state, state.pendingPermissionAuthorizationStatuses, () => ++nextPermissionAuthorizationRequestId, "NotDetermined", (requestId) => ({
@@ -3146,10 +3370,10 @@ function buildProvider(state, core, runtime) {
       return runtime.getDeviceStatementKey();
     },
     async getDeviceEncryptionKey() {
-      if (core.disposed) {
-        throw new Error("product connection is closed");
-      }
-      return (0, import_scale3.bytesToHex)(await runtime.getDeviceEncryptionKey());
+      if (core.disposed)
+        return void 0;
+      const key = await runtime.getDeviceEncryptionKey();
+      return key && (0, import_scale3.bytesToHex)(key);
     },
     async getProductSubtreePublicKey(productId, timeoutMs) {
       if (core.disposed)
@@ -3180,10 +3404,10 @@ function buildProvider(state, core, runtime) {
       runtime.setLogLevel(level);
     },
     publishChatAction(action) {
-      return publishAction(state, core, "publishChatAction", () => import_truapi3.HostChatActionSubscribeItem.enc(action));
+      return publishAction(state, core, "publishChatAction", () => import_truapi4.HostChatActionSubscribeItem.enc(action));
     },
     publishRendererAction(item) {
-      return publishAction(state, core, "publishRendererAction", () => import_truapi3.HostRendererActionSubscribeItem.enc(item));
+      return publishAction(state, core, "publishRendererAction", () => import_truapi4.HostRendererActionSubscribeItem.enc(item));
     },
     render(request, sink) {
       if (state.disposed || core.disposed) {
@@ -3193,7 +3417,7 @@ function buildProvider(state, core, runtime) {
       }
       let encoded;
       try {
-        encoded = import_truapi3.ProductRendererRenderRequest.enc(request);
+        encoded = import_truapi4.ProductRendererRenderRequest.enc(request);
       } catch (err2) {
         reportRenderFailure(sink, err2);
         return () => {
@@ -3328,6 +3552,9 @@ function publishDevGlobal() {
   };
 }
 publishDevGlobal();
+
+// dist/web/create-mock-host.js
+var import_truapi6 = require("@parity/truapi");
 
 // ../../../node_modules/@noble/hashes/utils.js
 function isBytes(a) {
@@ -4036,7 +4263,7 @@ var blake2b = /* @__PURE__ */ createHasher((opts) => new _BLAKE2b(opts));
 
 // dist/web/create-mock-host.js
 var import_neverthrow = __toESM(require_index_cjs(), 1);
-var import_truapi5 = require("@parity/truapi");
+var import_truapi7 = require("@parity/truapi");
 
 // dist/locale.js
 var localizeTimestamps = async (request) => {
@@ -4090,7 +4317,7 @@ var localizeTimestamps = async (request) => {
 };
 
 // dist/web/loopback-statements.js
-var import_truapi4 = require("@parity/truapi");
+var import_truapi5 = require("@parity/truapi");
 var SUBMIT = "statement_submit";
 var SUBSCRIBE = "statement_subscribeStatement";
 var UNSUBSCRIBE = "statement_unsubscribeStatement";
@@ -4101,18 +4328,18 @@ function bytes(value) {
   const body = value.startsWith("0x") ? value.slice(2) : value;
   return Uint8Array.from((body.match(/../g) ?? []).map((b) => parseInt(b, 16)));
 }
-var StatementField = import_truapi4.scale.TaggedUnion({
-  Proof: import_truapi4.StatementProof,
-  DecryptionKey: import_truapi4.scale.Hex(32),
-  Expiry: import_truapi4.scale.u64,
-  Channel: import_truapi4.scale.Hex(32),
-  Topic1: import_truapi4.scale.Hex(32),
-  Topic2: import_truapi4.scale.Hex(32),
-  Topic3: import_truapi4.scale.Hex(32),
-  Topic4: import_truapi4.scale.Hex(32),
-  Data: import_truapi4.scale.Hex()
+var StatementField = import_truapi5.scale.TaggedUnion({
+  Proof: import_truapi5.StatementProof,
+  DecryptionKey: import_truapi5.scale.Hex(32),
+  Expiry: import_truapi5.scale.u64,
+  Channel: import_truapi5.scale.Hex(32),
+  Topic1: import_truapi5.scale.Hex(32),
+  Topic2: import_truapi5.scale.Hex(32),
+  Topic3: import_truapi5.scale.Hex(32),
+  Topic4: import_truapi5.scale.Hex(32),
+  Data: import_truapi5.scale.Hex()
 });
-var StatementFields = import_truapi4.scale.Vector(StatementField);
+var StatementFields = import_truapi5.scale.Vector(StatementField);
 var TOPIC_FIELD_TAGS = [
   "Topic1",
   "Topic2",
@@ -4140,15 +4367,45 @@ var UNVERIFIED_PROOF = {
     signer: `0x${"00".repeat(32)}`
   }
 };
+var MAX_EXPIRY = 2n ** 64n - 1n;
+function field32(name, value) {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(value)) {
+    throw new Error(`testHost injectStatement: \`${name}\` must be 32 bytes of \`0x\` hex, got "${value}".`);
+  }
+  return value;
+}
+function expiryOf(value) {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    throw new Error(`testHost injectStatement: \`expiry\` ${value} is not a safe integer, so its low bits are already lost. Pass it as a bigint.`);
+  }
+  const expiry = BigInt(value);
+  if (expiry < 0n || expiry > MAX_EXPIRY) {
+    throw new Error(`testHost injectStatement: \`expiry\` ${expiry} is outside a u64, which the store would wrap rather than keep.`);
+  }
+  return expiry;
+}
 function encodeStatement(input) {
   if (input.topics.length > TOPIC_TAGS.length) {
     throw new Error(`testHost injectStatement: a statement carries at most ${TOPIC_TAGS.length} topics, and this one has ${input.topics.length}.`);
   }
   return hex(StatementFields.enc([
     { tag: "Proof", value: UNVERIFIED_PROOF },
+    ...input.decryptionKey === void 0 ? [] : [
+      {
+        tag: "DecryptionKey",
+        value: field32("decryptionKey", input.decryptionKey)
+      }
+    ],
+    ...input.expiry === void 0 ? [] : [{ tag: "Expiry", value: expiryOf(input.expiry) }],
+    ...input.channel === void 0 ? [] : [
+      {
+        tag: "Channel",
+        value: field32("channel", input.channel)
+      }
+    ],
     ...input.topics.map((topic, index) => ({
       tag: TOPIC_TAGS[index],
-      value: topic
+      value: field32(`topics[${index}]`, topic)
     })),
     ...input.data === void 0 ? [] : [{ tag: "Data", value: input.data }]
   ]));
@@ -4284,12 +4541,15 @@ function normalizePermissionPolicy(behavior) {
     return "deny-all";
   throw new Error(`testHost \`setPermissionBehavior\` does not know the policy "${String(behavior)}". Use "allow-all", or "deny-all" (which \`@parity/host-api-test-sdk\` spells "reject-all").`);
 }
-var CORE_PRODUCT_STORAGE_PREFIX = /^truapi:product-storage:v\d+:/;
+var CORE_PRODUCT_STORAGE_PREFIX = "truapi:product-storage:v1:";
+function coreProductStorageOwnerPrefix(productId) {
+  const length = new TextEncoder().encode(productId).length;
+  return `${CORE_PRODUCT_STORAGE_PREFIX}${length}:${productId}:`;
+}
 function coreProductStorageKey(stored) {
-  const prefix = CORE_PRODUCT_STORAGE_PREFIX.exec(stored);
-  if (!prefix)
+  if (!stored.startsWith(CORE_PRODUCT_STORAGE_PREFIX))
     return void 0;
-  const rest = stored.slice(prefix[0].length);
+  const rest = stored.slice(CORE_PRODUCT_STORAGE_PREFIX.length);
   const separator = rest.indexOf(":");
   if (separator < 0)
     return void 0;
@@ -4351,7 +4611,7 @@ function liveSubscription(first, closers, register) {
   return stream;
 }
 var NOT_MODELLED_REASONS = {
-  payment: "the protocol declares payments but no host implements them; see docs/rfcs/0006-payments.md",
+  payment: "payments are served only by native and Rust hosts, since the browser host-callback bridge cannot carry the payment platforms yet",
   coinPayment: "the protocol declares coin payments but no host implements them; see docs/rfcs/0006-payments.md",
   statements: "the core owns the statement store and submits it over the people chain, so there is no host seam for the mock to record or inject through"
 };
@@ -4486,14 +4746,7 @@ function hex2(bytes2) {
   return Array.from(bytes2, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 function createMockHost(config = {}) {
-  const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, supportedChains = {
-    network: "mock",
-    chains: [
-      { identifier: "People", genesisHash: MOCK_GENESIS.people },
-      { identifier: "Bulletin", genesisHash: MOCK_GENESIS.bulletin },
-      { identifier: "AssetHub", genesisHash: MOCK_GENESIS.assetHub }
-    ]
-  } } = config;
+  const { devicePermissions: devicePermissionsInitial = "allow-all", remotePermissions: remotePermissionsInitial = "allow-all", featureSupported = true, onlyServedChains = true, theme = "Dark", confirmUserActions = true, chainResponses = [], chainClosed = false, chainProxies = [], languageTag = "en", timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, faults = {}, scanner, servedChains = Object.values(MOCK_GENESIS) } = config;
   const scan = scanner === void 0 ? void 0 : { answer: scanner };
   const storage = /* @__PURE__ */ new Map();
   const preimages = /* @__PURE__ */ new Map();
@@ -4523,6 +4776,7 @@ function createMockHost(config = {}) {
   let remotePermissions = remotePermissionsInitial;
   let enforcePermissions = false;
   let currentTheme = theme;
+  let confirming = confirmUserActions;
   const subscriptionClosers = /* @__PURE__ */ new Set();
   const themeSubscribers = /* @__PURE__ */ new Set();
   const chatRoomSubscribers = /* @__PURE__ */ new Set();
@@ -4562,11 +4816,15 @@ function createMockHost(config = {}) {
   };
   const asEntry = (statement) => {
     const fields = decodeStatement(statement.encoded) ?? [];
-    const proof = fields.find((field) => field.tag === "Proof")?.value;
+    const field = (tag) => fields.find((candidate) => candidate.tag === tag)?.value;
+    const proof = field("Proof");
     return {
-      topics: fields.filter((field) => TOPIC_FIELD_TAGS.includes(field.tag)).map((field) => String(field.value).toLowerCase()),
-      data: fields.find((field) => field.tag === "Data")?.value,
+      topics: fields.filter((field2) => TOPIC_FIELD_TAGS.includes(field2.tag)).map((field2) => String(field2.value).toLowerCase()),
+      data: fields.find((field2) => field2.tag === "Data")?.value,
       proof: proof && proof.tag !== "OnChain" ? { signature: proof.value.signature, signer: proof.value.signer } : void 0,
+      channel: field("Channel"),
+      expiry: field("Expiry"),
+      decryptionKey: field("DecryptionKey"),
       fromProduct: statement.fromProduct,
       timestamp: statement.timestamp
     };
@@ -4575,10 +4833,11 @@ function createMockHost(config = {}) {
   const decision = (approved) => approved ? "AllowAlways" : "Deny";
   const storageSubscribers = /* @__PURE__ */ new Map();
   const publishStorage = (key, value) => {
-    const item = { value: value && import_truapi5.scale.bytesToHex(value) };
+    const item = { value: value && import_truapi7.scale.bytesToHex(value) };
     for (const push of storageSubscribers.get(key) ?? [])
       push(item);
   };
+  const preimageSubscribers = /* @__PURE__ */ new Map();
   let hostCallCount = 0;
   const countCallsIn = (namespace) => {
     for (const [name, value] of Object.entries(namespace)) {
@@ -4610,9 +4869,22 @@ function createMockHost(config = {}) {
         storage.delete(productKey(key));
         publishStorage(key, void 0);
       },
+      async clearProduct(productId) {
+        if (faults.storageError)
+          throw new Error(faults.storageError);
+        const owned = coreProductStorageOwnerPrefix(productId);
+        for (const stored of [...storage.keys()]) {
+          if (stored.startsWith(productKey(owned)))
+            storage.delete(stored);
+        }
+        for (const key of [...storageSubscribers.keys()]) {
+          if (key.startsWith(owned))
+            publishStorage(key, void 0);
+        }
+      },
       subscribeStorage(key) {
         const current = storage.get(productKey(key));
-        return liveSubscription({ value: current && import_truapi5.scale.bytesToHex(current) }, subscriptionClosers, (push) => {
+        return liveSubscription({ value: current && import_truapi7.scale.bytesToHex(current) }, subscriptionClosers, (push) => {
           const subscribers = storageSubscribers.get(key) ?? /* @__PURE__ */ new Set();
           storageSubscribers.set(key, subscribers);
           subscribers.add(push);
@@ -4667,6 +4939,7 @@ function createMockHost(config = {}) {
         const id = nextNotificationId++;
         pushedNotifications.push({
           id,
+          title: notification.title,
           text: notification.text,
           deeplink: notification.deeplink,
           scheduledAt: notification.scheduledAt,
@@ -4680,24 +4953,6 @@ function createMockHost(config = {}) {
         const entry = pushedNotifications.find((n) => n.id === id);
         if (entry)
           entry.cancelled = true;
-      },
-      async receiverAuthority() {
-        return void 0;
-      },
-      async receiverConsent() {
-        throw new Error("background receiving unsupported");
-      },
-      async receiverChanged() {
-        throw new Error("background receiving unsupported");
-      },
-      async receiverCommand() {
-        return void 0;
-      },
-      async activationEvents() {
-        throw new Error("notification activation is unsupported");
-      },
-      async acknowledgeActivation() {
-        throw new Error("notification activation is unsupported");
       }
     },
     game: {
@@ -4725,16 +4980,18 @@ function createMockHost(config = {}) {
         return decision(decidePermission("remote", request.permission.tag, request.permission, remotePermissions));
       }
     },
+    // The mock builds every chain as V4, as the CLI host does.
+    extrinsicVersion: {
+      async transactionExtensionVersions() {
+        return { chains: [] };
+      }
+    },
     features: {
-      async featureSupported() {
+      async featureSupported(request) {
         if (faults.featureError)
           throw new Error(faults.featureError);
-        return { supported: featureSupported };
-      },
-      async supportedChains() {
-        if (faults.featureError)
-          throw new Error(faults.featureError);
-        return supportedChains;
+        const served = request.tag === "Chain" && (!onlyServedChains || servedChains.some((genesisHash) => normalizeHash(genesisHash) === normalizeHash(request.value.genesisHash)));
+        return { supported: featureSupported && served };
       }
     },
     chain: {
@@ -4791,7 +5048,7 @@ function createMockHost(config = {}) {
         reviews.push(review);
         if (faults.confirmationError)
           throw new Error(faults.confirmationError);
-        return confirmUserActions;
+        return confirming;
       },
       // The Rust trait answers this from `confirm_user_action` by default, so
       // a review is recorded here too and one knob still answers both.
@@ -4799,7 +5056,7 @@ function createMockHost(config = {}) {
         reviews.push(review);
         if (faults.confirmationError)
           throw new Error(faults.confirmationError);
-        return decision(confirmUserActions);
+        return decision(confirming);
       }
     },
     theme: {
@@ -4811,19 +5068,19 @@ function createMockHost(config = {}) {
       }
     },
     chat: {
-      async createChatRoom(_product, request) {
+      async createChatRoom(_product, roomId) {
         if (faults.chatError)
           throw new Error(faults.chatError);
-        if (chatRooms.has(request.roomId))
-          return { status: "Exists" };
-        chatRooms.set(request.roomId, {
-          roomId: request.roomId,
+        if (chatRooms.has(roomId))
+          return "Exists";
+        chatRooms.set(roomId, {
+          roomId,
           // A product that creates a room hosts it; a product reaching a room
           // as a bot registers the bot instead.
           participatingAs: "RoomHost"
         });
         publishChatRooms();
-        return { status: "New" };
+        return "New";
       },
       async registerChatBot(_product, request) {
         if (faults.chatError)
@@ -4869,9 +5126,17 @@ function createMockHost(config = {}) {
       localizeTimestamps
     },
     preimage: {
-      async *lookupPreimage(key) {
-        yield (0, import_neverthrow.ok)(preimages.get(hex2(key)));
-        await new Promise(() => {
+      lookupPreimage(key) {
+        const id = hex2(key);
+        return liveSubscription(preimages.get(id), subscriptionClosers, (push) => {
+          const subscribers = preimageSubscribers.get(id) ?? /* @__PURE__ */ new Set();
+          preimageSubscribers.set(id, subscribers);
+          subscribers.add(push);
+          return () => {
+            subscribers.delete(push);
+            if (subscribers.size === 0)
+              preimageSubscribers.delete(id);
+          };
         });
       }
     }
@@ -4963,6 +5228,9 @@ function createMockHost(config = {}) {
       }
       scan.answer = answer;
     },
+    setConfirmUserActions: (confirm) => {
+      confirming = confirm;
+    },
     setTheme: (variant) => {
       currentTheme = variant;
       const item = {
@@ -4987,8 +5255,17 @@ function createMockHost(config = {}) {
     getChatMessageLog: () => [...chatMessages],
     seedPreimage(value) {
       const key = preimageKey(value);
-      preimages.set(hex2(key), value);
+      const id = hex2(key);
+      if (preimages.has(id))
+        return key;
+      preimages.set(id, value);
+      for (const push of preimageSubscribers.get(id) ?? [])
+        push(value);
       return key;
+    },
+    writeProductStorage(storedKey, value) {
+      storage.set(productKey(storedKey), value);
+      publishStorage(storedKey, value);
     },
     getProductStorage: () => {
       const prefix = productKey("");
@@ -5064,6 +5341,7 @@ function createMockHost(config = {}) {
       remotePermissions = remotePermissionsInitial;
       chainStatus = "Idle";
       enforcePermissions = false;
+      confirming = confirmUserActions;
       nextNotificationId = 1;
       nextChatMessageId = 0;
       hostCallCount = 0;
@@ -5078,9 +5356,20 @@ var MOCK_GENESIS = {
   bulletin: "0x2222222222222222222222222222222222222222222222222222222222222222",
   assetHub: "0x3333333333333333333333333333333333333333333333333333333333333333"
 };
+function mockTestStack() {
+  return {
+    id: "mock",
+    generation: "mock",
+    network: "mock",
+    tld: "paseo",
+    people: { genesisHash: MOCK_GENESIS.people },
+    bulletin: { genesisHash: MOCK_GENESIS.bulletin },
+    assetHub: { genesisHash: MOCK_GENESIS.assetHub }
+  };
+}
 function mockRuntimeConfig(overrides = {}) {
   return {
-    productId: "mock.dot",
+    productId: (0, import_truapi6.asProductId)("mock.dot"),
     host: {
       name: "Mock Host",
       icon: "https://example.invalid/mock.png",
@@ -5090,17 +5379,24 @@ function mockRuntimeConfig(overrides = {}) {
       type: "node",
       version: "0"
     },
-    people: { genesisHash: MOCK_GENESIS.people },
-    bulletin: { genesisHash: MOCK_GENESIS.bulletin },
-    assetHub: { genesisHash: MOCK_GENESIS.assetHub },
+    testStack: mockTestStack(),
     pairing: {
       deeplinkScheme: "polkadotapp"
     },
-    // A signing host refuses to start without this; a pairing host ignores it.
-    // Setting it unconditionally keeps one config usable for both roles.
-    networkSuffix: "paseo",
     ...overrides
   };
+}
+
+// dist/testing/networks.js
+function stackGenesisHashes(stack) {
+  const chains = [stack.people, stack.bulletin, stack.assetHub, stack.relay];
+  return chains.flatMap((chain) => {
+    if (!chain)
+      return [];
+    const { genesisHash } = chain;
+    const hex3 = typeof genesisHash === "string" ? genesisHash.replace(/^0x/i, "") : Array.from(genesisHash, (b) => b.toString(16).padStart(2, "0")).join("");
+    return [`0x${hex3.toLowerCase()}`];
+  });
 }
 
 // dist/testing/dev-accounts.js
@@ -5172,8 +5468,11 @@ function publishTestHostGlobals(control) {
   };
 }
 async function startTestHost(options) {
-  const host = createMockHost(options.mock);
   const { productId: hostProduct, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
+  const host = createMockHost({
+    servedChains: stackGenesisHashes(hostConfig.testStack),
+    ...options.mock
+  });
   let worker;
   let workerRuntime;
   let directRuntime;
@@ -5195,7 +5494,7 @@ async function startTestHost(options) {
     worker = new Worker(options.workerUrl ?? "/test-host-worker.js", {
       type: "module"
     });
-    workerRuntime = await createWebWorkerSigningHostRuntime(worker, host.callbacks, { hostConfig, role: "signing" });
+    workerRuntime = await createWebWorkerSigningHostRuntime(worker, host.callbacks, { hostConfig });
     if (options.logLevel)
       workerRuntime.setLogLevel?.(options.logLevel);
     if ((options.allowances ?? "granted") === "granted") {
@@ -5214,12 +5513,12 @@ async function startTestHost(options) {
     if (options.logLevel)
       glue.setLogLevel?.(options.logLevel);
     const { createWasmRawCallbacks: createWasmRawCallbacks2 } = await Promise.resolve().then(() => (init_host_callbacks_adapter(), host_callbacks_adapter_exports));
-    directRuntime = new glue.WasmSigningHostRuntime({
+    directRuntime = await glue.WasmSigningHostRuntime.create({
       // A raw bridge callback rather than a generated host callback, so it
       // is supplied here the way the worker runtime does. The test host runs
       // one product and starts no workers.
       ...createWasmRawCallbacks2(host.callbacks),
-      workerDemandChanged: () => {
+      requestWorkerTransition: () => {
       }
     }, hostConfig);
     if ((options.allowances ?? "granted") === "granted") {
@@ -5231,7 +5530,7 @@ async function startTestHost(options) {
     const direct = directRuntime;
     runtime = {
       activateLocalSession(secret, liteUsername) {
-        if (liteUsername !== void 0 && typeof direct.activateLocalSessionWithIdentity === "function") {
+        if (liteUsername !== void 0) {
           return direct.activateLocalSessionWithIdentity(secret, liteUsername);
         }
         return direct.activateLocalSession(secret);
@@ -5253,29 +5552,69 @@ async function startTestHost(options) {
       throw new Error("test host needs at least one account");
     await activate(first);
   }
-  let detach;
+  const loginRequests = createLoginRequests({
+    signedIn: () => active !== void 0,
+    accounts: () => roster.map((account) => account.name),
+    async signIn(name) {
+      const account = roster.find((entry) => entry.name === name);
+      if (!account)
+        throw new Error(`no account "${name}" on this host`);
+      await activate(account);
+    }
+  });
   let publishChatAction;
+  const seeded = Object.entries(options.productStorage ?? {});
+  const bootStorage = [];
+  if (seeded.length) {
+    const helpers = await deriveHelpers();
+    for (const [key, value] of seeded) {
+      bootStorage.push([
+        helpers.productStorageKey(hostProduct, key),
+        new TextEncoder().encode(value)
+      ]);
+    }
+  }
+  const writeBootStorage = () => {
+    for (const [storedKey, value] of bootStorage) {
+      host.writeProductStorage(storedKey, value);
+    }
+  };
+  writeBootStorage();
   const iframeHost = createIframeHost({
     iframeUrl: options.productUrl,
     container: options.container,
+    // Called again when the product navigates its whole document. The new
+    // document gets a core of its own, and the old one's is torn down.
     onPort(port) {
+      let retired = false;
+      let detach;
       void (async () => {
         if (workerRuntime) {
           const provider = await workerRuntime.createProvider({
             productId: hostProduct
           });
+          if (retired) {
+            provider.dispose();
+            return;
+          }
           const unsubscribe = provider.subscribe((frame) => {
             port.postMessage(frame);
           });
           port.onmessage = (event) => {
             const frame = event.data;
-            if (frame instanceof Uint8Array)
-              provider.postMessage(frame);
+            if (!(frame instanceof Uint8Array))
+              return;
+            if (loginRequests.handle(frame, (answer) => port.postMessage(answer))) {
+              return;
+            }
+            provider.postMessage(frame);
           };
-          publishChatAction = provider.publishChatAction ? (action) => provider.publishChatAction(action) : void 0;
+          const publish = provider.publishChatAction ? (action) => provider.publishChatAction(action) : void 0;
+          publishChatAction = publish;
           detach = () => {
             unsubscribe();
-            publishChatAction = void 0;
+            if (publishChatAction === publish)
+              publishChatAction = void 0;
             provider.dispose();
           };
         } else {
@@ -5286,32 +5625,54 @@ async function startTestHost(options) {
           });
           port.onmessage = (event) => {
             const frame = event.data;
-            if (frame instanceof Uint8Array)
-              void core.receiveFrame(frame);
+            if (!(frame instanceof Uint8Array))
+              return;
+            if (loginRequests.handle(frame, (answer) => port.postMessage(answer))) {
+              return;
+            }
+            void core.receiveFrame(frame);
           };
-          publishChatAction = core.publishChatAction ? async (action) => {
+          const publish = core.publishChatAction ? async (action) => {
             const { HostChatActionSubscribeItem } = await import("@parity/truapi");
             core.publishChatAction(HostChatActionSubscribeItem.enc(action));
           } : void 0;
+          publishChatAction = publish;
           detach = () => {
-            publishChatAction = void 0;
+            if (publishChatAction === publish)
+              publishChatAction = void 0;
             core.dispose();
           };
         }
         port.start();
       })();
+      return () => {
+        retired = true;
+        detach?.();
+      };
     }
   });
+  const resetMock = host.reset.bind(host);
   const control = Object.assign(host, {
+    // The boot-time product storage is part of the state this host was
+    // constructed with, so a reset writes it back after clearing the store.
+    reset() {
+      resetMock();
+      writeBootStorage();
+      loginRequests.clear();
+    },
     getAccounts: () => roster.map((account) => account.name),
     getActiveAccount: () => active?.name,
+    async seedProductStorage(key, value, productId) {
+      const helpers = await deriveHelpers();
+      host.writeProductStorage(helpers.productStorageKey(productId ?? hostProduct, key), typeof value === "string" ? new TextEncoder().encode(value) : value);
+    },
     async getProductAccountAddress(productId, index = 0) {
       const target = productId ?? hostProduct;
       const subtree = await (directRuntime ? directRuntime.productSubtreePublicKey(target) : workerRuntime?.getProductSubtreePublicKey(target));
       if (!subtree)
         return void 0;
       const helpers = await deriveHelpers();
-      const encoded = import_truapi6.DerivationIndex.enc({
+      const encoded = import_truapi8.DerivationIndex.enc({
         tag: "Index",
         value: checkDerivationIndex(index)
       });
@@ -5324,6 +5685,7 @@ async function startTestHost(options) {
       await publishChatAction(action);
     },
     async switchAccount(name) {
+      await loginRequests.settled();
       const account = roster.find((entry) => entry.name === name);
       if (!account) {
         throw new Error(`no account "${name}" on this host; have ${roster.map((entry) => entry.name).join(", ")}`);
@@ -5331,6 +5693,7 @@ async function startTestHost(options) {
       await activate(account);
     },
     async setAccounts(names) {
+      await loginRequests.settled();
       roster = names.map(resolveAccount);
       const first = roster[0];
       if (!first)
@@ -5338,10 +5701,14 @@ async function startTestHost(options) {
       await activate(first);
     },
     async signOut() {
+      await loginRequests.settled();
       if (!active)
         return;
       await runtime.disconnectSession();
       active = void 0;
+    },
+    setLoginBehavior(behavior, account) {
+      loginRequests.set(behavior, account);
     }
   });
   iframeHost.iframe.id = PRODUCT_FRAME_ID;
@@ -5351,7 +5718,6 @@ async function startTestHost(options) {
     iframe: iframeHost.iframe,
     dispose() {
       unpublish();
-      detach?.();
       iframeHost.dispose();
       worker?.terminate();
       host.dispose();

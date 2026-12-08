@@ -1,0 +1,34 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The panel's Surface is bare, inside the Popover's glass. */
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.icon {
+  width: 14px;
+  height: 14px;
+}
+.apply {
+  flex: none;
+  margin-left: auto;
+}
+
+@media (max-width: 560px) {
+  /* A sheet stretches its action, so the wrapper stretches with it. */
+  .apply {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .sections {
+    gap: var(--sp-5);
+  }
+  .icon {
+    width: 16px;
+    height: 16px;
+  }
+}

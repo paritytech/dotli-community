@@ -89,6 +89,38 @@ const UNVERIFIED_PROOF = {
         signer: `0x${"00".repeat(32)}`,
     },
 };
+/** Largest value a statement's `u64` expiry holds. */
+const MAX_EXPIRY = 2n ** 64n - 1n;
+/**
+ * `value` as a 32-byte field, refused when it is anything else.
+ *
+ * The codec would truncate a longer value and misalign every field after a
+ * shorter one, so the statement either says something other than what the
+ * test wrote or decodes as nothing.
+ */
+function field32(name, value) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(value)) {
+        throw new Error(`testHost injectStatement: \`${name}\` must be 32 bytes of \`0x\` hex, ` +
+            `got "${value}".`);
+    }
+    return value;
+}
+/**
+ * `value` as a `u64`, refused when the codec would wrap it or a number has
+ * already lost precision.
+ */
+function expiryOf(value) {
+    if (typeof value === "number" && !Number.isSafeInteger(value)) {
+        throw new Error(`testHost injectStatement: \`expiry\` ${value} is not a safe integer, ` +
+            "so its low bits are already lost. Pass it as a bigint.");
+    }
+    const expiry = BigInt(value);
+    if (expiry < 0n || expiry > MAX_EXPIRY) {
+        throw new Error(`testHost injectStatement: \`expiry\` ${expiry} is outside a u64, ` +
+            "which the store would wrap rather than keep.");
+    }
+    return expiry;
+}
 /** Encode `input` the way a product's submission arrives. */
 export function encodeStatement(input) {
     if (input.topics.length > TOPIC_TAGS.length) {
@@ -99,11 +131,31 @@ export function encodeStatement(input) {
         throw new Error(`testHost injectStatement: a statement carries at most ` +
             `${TOPIC_TAGS.length} topics, and this one has ${input.topics.length}.`);
     }
+    // Fields go in their tag order, which is the only order a store decodes.
     return hex(StatementFields.enc([
         { tag: "Proof", value: UNVERIFIED_PROOF },
+        ...(input.decryptionKey === undefined
+            ? []
+            : [
+                {
+                    tag: "DecryptionKey",
+                    value: field32("decryptionKey", input.decryptionKey),
+                },
+            ]),
+        ...(input.expiry === undefined
+            ? []
+            : [{ tag: "Expiry", value: expiryOf(input.expiry) }]),
+        ...(input.channel === undefined
+            ? []
+            : [
+                {
+                    tag: "Channel",
+                    value: field32("channel", input.channel),
+                },
+            ]),
         ...input.topics.map((topic, index) => ({
             tag: TOPIC_TAGS[index],
-            value: topic,
+            value: field32(`topics[${index}]`, topic),
         })),
         ...(input.data === undefined
             ? []

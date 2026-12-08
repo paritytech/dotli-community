@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDeferred } from '@dotli/shared';
 
 const DIST = fileURLToPath(new URL('../../dist/', import.meta.url));
 const LEGACY_HTML = `<!doctype html>
@@ -14,18 +15,17 @@ const LEGACY_HTML = `<!doctype html>
   navigator.serviceWorker.register('/host-sw.js');
 </script></body></html>`;
 
-// This deliberately has neither the new contract-query responder nor a
-// controllerchange reload handler: already-cached hosts cannot gain either.
+// An old cache-first shell cannot fetch the HTML that would remove its worker.
 const LEGACY_WORKER = `
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open('legacy-host-shell').then(cache => cache.add('/')));
+  event.waitUntil(caches.open('workbox-precache-legacy-host').then(cache => cache.add('/')));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(self.clients.claim());
 });
 self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate') {
-    event.respondWith(caches.open('legacy-host-shell').then(cache => cache.match('/')));
+    event.respondWith(caches.open('workbox-precache-legacy-host').then(cache => cache.match('/')));
   }
 });
 `;
@@ -42,22 +42,21 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
-interface UpgradeFixture {
+type UpgradeFixture = {
   origin: string;
   publishHtml(): void;
   publishWorker(): void;
   close(): Promise<void>;
-}
+};
 
-async function serveUpgrade(initial: 'legacy' | 'current'): Promise<UpgradeFixture> {
+async function serveUpgrade(): Promise<UpgradeFixture> {
   // Fail before launching the fixture if the production build is missing.
   const [html, worker] = await Promise.all([
-    readFile(resolve(DIST, 'index.html')),
+    readFile(resolve(DIST, 'landing.html')),
     readFile(resolve(DIST, 'host-sw.js'), 'utf8'),
   ]);
-  let currentHtml = initial === 'current';
-  let currentWorker = initial === 'current';
-  let release = 0;
+  let currentHtml = false;
+  let currentWorker = false;
   const server = createServer((request, response) => {
     void (async () => {
       const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
@@ -65,9 +64,7 @@ async function serveUpgrade(initial: 'legacy' | 'current'): Promise<UpgradeFixtu
       response.setHeader('Service-Worker-Allowed', '/');
       if (pathname === '/host-sw.js') {
         response.setHeader('Content-Type', 'text/javascript');
-        // A byte-only release marker creates a genuine browser SW update
-        // without copying, patching, or substituting the generated worker.
-        response.end(currentWorker ? `${worker}\n// test release ${String(release)}\n` : LEGACY_WORKER);
+        response.end(currentWorker ? worker : LEGACY_WORKER);
         return;
       }
       if (pathname === '/' || pathname === '/index.html') {
@@ -92,7 +89,7 @@ async function serveUpgrade(initial: 'legacy' | 'current'): Promise<UpgradeFixtu
       response.writeHead(404).end(String(error));
     });
   });
-  const listening = Promise.withResolvers<undefined>();
+  const listening = createDeferred<undefined>();
   server.once('error', (error: Error) => {
     listening.reject(error);
   });
@@ -105,16 +102,15 @@ async function serveUpgrade(initial: 'legacy' | 'current'): Promise<UpgradeFixtu
     throw new Error('Expected an ephemeral TCP listener');
   }
   return {
-    origin: `http://host-upgrade.localhost:${String(address.port)}`,
+    origin: `http://localhost:${String(address.port)}`,
     publishHtml(): void {
       currentHtml = true;
     },
     publishWorker(): void {
       currentWorker = true;
-      release += 1;
     },
     async close(): Promise<void> {
-      const closed = Promise.withResolvers<undefined>();
+      const closed = createDeferred<undefined>();
       server.close(error => {
         if (error !== undefined) {
           closed.reject(error);
@@ -208,11 +204,11 @@ async function updateWorker(page: Page): Promise<void> {
   });
 }
 
-test.describe('host service worker contract upgrades', () => {
+test.describe('host service worker retirement', () => {
   test.setTimeout(60_000);
 
   test('replaces a cache-first legacy host automatically without erasing user data', async ({ browser }) => {
-    const fixture = await serveUpgrade('legacy');
+    const fixture = await serveUpgrade();
     const context = await browser.newContext({ serviceWorkers: 'allow' });
     try {
       // Real product shell code, but no external chain, protocol host, or analytics
@@ -243,97 +239,14 @@ test.describe('host service worker contract upgrades', () => {
 
       fixture.publishWorker();
       await updateWorker(page);
-      await expect(page.locator('body[data-host]')).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId('landing')).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('#legacy-host')).toHaveCount(0);
       expect(page.url()).toBe(url);
       expect(navigations).toBe(1);
-      await expect
-        .poll(() =>
-          page.evaluate(async () => {
-            const registration = await navigator.serviceWorker.ready;
-            return {
-              active: registration.active?.state,
-              waiting: registration.waiting !== null,
-              controlled: navigator.serviceWorker.controller !== null,
-            };
-          }),
-        )
-        .toEqual({ active: 'activated', waiting: false, controlled: true });
-      await expectUserData(page);
-    } finally {
-      await context.close();
-      await fixture.close();
-    }
-  });
-
-  test('keeps a compatible update waiting until the user applies it', async ({ browser }) => {
-    const fixture = await serveUpgrade('current');
-    const context = await browser.newContext({ serviceWorkers: 'allow' });
-    try {
-      await context.route('**/*', route => {
-        return new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort();
-      });
-      const page = await context.newPage();
-      let navigations = 0;
-      page.on('framenavigated', frame => {
-        if (frame === page.mainFrame()) {
-          navigations += 1;
-        }
-      });
-      await page.goto(fixture.origin);
-      await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-      await expect(page.locator('body[data-host]')).toBeVisible();
-      expect(navigations).toBe(1); // Fresh installation must not reload the page.
-      await page.reload(); // Begin the update with a controlled, current host.
-      await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-      await seedUserData(page);
-      const beforeUpdate = navigations;
-      await page.evaluate(() => {
-        document.documentElement.dataset['contractQueries'] = '0';
-        navigator.serviceWorker.addEventListener('message', (event: MessageEvent<unknown>) => {
-          const data = event.data;
-          if (
-            typeof data === 'object' &&
-            data !== null &&
-            'type' in data &&
-            data.type === 'dotli:host-contract-version'
-          ) {
-            const root = document.documentElement;
-            root.dataset['contractQueries'] = String(Number(root.dataset['contractQueries']) + 1);
-          }
-        });
-      });
-
-      fixture.publishWorker();
-      await updateWorker(page);
-      const reload = page.getByTestId('notif-cards').getByRole('button', { name: 'Reload', exact: true });
-      await expect(reload).toBeVisible({ timeout: 20_000 });
-      await expect
-        .poll(() => page.evaluate(() => Number(document.documentElement.dataset['contractQueries'])))
-        .toBeGreaterThan(0);
-      // Observe longer than the contract-query timeout. A momentary waiting
-      // state before a late skipWaiting call is not a successful prompt update.
-      await page.waitForTimeout(3_500);
-      expect(navigations).toBe(beforeUpdate);
-      expect(
-        await page.evaluate(async () => {
-          const registration = await navigator.serviceWorker.ready;
-          return registration.waiting?.state;
-        }),
-      ).toBe('installed');
-      await expectUserData(page);
-
-      await Promise.all([page.waitForEvent('framenavigated', frame => frame === page.mainFrame()), reload.click()]);
-      await expect(page.locator('body[data-host]')).toBeVisible();
-      expect(navigations).toBe(beforeUpdate + 1);
-      await expect
-        .poll(() =>
-          page.evaluate(async () => {
-            const registration = await navigator.serviceWorker.ready;
-            return registration.waiting === null && registration.active?.state === 'activated';
-          }),
-        )
-        .toBe(true);
+      expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/')) !== undefined)).toBe(
+        false,
+      );
+      expect(await page.evaluate(() => caches.has('workbox-precache-legacy-host'))).toBe(false);
       await expectUserData(page);
     } finally {
       await context.close();

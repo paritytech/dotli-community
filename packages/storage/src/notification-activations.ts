@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /** Host-only notification ownership, shared by the page and its service worker. */
-export interface NotificationScope {
+export type NotificationScope = {
   product: string;
   account: string;
   network: string;
   artifact: string;
-}
+};
 
-export interface NotificationRecord {
+export type NotificationRecord = {
   sequence: number;
   token: string;
   notificationId: number;
@@ -19,7 +19,7 @@ export interface NotificationRecord {
   expiresAt: number;
   activated: boolean;
   acknowledged: boolean;
-}
+};
 
 const STORE = 'notifications';
 const CAPACITY = 256;
@@ -127,7 +127,7 @@ export async function retainNotification(
     all.onsuccess = () => {
       const now = Date.now();
       const current = (all.result as NotificationRecord[]).filter(record => {
-        if (record.expiresAt <= now || record.acknowledged) {
+        if (record.expiresAt <= now || record.acknowledged || (record.activated && record.route === null)) {
           store.delete(record.sequence);
           return false;
         }
@@ -175,6 +175,8 @@ export async function activateNotification(token: string): Promise<NotificationR
       }
       if (!record.activated) {
         record.activated = true;
+        // No route is exposed to the product, so there can be no guest acknowledgement.
+        record.acknowledged = record.route === null;
         store.put(record);
       }
       result(record);

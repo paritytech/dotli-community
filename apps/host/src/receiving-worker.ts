@@ -5,6 +5,7 @@
 
 import { installBrowserReceivingWorker } from '@parity/truapi-host/browser-receiving-worker';
 import init, { WasmNotificationReceiver } from '@parity/truapi-host/wasm/web';
+import { reportWorkerWarning } from './kit/reportWorkerWarning.js';
 
 declare const __RECEIVING_RELAY_URL__: string;
 declare const __RECEIVING_PUSH_ORIGIN__: string;
@@ -12,11 +13,10 @@ declare const __RECEIVING_WASM_URL__: string;
 
 const scope = self as unknown as ServiceWorkerGlobalScope;
 
-// No competing registration, signing host, wallet, product code, or dynamic
-// module loading. Workbox imports this classic bundle into /host-sw.js.
+// The host worker imports this classic bundle. It does not load a signing runtime or product code.
 if (__RECEIVING_RELAY_URL__ && __RECEIVING_PUSH_ORIGIN__) {
   if (__RECEIVING_PUSH_ORIGIN__ !== scope.location.origin || !('locks' in scope.navigator)) {
-    console.warn('[dot.li] Background receiving unsupported: origin mismatch or Web Locks unavailable');
+    reportWorkerWarning('[dot.li] Background receiving unsupported: origin mismatch or Web Locks unavailable');
   } else {
     let initialized: Promise<void> | undefined;
     installBrowserReceivingWorker({
@@ -42,5 +42,5 @@ if (__RECEIVING_RELAY_URL__ && __RECEIVING_PUSH_ORIGIN__) {
     });
   }
 } else {
-  console.warn('[dot.li] Background receiving unsupported: relay URL and push origin are not configured');
+  reportWorkerWarning('[dot.li] Background receiving unsupported: relay URL and push origin are not configured');
 }

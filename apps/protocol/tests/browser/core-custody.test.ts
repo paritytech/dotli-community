@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { localWalletCustodyId } from '@dotli/protocol';
-import { forgetLocalWallet, saveLocalWallet } from '@dotli/storage';
+import { localWallet } from '@dotli/storage';
 import { CORE_CUSTODY_DB_NAME, handleCoreCustody } from '../../src/core-custody.js';
 
 const ENTROPY = Uint8Array.from({ length: 16 }, (_, i) => i + 1);
@@ -46,7 +46,7 @@ function deleteCustodyDatabase(): Promise<void> {
 
 beforeEach(async () => {
   await deleteCustodyDatabase();
-  await saveLocalWallet(ENTROPY);
+  await localWallet.save(ENTROPY, null);
 });
 
 afterEach(async () => {
@@ -54,7 +54,7 @@ afterEach(async () => {
     await handleCoreCustody({ action: 'release', lease });
     lease = undefined;
   }
-  await forgetLocalWallet();
+  await localWallet.forget();
 });
 
 describe('native Chat attachment sources in browser storage', () => {

@@ -3,11 +3,15 @@
 
 /// <reference types="node" />
 
-import { defineConfig } from 'eslint/config';
+import { defineConfig, globalIgnores } from 'eslint/config';
 import { config } from '@config/eslint/astro';
+import { featureBoundaries } from '@config/eslint/vite';
 
 export default defineConfig([
   ...config,
+  ...featureBoundaries(),
+  // The functional suite's global setup builds the wire bundle here.
+  globalIgnores(['tests/functional/.wire/']),
   {
     languageOptions: {
       parserOptions: {
@@ -17,11 +21,17 @@ export default defineConfig([
   },
   {
     // The Playwright suites read env knobs straight from the shell, never through a turbo task, so turbo has no
-    // cache to key on them. The Vitest unit tests run under turbo and keep the rule.
-    files: ['tests/**/*.ts'],
-    ignores: ['tests/unit/**'],
+    // cache to key on them.
+    files: ['tests/**/*.ts', 'src/**/__tests__/**/*.ts', 'src/**/__tests__/**/*.tsx'],
     rules: {
       'turbo/no-undeclared-env-vars': 'off',
+    },
+  },
+  {
+    // Node runs this script directly from the shell, so it imports `.ts` paths.
+    files: ['tests/performance/compare.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
     },
   },
 ]);

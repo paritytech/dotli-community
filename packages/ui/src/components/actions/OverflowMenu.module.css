@@ -1,0 +1,52 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* What an item adds at its row's end, such as the network's verdict or the chat's unread count. */
+.aside {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--chrome-text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-body);
+}
+
+/* The sheet shows only on a phone, so its chevron takes the phone size. */
+.row > svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 560px) {
+  .aside {
+    gap: var(--sp-3);
+  }
+}
+
+/* Phones: the More sheet's rows sit in a flush well under the head. */
+.menu[data-sheet] {
+  margin: var(--sp-1) var(--sp-4) 0;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--chrome-well);
+  box-shadow: var(--chrome-shadow-inset);
+}
+.menu[data-sheet] .row {
+  position: relative;
+  height: var(--h-row-lg);
+  padding: 0 var(--sp-4);
+  border-radius: 0;
+  font-size: var(--fs-title);
+}
+/* Inset to the rows' padding, so the separator runs under the text and stops short of the well's sides. */
+.menu[data-sheet] .row + .row::before {
+  content: '';
+  position: absolute;
+  inset: 0 var(--sp-4) auto;
+  height: 1px;
+  background: var(--chrome-line);
+}
+/* The ring takes the well's corners on every row, so an end row's ring is neither clipped nor half square. */
+.menu[data-sheet] .row:focus-visible {
+  border-radius: var(--r-md);
+}
