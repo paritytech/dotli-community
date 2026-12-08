@@ -1,10 +1,13 @@
 import type { ProductId } from "@parity/truapi";
-import type { ProductRuntimeConfig, LogLevel, PermissionAuthorizationRequest, PermissionAuthorizationStatus, ExecutableKind, RequiredHostCallbacks, TrUApiProductProvider, WorkerDemandChange } from "../index.js";
+import type { ProductRuntimeConfig, LogLevel, NativeChatContactsSnapshot, PermissionAuthorizationRequest, PermissionAuthorizationStatus, ExecutableKind, RequiredHostCallbacks, TrUApiProductProvider, WorkerDemandChange } from "../index.js";
 import type { HostRole, LocalIdentity, LocalIdentityProgress } from "../worker-protocol.js";
 import { type WalletAllowanceSnapshot } from "../wallet-allowances.js";
 export type WebWorkerHostConfig = Omit<ProductRuntimeConfig, "productId" | "executionKind">;
 /** Both host roles select their chain and network through the stack. */
-export type WebWorkerSigningHostConfig = WebWorkerHostConfig;
+export type WebWorkerSigningHostConfig = WebWorkerHostConfig & {
+    /** Trusted u32 fallback for a stack without a declared Coinage instance. */
+    coinageInstanceId?: number;
+};
 export interface WorkerPairingHostRuntime {
     /**
      * The encoding core's wire-schema hash, when the core reports one.
@@ -28,6 +31,8 @@ export interface WorkerPairingHostRuntime {
      * removed or blocked, so a contact handle the core cached stops resolving.
      */
     notifyContactsChanged(): void;
+    /** Host-only native roster. Pairing hosts reject as unsupported. */
+    getNativeChatContacts(): Promise<NativeChatContactsSnapshot>;
     /**
      * Restore the session persisted in the core's `AuthSession` slot. Resolves
      * once product frames may use it, so a host can await this at boot before

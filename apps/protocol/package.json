@@ -14,13 +14,17 @@
     "dev": "vite",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@config/eslint": "*",
     "@config/typescript": "*",
     "@config/vite": "*",
-    "@polkadot-api/json-rpc-provider": "0.2.0"
+    "@polkadot-api/json-rpc-provider": "0.2.0",
+    "@vitest/browser-playwright": "5.1.2",
+    "fake-indexeddb": "6.2.8",
+    "playwright": "1.65.2"
   },
   "dependencies": {
     "@dotli/chains": "*",

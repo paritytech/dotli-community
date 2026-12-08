@@ -547,7 +547,7 @@ var require_index_cjs = __commonJS({
 });
 
 // dist/generated/host-callbacks.js
-var S, import_truapi4, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductContext, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
+var S, import_truapi4, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, ChatAuthorityReview, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, MainPurseChatPaymentReview, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageFailure, NativeCoinageMemo, NativeCoinageOperation, NativeCoinagePaymentIntent, NativeCoinageRequest, NativeCoinageResponse, NativeCoinageScope, NativeCoinageTopUpOutcome, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductContext, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
 var init_host_callbacks = __esm({
   "dist/generated/host-callbacks.js"() {
     "use strict";
@@ -557,7 +557,8 @@ var init_host_callbacks = __esm({
     AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, context: import_truapi4.ProductProofContext, ringLocation: import_truapi4.RingLocation }));
     AuthState = S.lazy(() => S.TaggedUnion({ Disconnected: S._void, Pairing: S.Struct({ deeplink: S.str }), Connected: SessionUiInfo, LoginFailed: S.Struct({ kind: LoginFailureKind, reason: S.str }), Authenticating: S._void }));
     ChainExtensionVersion = S.lazy(() => S.Struct({ genesisHash: import_truapi4.Bytes32, extensionVersion: S.u8 }));
-    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi4.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi4.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })] }));
+    ChatAuthorityReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
+    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi4.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi4.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], MainPurseCoinage: [13, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })], NativeChatDevice: [23, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi4.ProductId })], NativeChatFileChunk: [24, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), productId: import_truapi4.ProductId, attachmentId: S.Bytes(32), chunkIndex: S.u32 })], NativeChatProducts: [25, S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32) })] }));
     CreateProofReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, context: import_truapi4.ProductProofContext, ringLocation: import_truapi4.RingLocation, message: S.Bytes() }));
     CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), payload: import_truapi4.ProductAccountTxPayload }), LegacyAccount: S.Struct({ account: LegacySigningAccount, payload: import_truapi4.LegacyAccountTxPayload }) }));
     CrossProductSignatureKind = S.lazy(() => S.Status("Payload", "Transaction", "Raw", "StatementProof"));
@@ -580,9 +581,21 @@ var init_host_callbacks = __esm({
     IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
     LegacySigningAccount = S.lazy(() => S.TaggedUnion({ Identity: S._void, Product: import_truapi4.ProductAccountId }));
     LoginFailureKind = S.lazy(() => S.Status("NoFreeAllowanceSlots", "Other"));
+    MainPurseChatPaymentReview = S.lazy(() => S.Struct({ callingProductId: S.str, recipientIdentity: S.Bytes(32), recipientUsername: S.Option(S.str), amountCents: S.u64, maxDebitCents: S.u64, genesisHash: S.Bytes(32), coinageInstanceId: S.Option(S.u32), operationId: S.Bytes(32) }));
+    NativeChatFileExportRequest = S.lazy(() => S.Struct({ productId: S.str, peerIdentity: S.Bytes(32), peerUsername: S.Option(S.str), metadata: import_truapi4.HostNativeChatAttachmentMetadata }));
+    NativeChatFilePickRequest = S.lazy(() => S.Struct({ productId: S.str, peerIdentity: S.Bytes(32), peerUsername: S.Option(S.str), maxFiles: S.u32 }));
+    NativeChatPickedFile = S.lazy(() => S.Struct({ sourceId: S.str, metadata: import_truapi4.HostNativeChatAttachmentMetadata }));
+    NativeCoinageFailure = S.lazy(() => S.Status("Unavailable", "InvalidRequest", "InvalidSource", "OperationConflict", "OperationNotFound", "InsufficientBalance", "UserRejected"));
+    NativeCoinageMemo = S.lazy(() => S.Struct({ secretKeys: S.Vector(S.Bytes()), totalValueRaw: S.str }));
+    NativeCoinageOperation = S.lazy(() => S.TaggedUnion({ Denomination: S._void, PreparePayment: S.Struct({ intent: NativeCoinagePaymentIntent }), CommitHandoff: S.Struct({ productId: S.str, operationId: S.Bytes(32) }), Views: S.Struct({ productId: S.str }), PendingHandoffs: S.Struct({ productId: S.str, acceptedOperations: S.Vector(S.Bytes(32)) }), ReadHandoff: S.Struct({ productId: S.str, operationId: S.Bytes(32) }), NoteDelivery: S.Struct({ productId: S.str, operationId: S.Bytes(32) }), Reconcile: S._void, TopUp: S.Struct({ productId: S.str, operationId: S.Bytes(32), minimumAmountRaw: S.str, secretKeys: S.Vector(S.Bytes()) }) }));
+    NativeCoinagePaymentIntent = S.lazy(() => S.Struct({ operationId: S.Bytes(32), productId: S.str, requestId: S.str, peerIdentity: S.Bytes(32), recipientUsername: S.Option(S.str), amountCents: S.u64 }));
+    NativeCoinageRequest = S.lazy(() => S.Struct({ scope: NativeCoinageScope, operation: NativeCoinageOperation }));
+    NativeCoinageResponse = S.lazy(() => S.TaggedUnion({ Denomination: S.Struct({ centsUnitRaw: S.str }), Prepared: S.Struct({ payment: import_truapi4.HostNativeChatPayment, memo: S.Option(NativeCoinageMemo) }), Payments: S.Struct({ payments: S.Vector(import_truapi4.HostNativeChatPayment) }), TopUp: S.Struct({ outcome: NativeCoinageTopUpOutcome }), Done: S._void, Failed: S.Struct({ reason: NativeCoinageFailure }) }));
+    NativeCoinageScope = S.lazy(() => S.Struct({ rootPublicKey: S.Bytes(32), genesisHash: S.Bytes(32), coinageInstanceId: S.Option(S.u32) }));
+    NativeCoinageTopUpOutcome = S.lazy(() => S.TaggedUnion({ Cleared: S._void, Partial: S.Struct({ creditedAmountRaw: S.str }), Pending: S._void, NotClaimed: S._void }));
     NftPurseDrainDestination = S.lazy(() => S.TaggedUnion({ Purse: S.Struct({ purse: S.u32 }), ExternalKey: S.Struct({ key: import_truapi4.Bytes32 }), Cheque: S._void, Refund: S._void }));
     NftPurseDrainReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, fromPurse: S.u32, owner: import_truapi4.NftPurseOwner, itemCount: S.u32, destination: NftPurseDrainDestination }));
-    PermissionAuthorizationRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi4.HostDevicePermissionRequest, Remote: import_truapi4.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ targetProductId: import_truapi4.ProductId }), CrossProductSignature: S.Struct({ targetProductId: import_truapi4.ProductId, kind: CrossProductSignatureKind }) }));
+    PermissionAuthorizationRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi4.HostDevicePermissionRequest], Remote: [1, import_truapi4.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ targetProductId: import_truapi4.ProductId })], CrossProductSignature: [4, S.Struct({ targetProductId: import_truapi4.ProductId, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi4.DerivationIndex) })] }));
     PermissionAuthorizationStatus = S.lazy(() => S.Status("NotDetermined", "Denied", "Authorized"));
     PermissionDecision = S.lazy(() => S.Status("AllowOnce", "AllowAlways", "Deny"));
     PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64 }));
@@ -594,8 +607,8 @@ var init_host_callbacks = __esm({
     SignRawReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), request: import_truapi4.HostSignRawRequest, watermarked: S.bool }), LegacyAccount: S.Struct({ account: LegacySigningAccount, request: import_truapi4.HostSignRawWithLegacyAccountRequest, watermarked: S.bool }) }));
     SignVrfReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, request: import_truapi4.HostAccountSignVrfRequest }));
     StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), account: import_truapi4.ProductAccountId, payload: S.Bytes() }));
-    StoredPermissionRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi4.HostDevicePermissionRequest, Remote: import_truapi4.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ target: S.str }), CrossProductSignature: S.Struct({ target: S.str, kind: CrossProductSignatureKind }) }));
-    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview }));
+    StoredPermissionRequest = S.lazy(() => S.indexedTaggedUnion({ Device: [0, import_truapi4.HostDevicePermissionRequest], Remote: [1, import_truapi4.RemotePermissionRequest], IdentityDisclosure: [2, S._void], AccountAccess: [3, S.Struct({ target: S.str })], CrossProductSignature: [4, S.Struct({ target: S.str, kind: CrossProductSignatureKind })], ChatAuthority: [9, S._void], StatementStoreAllowance: [5, S.Struct({ derivationIndex: S.Option(import_truapi4.DerivationIndex) })] }));
+    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, ChatAuthority: ChatAuthorityReview, MainPurseChatPayment: MainPurseChatPaymentReview }));
   }
 });
 
@@ -640,51 +653,158 @@ function toAsyncIterator(stream) {
   }
   return asyncIterator;
 }
-function pumpIterator(iterator, onItem, label, onError) {
+function pumpIterator(iterator, onItem, label, onError, onComplete) {
   let stopped = false;
   void (async () => {
     try {
       while (!stopped) {
         const next = await iterator.next();
-        if (next.done)
+        if (stopped || next.done)
           return;
         onItem(next.value);
       }
     } catch (err2) {
-      console.error(`[truapi host callbacks] ${label} failed:`, err2);
-      onError?.({ reason: errorMessage(err2) });
+      if (!stopped) {
+        console.error(`[truapi host callbacks] ${label} failed`);
+        onError?.({ reason: errorMessage(err2) });
+      }
+    } finally {
+      if (!stopped)
+        onComplete?.();
     }
   })();
   return () => {
+    if (stopped)
+      return;
     stopped = true;
-    void iterator.return?.();
+    try {
+      void Promise.resolve(iterator.return?.()).catch(() => {
+        console.error(`[truapi host callbacks] ${label} cleanup failed`);
+      });
+    } catch {
+      console.error(`[truapi host callbacks] ${label} cleanup failed`);
+    }
   };
 }
 function driveResultStream(stream, sendItem, sendError) {
   return pumpIterator(toAsyncIterator(stream), (value) => sendItem(unwrapStreamResult(value)), "subscription", sendError);
 }
 function chainConnectAdapter(host) {
-  return async (genesisHash, onResponse) => {
-    const connection = await host.connect((0, import_scale.hexToBytes)(genesisHash));
-    const iterator = connection.responses()[Symbol.asyncIterator]();
-    const stopResponses = pumpIterator(iterator, onResponse, "chain responses");
-    return {
-      send(request) {
-        connection.send(request);
-      },
-      close() {
-        stopResponses();
-        connection.close();
+  return async (genesisHash, onResponse, onClosed) => rpcConnectionAdapter(await host.connect((0, import_scale.hexToBytes)(genesisHash)), onResponse, onClosed);
+}
+function coinageWalletHostAdapter(host) {
+  if (host === void 0)
+    return void 0;
+  let nativeCoinage;
+  try {
+    nativeCoinage = host.nativeCoinage.bind(host);
+  } catch {
+    throw new Error("Native Coinage wallet callback is unavailable");
+  }
+  return {
+    async nativeCoinage(request) {
+      try {
+        return await nativeCoinage(request);
+      } catch {
+        throw new Error("Native Coinage wallet operation failed");
       }
-    };
+    }
   };
 }
-var import_scale;
+function hopConnectAdapter(host) {
+  return async (genesisHash, endpoint, onResponse, onClosed) => {
+    const genesis = (0, import_scale.hexToBytes)(genesisHash);
+    const allowed = await host.allowedHopEndpoints(genesis);
+    if (!allowed.includes(endpoint) || !endpoint.startsWith("wss://") || /[\s\u0000-\u001f\u007f-\u009f#\\]/u.test(endpoint) || endpoint.slice(6).split(/[/?]/u, 1)[0].includes("@")) {
+      throw new Error("HOP endpoint is not an allowed secure WebSocket URL");
+    }
+    const url = new URL(endpoint);
+    if (!url.hostname || url.username || url.password || url.hash) {
+      throw new Error("HOP endpoint is not an allowed secure WebSocket URL");
+    }
+    return rpcConnectionAdapter(await host.connectHop(genesis, endpoint), onResponse, onClosed);
+  };
+}
+function rpcConnectionAdapter(connection, onResponse, onClosed) {
+  let closed = false;
+  let stopResponses;
+  const close = (notify) => {
+    if (closed)
+      return;
+    closed = true;
+    stopResponses?.();
+    try {
+      connection.close();
+    } finally {
+      if (notify)
+        onClosed?.();
+    }
+  };
+  try {
+    stopResponses = pumpIterator(connection.responses()[Symbol.asyncIterator](), onResponse, "JSON-RPC responses", void 0, () => {
+      try {
+        close(true);
+      } catch {
+        console.error("[truapi host callbacks] JSON-RPC close failed");
+      }
+    });
+    if (closed)
+      stopResponses();
+  } catch (err2) {
+    close(false);
+    throw err2;
+  }
+  return {
+    send(request) {
+      if (closed)
+        throw new Error("JSON-RPC connection is closed");
+      try {
+        connection.send(request);
+      } catch (err2) {
+        close(true);
+        throw err2;
+      }
+    },
+    close: () => close(false)
+  };
+}
+var import_scale, unavailableHopProvider, unavailableNativeChatFilesHost;
 var init_adapter_support = __esm({
   "dist/adapter-support.js"() {
     "use strict";
     import_scale = require("@parity/truapi/scale");
     init_error();
+    unavailableHopProvider = {
+      async allowedHopEndpoints() {
+        return [];
+      },
+      async connectHop() {
+        throw new Error("HOP provider is unavailable");
+      }
+    };
+    unavailableNativeChatFilesHost = {
+      async pickChatFiles() {
+        throw new Error("Native Chat files are unavailable");
+      },
+      async readChatFile() {
+        throw new Error("Native Chat files are unavailable");
+      },
+      async releaseChatFile() {
+        throw new Error("Native Chat files are unavailable");
+      },
+      async beginChatFileExport() {
+        throw new Error("Native Chat files are unavailable");
+      },
+      async writeChatFileExport() {
+        throw new Error("Native Chat files are unavailable");
+      },
+      async finishChatFileExport() {
+        throw new Error("Native Chat files are unavailable");
+      },
+      async cancelChatFileExport() {
+        throw new Error("Native Chat files are unavailable");
+      }
+    };
   }
 });
 
@@ -695,11 +815,15 @@ __export(host_callbacks_adapter_exports, {
 });
 function createWasmRawCallbacks(callbacks) {
   const chat = callbacks.chat;
+  const coinageWallet = coinageWalletHostAdapter(callbacks.coinageWallet);
   const contacts = callbacks.contacts;
   const game = callbacks.game;
+  const identityBackend = callbacks.identityBackend;
   const permissionStatus = callbacks.permissionStatus;
   const pocket = callbacks.pocket;
   const scanner = callbacks.scanner;
+  const hop = callbacks.hop ?? unavailableHopProvider;
+  const nativeChatFiles = callbacks.nativeChatFiles ?? unavailableNativeChatFilesHost;
   return {
     authStateChanged: async (state) => await callbacks.auth.authStateChanged(AuthState.dec(state)),
     chainConnect: chainConnectAdapter(callbacks.chain),
@@ -709,6 +833,9 @@ function createWasmRawCallbacks(callbacks) {
       postChatMessage: async (product, request) => import_truapi5.HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), import_truapi5.HostChatPostMessageRequest.dec(request))),
       setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), import_truapi5.HostChatSetRoomFooterRequest.dec(request)),
       subscribeChatRooms: (product, sendItem, sendError) => driveResultStream(chat.subscribeChatRooms(ProductContext.dec(product)), (item) => sendItem(import_truapi5.HostChatListSubscribeItem.enc(item)), sendError)
+    } : {},
+    ...coinageWallet ? {
+      nativeCoinage: async (request) => NativeCoinageResponse.enc(await coinageWallet.nativeCoinage(NativeCoinageRequest.dec(request)))
     } : {},
     ...contacts ? {
       contacts: async (lookup) => HostContactMatches.enc(await contacts.contacts(HostContactLookup.dec(lookup))),
@@ -724,8 +851,20 @@ function createWasmRawCallbacks(callbacks) {
       scheduleGameReminder: async (product, startsAt) => await game.scheduleGameReminder(ProductContext.dec(product), startsAt),
       cancelGameReminder: async (product) => await game.cancelGameReminder(ProductContext.dec(product))
     } : {},
+    allowedHopEndpoints: async (bulletinGenesisHash) => allowedHopEndpointsResultCodec.enc(await hop.allowedHopEndpoints(bulletinGenesisHash)),
+    hopConnect: hopConnectAdapter(hop),
+    ...identityBackend ? {
+      identityUsernameCandidates: async (username, peopleChainGenesisHash) => identityUsernameCandidatesResultCodec.enc(await identityBackend.identityUsernameCandidates(username, peopleChainGenesisHash))
+    } : {},
     subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(import_truapi5.HostLocaleSubscribeItem.enc(item)), sendError),
     localizeTimestamps: async (request) => import_truapi5.HostLocaleLocalizeTimestampsResponse.enc(await callbacks.locale.localizeTimestamps(import_truapi5.HostLocaleLocalizeTimestampsRequest.dec(request))),
+    pickChatFiles: async (request) => pickChatFilesResultCodec.enc(await nativeChatFiles.pickChatFiles(NativeChatFilePickRequest.dec(request))),
+    readChatFile: async (sourceId, offset, length) => await nativeChatFiles.readChatFile(sourceId, offset, length),
+    releaseChatFile: async (sourceId) => await nativeChatFiles.releaseChatFile(sourceId),
+    beginChatFileExport: async (request) => await nativeChatFiles.beginChatFileExport(NativeChatFileExportRequest.dec(request)),
+    writeChatFileExport: async (exportId, offset, data) => await nativeChatFiles.writeChatFileExport(exportId, offset, data),
+    finishChatFileExport: async (exportId) => await nativeChatFiles.finishChatFileExport(exportId),
+    cancelChatFileExport: async (exportId) => await nativeChatFiles.cancelChatFileExport(exportId),
     navigateTo: async (url) => await callbacks.navigation.navigateTo(url),
     pushNotification: async (notification) => import_truapi5.HostPushNotificationResponse.enc(await callbacks.notifications.pushNotification(import_truapi5.HostPushNotificationRequest.dec(notification))),
     cancelNotification: async (id) => await callbacks.notifications.cancelNotification(id),
@@ -754,13 +893,17 @@ function createWasmRawCallbacks(callbacks) {
     confirmUserAction: async (review) => await callbacks.userConfirmation.confirmUserAction(UserConfirmationReview.dec(review))
   };
 }
-var import_truapi5;
+var S2, import_truapi5, allowedHopEndpointsResultCodec, identityUsernameCandidatesResultCodec, pickChatFilesResultCodec;
 var init_host_callbacks_adapter = __esm({
   "dist/generated/host-callbacks-adapter.js"() {
     "use strict";
+    S2 = __toESM(require("@parity/truapi/scale"), 1);
     import_truapi5 = require("@parity/truapi");
     init_host_callbacks();
     init_adapter_support();
+    allowedHopEndpointsResultCodec = S2.Vector(S2.str);
+    identityUsernameCandidatesResultCodec = S2.Vector(S2.Bytes(32));
+    pickChatFilesResultCodec = S2.Vector(NativeChatPickedFile);
   }
 });
 

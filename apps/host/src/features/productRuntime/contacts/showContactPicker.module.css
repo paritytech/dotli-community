@@ -1,0 +1,19 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.choices {
+  display: grid;
+  gap: var(--sp-2);
+  max-block-size: min(40dvh, 20rem);
+  overflow-y: auto;
+}
+
+.choices button {
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--h-control);
+  padding-block: var(--sp-2);
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}

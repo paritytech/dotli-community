@@ -660,6 +660,7 @@ export function createPageCore({
           booted: core.booted,
           phoneRequests: core.phoneRequests,
           executionKind,
+          createScope: () => coordinator.createScope(),
           onDown: reason => {
             machine.update({ kind: 'wentDown', coreId: core.id, reason });
           },

@@ -18,10 +18,11 @@ type ProductSmoke = {
   clickPosition?: { readonly x: number; readonly y: number };
   audio: boolean;
   nonzeroAudio: boolean;
-  interaction?: 'gameplay-pointer-capture' | 'pointer-motion' | 'host-frame-handshake';
+  interaction?: 'gameplay-pointer-capture' | 'pointer-motion' | 'host-frame-handshake' | 'host-sign-in';
 };
 
-type ProductInteraction = Exclude<ProductSmoke['interaction'], 'host-frame-handshake'> | Probe['workers'][number];
+type ProductInteraction =
+  Exclude<ProductSmoke['interaction'], 'host-frame-handshake' | 'host-sign-in'> | Probe['workers'][number];
 
 const products: readonly ProductSmoke[] = [
   {
@@ -47,6 +48,17 @@ const products: readonly ProductSmoke[] = [
     audio: true,
     nonzeroAudio: true,
     interaction: 'gameplay-pointer-capture',
+  },
+  {
+    label: 'echat',
+    profile: 'tri2d',
+    keys: [],
+    scheduling: 'demand-driven',
+    // The signed-out guest's Retry button reopens the host sign-in prompt.
+    clickPosition: { x: 880, y: 132 },
+    audio: false,
+    nonzeroAudio: false,
+    interaction: 'host-sign-in',
   },
   {
     label: 'egui-app-lab',
@@ -126,6 +138,31 @@ async function waitForRuntimeReady(page: Page, body: Locator, canvas: Locator, l
   throw new Error(`${label}: runtime did not become ready within 180s\n${lastText}`);
 }
 
+async function cancelSignIn(signIn: Locator, canvas: Locator): Promise<void> {
+  await expect(signIn).toHaveCount(1, { timeout: 30_000 });
+  const responsesBefore = await counter(canvas, 'data-polkavm-host-frame-responses');
+  const framesBefore = await counter(canvas, 'data-polkavm-frames');
+  await signIn.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(signIn).toHaveCount(0);
+  await expect
+    .poll(() => counter(canvas, 'data-polkavm-host-frame-responses'), { timeout: 30_000 })
+    .toBeGreaterThan(responsesBefore);
+  await expect.poll(() => counter(canvas, 'data-polkavm-frames'), { timeout: 30_000 }).toBeGreaterThan(framesBefore);
+}
+
+async function retrySignIn(
+  signIn: Locator,
+  canvas: Locator,
+  position: NonNullable<ProductSmoke['clickPosition']>,
+): Promise<void> {
+  const requestsBefore = await counter(canvas, 'data-polkavm-host-frame-requests');
+  await clickGuest(canvas, position);
+  await expect
+    .poll(() => counter(canvas, 'data-polkavm-host-frame-requests'), { timeout: 30_000 })
+    .toBeGreaterThan(requestsBefore);
+  await cancelSignIn(signIn, canvas);
+}
+
 async function assertHandshake(canvas: Locator, workerId: number, wireStart: number): Promise<void> {
   const observedFrames = async (): Promise<DecodedWireFrame[]> => {
     const worker = await canvas.evaluate(
@@ -197,13 +234,27 @@ async function smokeProduct(page: Page, product: ProductSmoke): Promise<Record<s
   const updatesBefore = await counter(canvas, 'data-polkavm-updates');
   const audioBefore = await counter(canvas, 'data-polkavm-audio-samples');
 
-  const interaction =
-    product.interaction === 'host-frame-handshake' ? await requireHandshakeWorker(canvas) : product.interaction;
-  await clickGuest(canvas, position);
-  for (const key of product.keys) {
-    await page.keyboard.press(key);
+  if (product.interaction === 'host-sign-in') {
+    const signIn = page.getByTestId('auth-modal-backdrop').and(page.locator('[data-open]'));
+    // Some builds open the first prompt only after the guest has rendered.
+    if ((await signIn.count()) > 0) {
+      await expect
+        .poll(() => counter(canvas, 'data-polkavm-host-frame-requests'), { timeout: 30_000 })
+        .toBeGreaterThan(0);
+      await cancelSignIn(signIn, canvas);
+    } else {
+      await retrySignIn(signIn, canvas, position);
+    }
+    await retrySignIn(signIn, canvas, position);
+  } else {
+    const interaction =
+      product.interaction === 'host-frame-handshake' ? await requireHandshakeWorker(canvas) : product.interaction;
+    await clickGuest(canvas, position);
+    for (const key of product.keys) {
+      await page.keyboard.press(key);
+    }
+    await assertProductInteraction(page, canvas, { interaction, label: product.label });
   }
-  await assertProductInteraction(page, canvas, { interaction, label: product.label });
 
   if (product.scheduling === 'demand-driven') {
     await expect.poll(() => counter(canvas, 'data-polkavm-frames'), { timeout: 30_000 }).toBeGreaterThan(framesBefore);
@@ -273,6 +324,7 @@ async function openProduct(page: Page, hostUrl: string): Promise<void> {
       name: 'Settings',
       exact: true,
     });
+    await settings.getByTestId('settings-category-advanced').click();
     const nativeApps = settings.getByRole('switch', {
       name: 'Native apps',
       exact: true,

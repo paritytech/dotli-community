@@ -20,6 +20,7 @@ export { walletSwitch } from './session/createWalletSwitch.js';
 export { getLocalSessionUiState } from './session/getLocalSessionUiState.js';
 export { listenForSiteWalletChange } from './session/listenForLocalWalletChange.js';
 export type { BootLocalWalletCore } from './session/localWalletCore.js';
+export type { LocalWalletChat } from './session/createLocalWalletChat.js';
 export type { PageRole } from './session/pageRole.js';
 export {
   getShellPageRole,

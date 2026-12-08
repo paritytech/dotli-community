@@ -7,8 +7,9 @@ import type { ReadableAtom } from 'nanostores';
 import type { Backend, Network } from '@dotli/config';
 import type { CountSink } from '@dotli/metrics';
 import type { Timers } from '@dotli/shared';
-import type { MessageTarget, WindowLike } from '@dotli/transport';
+import type { MessageTarget } from '@dotli/transport';
 import type { ProtocolVersionMismatchError } from './errors.js';
+import type { CustodyRequest } from './requestFrameCustody.js';
 import type { ProtocolTransport } from './schema.js';
 
 /**
@@ -57,7 +58,9 @@ export type FrameElement = {
   src: string;
   tabIndex: number;
   readonly style: { cssText: string };
-  readonly contentWindow: WindowLike | null;
+  readonly contentWindow: {
+    postMessage(message: ArrayBuffer | CustodyRequest, targetOrigin: string, transfer: Transferable[]): void;
+  } | null;
   setAttribute(name: string, value: string): void;
   addEventListener(type: 'load' | 'error', listener: () => void, options: { once: true }): void;
   removeEventListener(type: 'load' | 'error', listener: () => void): void;

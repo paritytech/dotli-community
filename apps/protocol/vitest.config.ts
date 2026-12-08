@@ -9,6 +9,7 @@ export default defineConfig({
     globals: false,
     projects: [
       { extends: true, test: { name: 'protocol-app:unit', include: ['src/**/*.spec.ts'], environment: 'node' } },
+      { extends: true, test: { name: 'protocol-app:functional', include: ['tests/*.test.ts'], environment: 'node' } },
     ],
   },
   define: {

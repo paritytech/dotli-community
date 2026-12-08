@@ -7,6 +7,7 @@ import { createDeferred } from '@dotli/shared';
 import { ERRORS } from '../../../kit/errors.js';
 import type { HoldSlot } from '../../../kit/createBlockingModalCoordinator.js';
 import type { ModalHandoff, ModalView } from '@dotli/ui';
+import { ChatIcon } from '@dotli/ui/icons';
 import { SignIcon, UploadIcon } from '../../permissions/index.js';
 import { getGrantButtons } from '../../permissions/index.js';
 import { phoneWaitingView, WAITING_BACKGROUND } from '../../signing/index.js';
@@ -52,6 +53,8 @@ const CONFIRMATION_COPY: Record<
   CreateProof: { title: 'Proof permission', action: 'Allow', cancelAction: 'Deny' },
   AccountAccess: { title: 'Account access', action: 'Allow', cancelAction: 'Deny' },
   IdentityDisclosure: { title: 'Identity disclosure', action: 'Allow', cancelAction: 'Deny' },
+  ChatAuthority: { title: 'Use your chat identity?', action: 'Allow', cancelAction: 'Don’t allow', icon: ChatIcon },
+  MainPurseChatPayment: { title: 'Send payment?', action: 'Send payment', cancelAction: 'Cancel' },
   ProductSubtree: { title: 'Product account', action: 'Allow', cancelAction: 'Deny' },
   PreimageSubmit: { title: 'Upload data', action: 'Allow', cancelAction: 'Cancel', icon: UploadIcon },
   ResourceAllocation: { title: 'Approve an allowance', action: 'Allow', cancelAction: 'Cancel' },
@@ -85,6 +88,9 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
     });
     if (isDismissed(answer) && review.tag === 'IdentityDisclosure') {
       throw new Error(ERRORS.IDENTITY_DISCLOSURE_DISMISSED);
+    }
+    if (isDismissed(answer) && review.tag === 'ChatAuthority') {
+      throw new Error(ERRORS.PERMISSION_DIALOG_DISMISSED);
     }
     return answer;
   }
@@ -139,7 +145,7 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
     // The core stores AllowAlways and Deny and decides how long AllowOnce lasts. A drain review is refused by a
     // rejection, since a Deny would be stored.
     confirmPermission: review =>
-      !servedRequests.isServed(review)
+      !servedRequests.isServed(review) || review.tag === 'MainPurseChatPayment'
         ? Promise.reject(new Error(ERRORS.UNSERVED_REQUEST))
         : core.blockingModalScope.enqueue(async (signal, hold) => {
             const answer = await confirm({ review, signal, allowOnce: true, hold });

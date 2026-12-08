@@ -53,6 +53,7 @@ import { readResolveBudgetCap } from './frame/readResolveBudgetCap.js';
 import { readSessionTuning } from './frame/readSessionTuning.js';
 import { registerWorkerRelay } from './frame/registerWorkerRelay.js';
 import { serveEngineScope } from './engine/serveEngineMethods.js';
+import { serveCoreCustody } from './sharedStore/serveCoreCustody.js';
 import { serveLocalWallet } from './sharedStore/serveLocalWallet.js';
 import { servePoolControl } from './engine/servePoolControl.js';
 import { shareNetBytes } from './telemetry/shareNetBytes.js';
@@ -134,6 +135,7 @@ serveLocalWallet({
     sharedStores.broadcastWalletChange(siteId);
   },
 });
+serveCoreCustody(serving);
 
 /**
  * Logs `message` and fails the boot for good, so this frame never serves the chains. The frame keeps serving the shared

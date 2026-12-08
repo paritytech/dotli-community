@@ -4,7 +4,7 @@
 import { asProductId } from '@parity/truapi';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { resetAllStoresForTests } from '@dotli/shared/testing';
-import type { ProductContext } from '@parity/truapi-host';
+import type { PermissionAuthorizationStatus, ProductContext } from '@parity/truapi-host';
 import { createBlockingModalCoordinator } from '../../../kit/createBlockingModalCoordinator.js';
 import { createFakePrompts } from '../../permissions/prompts/hostPrompts.fake.js';
 import { createPhoneRequestTracker } from '../../signing/index.js';
@@ -24,13 +24,23 @@ afterEach(() => {
 
 describe('one core asks', () => {
   it('As a dotli integrator, I raise a user confirmation and a device permission prompt and the host shows them one at a time', async () => {
-    // Given a core's asks over a registry with no connection, so the permission reaches the prompt
+    // Given a connected core whose permission still needs the user's decision
     const scope = createBlockingModalCoordinator().createScope();
     onTestFinished(() => {
       scope.dispose();
     });
     const page = createFakePrompts();
     const registry = createPermissionAuthorizations();
+    let status: PermissionAuthorizationStatus = 'NotDetermined';
+    onTestFinished(
+      registry.register('localhost:3000', {
+        getPermissionAuthorizationStatuses: requests => Promise.resolve(requests.map(() => status)),
+        setPermissionAuthorizationStatus: (_request, next) => {
+          status = next;
+          return Promise.resolve();
+        },
+      }),
+    );
     const asks = createPromptAsks({
       prompts: page.prompts,
       permissions: { registry, product: createProductPermissions({ registry, product: productState.store }) },

@@ -14,6 +14,7 @@ import type { BundledStack } from '@dotli/config';
 import { createReporter } from '@dotli/metrics';
 import type { CoreCallbacksParams } from '../callbacks/createHostCallbacks.js';
 import type * as LocalWalletCoreNamespace from '../../account/session/localWalletCore.js';
+import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 import type { CoreContext, PageProduct } from './createPageCore.js';
 import { createTruapiRuntimeConfig } from './createTruapiRuntimeConfig.js';
 import { getAskedProductId } from '../../../kit/getAskedProductId.js';
@@ -22,12 +23,19 @@ import type { LocalWalletBoot } from '../../account/index.js';
 
 const report = createReporter({ flow: 'wallet' });
 
+export type ConnectionCallbacks = {
+  callbacks: WebWorkerHostCallbacks;
+  dispose: () => void;
+};
+
 export type BootedCoreRuntime = {
   runtime: WorkerPairingHostRuntime;
   /** The product id the core parsed from the one the product asks for, which every connection runs under. */
   productId: ProductId;
   /** A local wallet core holds its session in memory, so it has no pairing and no stored session to follow. */
   local: boolean;
+  /** A local provider owns its interactive scope; custody and the signer stay on the core. */
+  connectionCallbacks?: (scope: BlockingModalScope) => ConnectionCallbacks;
   /**
    * Whether a wallet read now would boot the other kind of core. A pairing core booted on a read the frame could not
    * answer turns stale once a later read finds the local wallet. Never rejects.
@@ -38,6 +46,8 @@ export type BootedCoreRuntime = {
 export type CoreRuntimeBootParams = {
   /** The local wallet the page boots on, or null to boot the pairing host. Never rejects. */
   readWallet: () => Promise<LocalWalletBoot | null>;
+  /** Migrates deployed permissions before either runtime starts. Rejects when permission storage fails. */
+  preparePermissions: () => Promise<void>;
   /** Loads the published host runtime. Rejects when it fails to load. */
   loadHostRuntime: () => Promise<{
     createWebWorkerPairingHostRuntime: typeof createWebWorkerPairingHostRuntime;
@@ -48,7 +58,9 @@ export type CoreRuntimeBootParams = {
   /** Builds the callbacks a core asks the page through. */
   createCallbacks: (params: CoreCallbacksParams) => WebWorkerHostCallbacks;
   /** Loads the local wallet core's chunk. Rejects when it fails to load. */
-  loadLocalWalletCore: () => Promise<Pick<typeof LocalWalletCoreNamespace, 'bootLocalWalletCore'>>;
+  loadLocalWalletCore: () => Promise<
+    Pick<typeof LocalWalletCoreNamespace, 'bootLocalWalletCore' | 'createLocalWalletChat'>
+  >;
 };
 
 export type BootCoreRuntime = ReturnType<typeof createCoreRuntimeBoot>;
@@ -56,6 +68,7 @@ export type BootCoreRuntime = ReturnType<typeof createCoreRuntimeBoot>;
 /** Returns the boot of one core's runtime. Never throws. */
 export function createCoreRuntimeBoot({
   readWallet,
+  preparePermissions,
   loadHostRuntime,
   loadStack,
   createCallbacks,
@@ -73,27 +86,63 @@ export function createCoreRuntimeBoot({
     }
     const createCoreCallbacks = (local: boolean): WebWorkerHostCallbacks =>
       createCallbacks({ core, getProductId, sessionInMemory: local || core.sessionInMemory });
-    // The wallet read, the host chunk and the stack load in parallel, so a Polkadot App boot waits on whichever is
-    // slowest. The worker wrapper fetches its worker script only when constructed, so local mode pays nothing for it.
+    // Boot waits for the slowest prerequisite. The worker script is fetched only when its wrapper is constructed,
+    // so local mode does not download it.
     const [wallet, { createWebWorkerPairingHostRuntime, HostWorker }, stack] = await Promise.all([
       readWallet(),
       loadHostRuntime(),
       loadStack(),
+      preparePermissions(),
     ]);
     const hostConfig = createTruapiRuntimeConfig(stack);
     if (wallet !== null) {
-      const { bootLocalWalletCore } = await loadLocalWalletCore();
+      const { bootLocalWalletCore, createLocalWalletChat } = await loadLocalWalletCore();
+      core.ended.throwIfAborted();
+      const chat = createLocalWalletChat(wallet, core.ended, core.isInService);
+      const shared = createCoreCallbacks(true);
+      const coreContacts = chat.openContacts(core.blockingModalScope);
+      core.ended.addEventListener('abort', coreContacts.dispose, { once: true });
+      const callbacks: WebWorkerHostCallbacks = {
+        ...shared,
+        auth: {
+          authStateChanged(state) {
+            chat.authStateChanged(state);
+            shared.auth.authStateChanged(state);
+          },
+        },
+        coreStorage: chat.coreStorage(shared.coreStorage),
+        nativeChatFiles: chat.nativeChatFiles,
+        contacts: coreContacts.callbacks,
+      };
       const runtime = await bootLocalWalletCore({
         create: createWebWorkerPairingHostRuntime,
-        callbacks: createCoreCallbacks(true),
+        callbacks,
         hostConfig,
         wallet,
         isLive: () => !core.ended.aborted,
       });
+      chat.activated(runtime);
       productId = await parseProductId(runtime, core.product);
       report.log.event('wallet core booted', { local: true });
       // A local wallet is forgotten only by a switch, which reloads the page.
-      return { runtime, productId, local: true, isStale: () => Promise.resolve(false) };
+      return {
+        runtime,
+        productId,
+        local: true,
+        isStale: () => Promise.resolve(false),
+        connectionCallbacks(scope) {
+          const { permissions, userConfirmation } = createCallbacks({
+            core: { ...core, blockingModalScope: scope },
+            getProductId,
+            sessionInMemory: true,
+          });
+          const contacts = chat.openContacts(scope);
+          return {
+            callbacks: { ...callbacks, permissions, userConfirmation, contacts: contacts.callbacks },
+            dispose: contacts.dispose,
+          };
+        },
+      };
     }
     const runtime = await createWebWorkerPairingHostRuntime(new HostWorker(), createCoreCallbacks(false), {
       hostConfig,

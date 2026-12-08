@@ -14,6 +14,7 @@ export function createTruapiRuntimeConfig(stack: BundledStack): WebWorkerHostCon
   return {
     host: {
       name: 'Polkadot Web',
+      platform: 'Web',
       ...(DOTLI_VERSION === null ? {} : { version: DOTLI_VERSION }),
     },
     platform: {

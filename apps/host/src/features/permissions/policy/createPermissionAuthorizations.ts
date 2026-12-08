@@ -91,7 +91,7 @@ export function createPermissionAuthorizations() {
   async function setStatus({ label, permission, status }: SetStatusParams): Promise<void> {
     const provider = getProvider(label);
     if (provider === null) {
-      return;
+      throw new Error('The app connection is unavailable');
     }
     await provider.setPermissionAuthorizationStatus(getAuthorizationRequest(permission), toAuthorizationStatus(status));
   }

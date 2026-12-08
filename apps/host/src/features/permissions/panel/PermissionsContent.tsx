@@ -28,7 +28,7 @@ import {
 } from '../policy/permissionPolicy.js';
 import { PermissionRow } from './PermissionRow.js';
 import { PresetPicker } from './PresetPicker.js';
-import { presetOf, SECURE, type ShownPreset } from './presets.js';
+import { isPresetPermission, presetOf, SECURE, type ShownPreset } from './presets.js';
 import type { MenuPermission, PermissionsNotice } from './permissions.js';
 import s from './PermissionsContent.module.css';
 
@@ -118,7 +118,9 @@ export function PermissionsContent(props: PermissionsContentProps): JSX.Element 
   };
 
   const changedFrom = ({ statuses, preset }: Shown, perm: MenuPermission): string | undefined =>
-    statusOf(statuses, perm) === preset.statuses[perm.name] ? undefined : preset.label;
+    !isPresetPermission(perm.name) || statusOf(statuses, perm) === preset.statuses[perm.name]
+      ? undefined
+      : preset.label;
 
   const failedText = (): string | undefined => {
     const names = failed();

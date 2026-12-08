@@ -55,6 +55,10 @@ export class WasmPairingHostRuntime {
      */
     disconnectSession(): Promise<void>;
     /**
+     * Pairing hosts cannot expose the signing host's private Chat roster.
+     */
+    getNativeChatContacts(): Promise<any>;
+    /**
      * Notify the runtime that the host's contacts changed, so cached contact
      * handles are dropped and the next resolution reads the list.
      */
@@ -287,6 +291,10 @@ export class WasmSigningHostRuntime {
      * Disconnect the active wallet-local session.
      */
     disconnectSession(): Promise<void>;
+    /**
+     * Read the active signing wallet's authenticated native Chat directory for host UI.
+     */
+    getNativeChatContacts(): Promise<any>;
     /**
      * Read finalized allowance state for this activation; never allocate or sign.
      */
@@ -525,6 +533,7 @@ export interface InitOutput {
     readonly wasmpairinghostruntime_deviceEncryptionKey: (a: number) => number;
     readonly wasmpairinghostruntime_deviceStatementKey: (a: number, b: number) => void;
     readonly wasmpairinghostruntime_disconnectSession: (a: number) => number;
+    readonly wasmpairinghostruntime_getNativeChatContacts: (a: number) => number;
     readonly wasmpairinghostruntime_notifyContactsChanged: (a: number) => void;
     readonly wasmpairinghostruntime_notifySessionStoreChanged: (a: number) => void;
     readonly wasmpairinghostruntime_permissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -558,6 +567,7 @@ export interface InitOutput {
     readonly wasmsigninghostruntime_create: (a: number, b: number) => number;
     readonly wasmsigninghostruntime_deviceEncryptionKey: (a: number) => number;
     readonly wasmsigninghostruntime_disconnectSession: (a: number) => number;
+    readonly wasmsigninghostruntime_getNativeChatContacts: (a: number) => number;
     readonly wasmsigninghostruntime_getWalletAllowanceSnapshot: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmsigninghostruntime_localIdentityAuthProof: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly wasmsigninghostruntime_localIdentityContext: (a: number, b: number) => void;
@@ -579,12 +589,12 @@ export interface InitOutput {
     readonly wasmsigninghostruntime_stackStatus: (a: number) => number;
     readonly wasmsigninghostruntime_workerExited: (a: number, b: number, c: number) => void;
     readonly wireSchemaHash: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_11111: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_11169: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_4707: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4700: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4704: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_10991: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_13967: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_14025: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_6273: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_6266: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_6270: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_13847: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

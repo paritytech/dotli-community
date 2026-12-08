@@ -131,6 +131,23 @@ Apps talk to dotli over postMessage. Handlers:
 **Product chat:** a product that declares `includes.chat` in its `worker.<label>.<tld>` manifest gets a chat panel in
 the topbar. Chat needs a login. Messages stay on the device.
 
+### Native Chat
+
+Native Chat runs with the local signer. When Polkadot App holds the session, the phone holds its Chat data and contacts.
+The browser stores its own private Chat records in the protocol frame's database, not the app's storage. Records are
+encrypted. Attachment source blobs are private to the host but are not encrypted at rest.
+
+One tab can hold Chat custody at a time. If another tab already holds it, Chat is unavailable there without interrupting
+the other app features. Closing an app connection closes its picker and prompts but leaves receiving active while the
+page's core remains open. The picker shares only the chosen contact. Each payment needs a separate review, even if the
+app already has access to the Chat identity.
+
+The signed-out `echat` smoke cancels a host prompt, retries, and checks the guest redraws and resizes. A demand-driven
+guest can redraw before the host response is observed and does not need to publish frames while idle.
+
+This layer's matched Chat artifacts are recorded in `vendor/truapi-host.lock.json`. See the
+[Chat qualification guide](DEPLOYMENT.md#qualify-and-deploy-chat-on-paseofy) before publishing.
+
 ## Development
 
 ### Prerequisites

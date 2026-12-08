@@ -105,8 +105,7 @@ function mergeBulletin({ base, raw, path }: MergeParams<BulletinService>): Bulle
   const patch = readRecord(raw, path);
   checkFields({ patch, allowed: BULLETIN_OVERRIDES, path });
   return {
-    genesis: base.genesis,
-    blockTimeMs: base.blockTimeMs,
+    ...base,
     rpcs: patch['rpcs'] === undefined ? base.rpcs : readStrings(patch['rpcs'], `${path}.rpcs`),
     ipfsGateways:
       patch['ipfsGateways'] === undefined

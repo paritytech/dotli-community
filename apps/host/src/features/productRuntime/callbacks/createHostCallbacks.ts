@@ -18,6 +18,7 @@ import { localStorageCallbacks } from './createLocalStorageCallbacks.js';
 import { createProductOperations } from './createProductOperations.js';
 import { createPreimageAdapters } from './createPreimageAdapters.js';
 import { createChainConnect } from './createChainConnect.js';
+import { createHopProvider } from './createHopProvider.js';
 import { getFeatureSupport } from './getFeatureSupport.js';
 import { createThemeSubscribe } from './createThemeSubscribe.js';
 import { createLocaleSubscribe } from './createLocaleSubscribe.js';
@@ -93,6 +94,7 @@ export function createHostCallbacks({
     locale: { subscribeLocale: createLocaleSubscribe(), localizeTimestamps },
     preimage: createPreimageAdapters(label),
     chain: { connect: createChainConnect() },
+    hop: createHopProvider(),
     // Always served, since the core serves game calls to the game product alone.
     game: createGameAdapters({ label, scheduler: notifications }),
     // Always served, since the core denies chat calls on non-Chat executions and without a session.

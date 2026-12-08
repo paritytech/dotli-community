@@ -58,3 +58,6 @@ export type { FrameStatus, FrameStatusEnd, FrameStatusSink } from './createFrame
 export { createFrameStatus } from './createFrameStatus.js';
 export { createEndListeners } from './createEndListeners.js';
 export { createWireReport } from './createWireReport.js';
+export { CORE_CUSTODY_BUSY_ERROR, isCoreCustodyOperation, localWalletCustodyId } from './core-custody.js';
+export type { CoreCustodyOperation } from './core-custody.js';
+export { CUSTODY_REQUEST, CUSTODY_TIMEOUT_MS } from './requestFrameCustody.js';

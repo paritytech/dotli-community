@@ -14,7 +14,7 @@ import type { CoreCallbacksParams } from '../callbacks/createHostCallbacks.js';
 import type { CoreContext } from './createPageCore.js';
 import { createPhoneRequestTracker } from '../../signing/index.js';
 import type { BootLocalWalletCore } from '../../account/index.js';
-import type { LocalWalletBoot } from '../../account/index.js';
+import type { LocalWalletBoot, LocalWalletChat } from '../../account/index.js';
 import { ERRORS } from '../../../kit/errors.js';
 import type { BundledStack } from '@dotli/config';
 import { createDeferred } from '@dotli/shared';
@@ -72,8 +72,16 @@ function createHarness({ reads = [] }: Params = {}) {
   );
   const callbackOptions: CoreCallbacksParams[] = [];
   const bootLocalWalletCore = vi.fn<BootLocalWalletCore>(() => Promise.resolve(local.runtime));
+  const chat = {
+    coreStorage: (storage: WebWorkerHostCallbacks['coreStorage']) => storage,
+    nativeChatFiles: {},
+    openContacts: () => ({ callbacks: {}, dispose() {} }),
+    authStateChanged() {},
+    activated() {},
+  } as unknown as LocalWalletChat;
   const params: CoreRuntimeBootParams = {
     readWallet: () => Promise.resolve(pending.length > 1 ? (pending.shift() ?? null) : (pending[0] ?? null)),
+    preparePermissions: () => Promise.resolve(),
     loadHostRuntime: () =>
       Promise.resolve({
         createWebWorkerPairingHostRuntime: create,
@@ -86,7 +94,7 @@ function createHarness({ reads = [] }: Params = {}) {
       // An opaque stand-in the boot only passes through to the runtime factory.
       return {} as WebWorkerHostCallbacks;
     },
-    loadLocalWalletCore: () => Promise.resolve({ bootLocalWalletCore }),
+    loadLocalWalletCore: () => Promise.resolve({ bootLocalWalletCore, createLocalWalletChat: () => chat }),
   };
   return {
     /** The boot's params over the fakes, with the wallet reads given in order, the last one repeating. */
@@ -105,6 +113,20 @@ function createHarness({ reads = [] }: Params = {}) {
 }
 
 describe('core runtime boot', () => {
+  it.each([null, WALLET])('does not construct a runtime if permission migration fails (wallet: %j)', async wallet => {
+    const { params, create, bootLocalWalletCore } = createHarness({ reads: [wallet] });
+    const failure = new DOMException('Storage access blocked.', 'SecurityError');
+    const prepared = createDeferred<undefined>();
+    params.preparePermissions = () => prepared.promise;
+
+    const boot = createCoreRuntimeBoot(params)(context);
+    prepared.reject(failure);
+
+    await expect(boot).rejects.toBe(failure);
+    expect(create).not.toHaveBeenCalled();
+    expect(bootLocalWalletCore).not.toHaveBeenCalled();
+  });
+
   it('As a Polkadot App user, I boot the pairing host on the web worker and it keeps my paired session', async () => {
     // Given a boot with no stored wallet
     const { params, create, callbackOptions, bootLocalWalletCore, pairing } = createHarness({ reads: [null] });

@@ -14,6 +14,8 @@ import { createSharedStore } from './createSharedStore.js';
 import type { ProtocolVersionMismatchError } from './errors.js';
 import type { FrameElement, ProtocolFrameConfig, ProtocolFrameParams } from './frameTypes.js';
 import { getProtocolOrigin } from './getProtocolOrigin.js';
+import { requestFrameCustody } from './requestFrameCustody.js';
+import type { CoreCustodyOperation } from './core-custody.js';
 
 export type ProtocolClient = ReturnType<typeof createProtocolClient>;
 
@@ -73,7 +75,12 @@ export function createProtocolClient<E extends FrameElement>(params: ProtocolFra
     /** The mode store, shared by the sites on the same root domain. */
     sharedMode: mode,
     /** The local wallet record of each site, shared by the sites on the same root domain. */
-    sharedWallet: wallet,
+    sharedWallet: {
+      ...wallet,
+      /** Host-only custody; keeps attachment Blobs off the SCALE transport. */
+      custody: (operation: CoreCustodyOperation) =>
+        requestFrameCustody((message, port, signal) => frame.postCustody(message, port, signal), operation),
+    },
     /** Name and manifest resolution in the frame. */
     resolve: createRemoteResolve({ rpc }),
     /** What the frame reports about its light client, heard from each frame there is without booting one. */

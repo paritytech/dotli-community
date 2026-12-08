@@ -49,6 +49,10 @@ function getRequestKey(request: PermissionAuthorizationRequest): string {
       return `Device:${request.value}`;
     case 'Remote':
       return `Remote:${request.value.permission.tag}`;
+    case 'ChatAuthority':
+      return 'ChatAuthority';
+    case 'StatementStoreAllowance':
+      return `StatementStoreAllowance:${JSON.stringify(request.value.derivationIndex)}`;
     case 'IdentityDisclosure':
       return 'IdentityDisclosure';
     case 'AccountAccess':
@@ -172,6 +176,20 @@ describe('getStatus / setStatus', () => {
 
     // Then
     expect(statuses).toEqual(['ask', 'ask']);
+  });
+
+  it('does not acknowledge a Chat access change after the connection closes', async () => {
+    const { permissions, registerStore } = createHarness();
+    const prior = new Map<string, PermissionAuthorizationStatus>([['ChatAuthority', 'Authorized']]);
+    const unregister = registerStore('chat', prior);
+    unregister();
+
+    await expect(
+      permissions.setStatus({ label: 'chat', permission: 'ChatAuthority', status: 'denied' }),
+    ).rejects.toThrow();
+
+    onTestFinished(registerStore('chat', prior));
+    await expect(permissions.getStatus('chat', 'ChatAuthority')).resolves.toBe('granted');
   });
 });
 

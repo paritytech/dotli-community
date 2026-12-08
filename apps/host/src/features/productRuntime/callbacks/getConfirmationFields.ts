@@ -27,10 +27,11 @@ import type {
   RingLocationJunction,
 } from '@parity/truapi';
 import { toHex } from '@dotli/shared';
+import { getActiveServicesConfig } from '@dotli/config';
 import type { ModalField } from '@dotli/ui';
 import type { ServedReview } from './servedRequests.js';
 
-/** The fields a confirmation dialog shows for `review`, which the product `label` asks for. Never throws. */
+/** The fields a confirmation dialog shows. Refuses payments on a different network or asset. */
 export function getConfirmationFields(label: string, review: ServedReview): ModalField[] {
   switch (review.tag) {
     case 'SignPayload':
@@ -52,11 +53,47 @@ export function getConfirmationFields(label: string, review: ServedReview): Moda
     case 'IdentityDisclosure':
     case 'ProductSubtree':
       return createRequestingProductFields(review.value);
+    case 'ChatAuthority':
+      return [
+        { label: 'App', value: review.value.productId },
+        { label: 'Access', value: 'Use your chat identity to send and receive chats in this app.' },
+      ];
+    case 'MainPurseChatPayment':
+      return createChatPaymentFields(review.value);
     case 'PreimageSubmit':
       return [{ label: 'Data size', value: formatSize(Number(review.value.size)) }];
     case 'ResourceAllocation':
       return createResourceAllocationFields(review.value);
   }
+}
+
+function createChatPaymentFields(
+  review: Extract<ServedReview, { tag: 'MainPurseChatPayment' }>['value'],
+): ModalField[] {
+  const { coinage, people } = getActiveServicesConfig();
+  const network = toHex(review.genesisHash);
+  if (
+    coinage === undefined ||
+    review.coinageInstanceId !== coinage.instanceId ||
+    network !== people.genesis.toLowerCase()
+  ) {
+    throw new Error('The payment does not match the configured network and asset');
+  }
+  const { symbol } = coinage;
+  // Amounts are u64 cents: Number would silently round a large review.
+  const amount = (cents: bigint): string =>
+    `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')} ${symbol}`;
+  return [
+    { label: 'One-time payment', value: 'You’re approving only this payment.', warning: true },
+    { label: 'App', value: review.callingProductId },
+    { label: 'Recipient', value: review.recipientUsername ?? 'Unnamed person' },
+    { label: 'Recipient identity', value: toHex(review.recipientIdentity), mono: true },
+    { label: 'Recipient gets', value: amount(review.amountCents) },
+    { label: 'Most you’ll pay, including fees', value: amount(review.maxDebitCents) },
+    { label: 'Network', value: network, mono: true },
+    { label: 'Asset', value: `${symbol} (${String(review.coinageInstanceId)})` },
+    { label: 'Payment reference', value: toHex(review.operationId), mono: true },
+  ];
 }
 
 function truncateHex(value: string): string {
@@ -303,6 +340,10 @@ function formatResource(resource: AllocatableResource): string {
   switch (resource.tag) {
     case 'SmartContractAllowance':
       return `SmartContractAllowance / ${formatDerivationIndex(resource.value)}`;
+    case 'ProductStatementStoreAllowance':
+      return resource.value.tag === 'Index'
+        ? `App updates for account ${String(resource.value.value)}`
+        : 'App updates for an account in this app';
     case 'StatementStoreAllowance':
     case 'BulletinAllowance':
     case 'AutoSigning':

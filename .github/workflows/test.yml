@@ -34,7 +34,7 @@ jobs:
       - name: Run tests
         run: npm test
 
-  # Stories run as browser tests. Playwright comes from apps/host's pin, which @config/storybook matches.
+  # Stories and protocol custody tests run in Chromium using the shared Playwright pin.
   stories:
     name: Stories
     runs-on: ubuntu-latest
@@ -47,6 +47,9 @@ jobs:
 
       - name: Run stories as tests
         run: npm run test:stories
+
+      - name: Run protocol browser tests
+        run: npm run test:browser --workspace @dotli/protocol-app
 
   # One build for the suites below, as deployed: metrics on, so the functional suite can read the envelopes the
   # preview server collects.

@@ -128,6 +128,8 @@ export function matchPhoneReview(
     case 'AccountAlias':
     case 'CreateProof':
     case 'IdentityDisclosure':
+    case 'ChatAuthority':
+    case 'MainPurseChatPayment':
     case 'PreimageSubmit':
     case 'StatementStoreProductSign':
       return undefined;

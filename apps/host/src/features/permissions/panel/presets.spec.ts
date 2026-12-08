@@ -3,14 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { PERMISSION_NAMES, type EnforceablePermissionName, type PermissionStatus } from '../policy/permissionPolicy.js';
-import { PRESETS, presetOf, RESTRICTED, SECURE, type Preset } from './presets.js';
+import { isPresetPermission, PRESETS, presetOf, RESTRICTED, SECURE, type Preset } from './presets.js';
 
 /** A preset's statuses in menu order, with `changes` laid over them. */
 function from(
   base: Preset,
   changes: Partial<Record<EnforceablePermissionName, PermissionStatus>> = {},
 ): PermissionStatus[] {
-  return PERMISSION_NAMES.map(name => changes[name] ?? base.statuses[name]);
+  return PERMISSION_NAMES.map(name => changes[name] ?? (isPresetPermission(name) ? base.statuses[name] : 'ask'));
 }
 
 describe('permission presets', () => {
@@ -23,6 +23,11 @@ describe('permission presets', () => {
 
     // Then
     expect(shown).toEqual({ preset, modified: false });
+  });
+
+  it.each(PRESETS)('does not replace explicit Chat access with $label', preset => {
+    expect(preset.statuses).not.toHaveProperty('ChatAuthority');
+    expect(presetOf(from(preset, { ChatAuthority: 'granted' }))).toEqual({ preset, modified: false });
   });
 
   it.each<[string, Preset, Partial<Record<EnforceablePermissionName, PermissionStatus>>, Preset]>([

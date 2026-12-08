@@ -11,6 +11,7 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
     label: 'Paseo',
     description: 'Paseo Next Network',
     testnet: true,
+    coinage: { instanceId: 0, symbol: 'pUSD', decimals: 6 },
     relay: {
       genesis: '0x374057be67b355151f271ff70c3db98308c62c8adc48dc6724b6a009a1a014fd',
       rpcs: [
@@ -31,6 +32,7 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
       rpcs: ['wss://paseo-bulletin-next-rpc.polkadot.io'],
       blockTimeMs: 6000,
       ipfsGateways: ['https://paseo-bulletin-next-ipfs.polkadot.io'],
+      hopEndpoints: ['wss://paseo-hop-next-0.polkadot.io', 'wss://paseo-hop-next-1.polkadot.io'],
     },
     people: {
       genesis: '0x4a2b5b737de1da59e209b0000a876ec2fa20035dc34fd292a848da32d255ad48',

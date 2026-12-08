@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Component } from 'solid-js';
-import { BellIcon, type IconProps } from '@dotli/ui/icons';
+import { BellIcon, ChatIcon, type IconProps } from '@dotli/ui/icons';
 import { BiometricsIcon } from './BiometricsIcon.js';
 import { BluetoothIcon } from './BluetoothIcon.js';
 import { CameraIcon } from './CameraIcon.js';
@@ -25,6 +25,7 @@ const PERMISSION_ICONS: Readonly<Record<EnforceablePermissionName, Component<Ico
   Bluetooth: BluetoothIcon,
   Clipboard: ClipboardIcon,
   Biometrics: BiometricsIcon,
+  ChatAuthority: ChatIcon,
   IdentityDisclosure: IdentityIcon,
   ChainSubmit: SignIcon,
   PreimageSubmit: UploadIcon,

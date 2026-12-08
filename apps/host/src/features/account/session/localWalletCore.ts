@@ -11,6 +11,7 @@ import type {
   WorkerPairingHostRuntime,
 } from '@parity/truapi-host/web';
 import { createReporter } from '@dotli/metrics';
+import { getActiveServicesConfig } from '@dotli/config';
 import { liteUsernameRefresh } from './createLiteUsernameRefresh.js';
 import { reportLocalWalletFailure, walletLocalActivateMetric, type LocalWalletFailureReason } from './walletFailure.js';
 import type { LocalWalletBoot } from './createWalletBoot.js';
@@ -66,8 +67,12 @@ export function createLocalWalletCoreBoot({
     let runtime: WorkerPairingHostRuntime;
     try {
       const { default: SigningWorker } = await loadSigningWorker();
+      const { coinage } = getActiveServicesConfig();
+      // The core prefers signed stack metadata; this keeps the established instance on older descriptors.
+      const signingConfig =
+        coinage === undefined ? hostConfig : { ...hostConfig, coinageInstanceId: coinage.instanceId };
       runtime = await create(new SigningWorker(), watched.callbacks, {
-        hostConfig,
+        hostConfig: signingConfig,
         role: 'signing',
       });
     } catch (error) {
@@ -110,3 +115,5 @@ export const bootLocalWalletCore: BootLocalWalletCore = createLocalWalletCoreBoo
   refreshLiteUsername: liteUsernameRefresh.refresh,
   reportFailure: reportLocalWalletFailure,
 });
+
+export { createLocalWalletChat } from './createLocalWalletChat.js';

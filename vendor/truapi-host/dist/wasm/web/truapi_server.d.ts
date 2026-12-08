@@ -55,6 +55,10 @@ export class WasmPairingHostRuntime {
      */
     disconnectSession(): Promise<void>;
     /**
+     * Pairing hosts cannot expose the signing host's private Chat roster.
+     */
+    getNativeChatContacts(): Promise<any>;
+    /**
      * Notify the runtime that the host's contacts changed, so cached contact
      * handles are dropped and the next resolution reads the list.
      */
@@ -335,6 +339,7 @@ export interface InitOutput {
     readonly wasmpairinghostruntime_deviceEncryptionKey: (a: number) => number;
     readonly wasmpairinghostruntime_deviceStatementKey: (a: number, b: number) => void;
     readonly wasmpairinghostruntime_disconnectSession: (a: number) => number;
+    readonly wasmpairinghostruntime_getNativeChatContacts: (a: number) => number;
     readonly wasmpairinghostruntime_notifyContactsChanged: (a: number) => void;
     readonly wasmpairinghostruntime_notifySessionStoreChanged: (a: number) => void;
     readonly wasmpairinghostruntime_permissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -361,12 +366,12 @@ export interface InitOutput {
     readonly wasmproductruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmrenderersubscription_cancel: (a: number) => void;
     readonly wireSchemaHash: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_8949: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_9006: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_4013: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4006: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4010: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_8829: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_9293: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_9350: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_4160: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4153: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4157: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_9172: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

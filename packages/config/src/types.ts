@@ -47,6 +47,8 @@ export type ChainService = {
 
 export type BulletinService = {
   readonly ipfsGateways: readonly string[];
+  /** Trusted HOP destinations, separate from ordinary RPC endpoints. */
+  readonly hopEndpoints?: readonly string[];
 } & ChainService;
 
 /**
@@ -70,5 +72,7 @@ export type ServicesConfig = {
   readonly assethub: ChainService;
   readonly bulletin: BulletinService;
   readonly people: ChainService;
+  /** The People-chain Coinage asset shown in Chat payment reviews. */
+  readonly coinage?: { readonly instanceId: number; readonly symbol: string; readonly decimals: number };
   readonly dotns: DotnsContracts;
 } & FixedServicesConfig;

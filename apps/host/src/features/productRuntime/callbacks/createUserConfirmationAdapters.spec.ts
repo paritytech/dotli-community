@@ -5,7 +5,7 @@ import { asProductId } from '@parity/truapi';
 import type { UserConfirmation } from '@parity/truapi-host';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { bindRecordingSentry, recordReports, type RecordingSentry } from '@dotli/metrics/testing';
-import { withActiveTld } from '@dotli/config';
+import { getActiveServicesConfig, getNetwork, setActiveNetwork, withActiveTld } from '@dotli/config';
 import {
   createBlockingModalCoordinator,
   type BlockingModalCoordinator,
@@ -19,7 +19,7 @@ import type { ModalButton, ModalButtonVariant, ModalView } from '@dotli/ui';
 import { SignIcon } from '../../permissions/index.js';
 import { phoneWaitingView } from '../../signing/index.js';
 import { createFakePrompts } from '../../permissions/prompts/hostPrompts.fake.js';
-import { createDeferred } from '@dotli/shared';
+import { createDeferred, fromHex } from '@dotli/shared';
 import { recordLog, resetAllStoresForTests } from '@dotli/shared/testing';
 
 type UserConfirmationReview = Parameters<Required<UserConfirmation>['confirmUserAction']>[0];
@@ -97,6 +97,78 @@ afterEach(() => {
 });
 
 describe('user confirmation modal', () => {
+  it('shows each Chat payment separately, with exact cents, and refuses a different network or asset', async () => {
+    const network = getNetwork();
+    onTestFinished(() => setActiveNetwork(network));
+    setActiveNetwork('paseo-next-v2');
+    const services = getActiveServicesConfig();
+    const review: UserConfirmationReview = {
+      tag: 'MainPurseChatPayment',
+      value: {
+        callingProductId: asProductId('echat.paseo'),
+        recipientUsername: 'recipient.paseo',
+        recipientIdentity: new Uint8Array(32).fill(7),
+        amountCents: 9007199254740993n,
+        maxDebitCents: 9007199254740994n,
+        genesisHash: fromHex(services.people.genesis),
+        coinageInstanceId: 0,
+        operationId: new Uint8Array(32).fill(9),
+      },
+    };
+    const adapters = createPageAdapters();
+    await expect(adapters.confirmPermission(review)).rejects.toThrow();
+    await expect(
+      adapters.confirmUserAction({
+        ...review,
+        value: { ...review.value, genesisHash: new Uint8Array(32) },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      adapters.confirmUserAction({
+        ...review,
+        value: { ...review.value, coinageInstanceId: 1 },
+      }),
+    ).rejects.toThrow();
+    const first = adapters.confirmUserAction(review);
+    await waitForModal();
+    expect(getShownDialog().title).toBe('Send payment?');
+    expect(getModalFields()).toMatchObject({
+      App: 'echat.paseo',
+      Recipient: 'recipient.paseo',
+      'Recipient identity': `0x${'07'.repeat(32)}`,
+      'Recipient gets': '90071992547409.93 pUSD',
+      'Most you’ll pay, including fees': '90071992547409.94 pUSD',
+      Network: services.people.genesis,
+      Asset: 'pUSD (0)',
+      'Payment reference': `0x${'09'.repeat(32)}`,
+    });
+    press('sign');
+    await expect(first).resolves.toBe(true);
+
+    const second = adapters.confirmUserAction({
+      ...review,
+      value: { ...review.value, operationId: new Uint8Array(32).fill(10) },
+    });
+    await waitForModal();
+    expect(getModalFields()['Payment reference']).toBe(`0x${'0a'.repeat(32)}`);
+    press('cancel');
+    await expect(second).resolves.toBe(false);
+  });
+
+  it('names the app asking to use the chat identity and does not persist a dismissal as denial', async () => {
+    const adapters = createPageAdapters();
+    const decision = adapters.confirmPermission({
+      tag: 'ChatAuthority',
+      value: { productId: asProductId('echat.paseo') },
+    });
+    const dismissed = expect(decision).rejects.toThrow();
+    await waitForModal();
+    expect(getShownDialog().title).toBe('Use your chat identity?');
+    expect(getModalFields()).toMatchObject({ App: 'echat.paseo' });
+    dismissModal();
+    await dismissed;
+  });
+
   it.each<StructuredReviewCase>([
     {
       request: 'a legacy payload signing',
@@ -232,14 +304,18 @@ describe('user confirmation modal', () => {
         tag: 'ResourceAllocation',
         value: {
           callingProductId: asProductId('localhost:3000'),
-          resources: [{ tag: 'StatementStoreAllowance' }, { tag: 'AutoSigning' }],
+          resources: [
+            { tag: 'StatementStoreAllowance' },
+            { tag: 'AutoSigning' },
+            { tag: 'ProductStatementStoreAllowance', value: { tag: 'Index', value: 4 } },
+          ],
         },
       },
       title: 'Approve an allowance',
       icon: undefined,
       fields: {
         'Requesting product': 'localhost:3000',
-        Resources: 'StatementStoreAllowance, AutoSigning',
+        Resources: 'StatementStoreAllowance, AutoSigning, App updates for account 4',
       },
     },
     {

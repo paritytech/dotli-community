@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export { createChainConnect } from './callbacks/createChainConnect.js';
+export { createContactsPlatform, NativeChatContactsDirectory } from './callbacks/Contacts.js';
 export type { ServedReview } from './callbacks/servedRequests.js';
 export type { HostBridge } from './core/bridge.js';
 export type { CoreConnection, CoreLease, PageCore, PageProduct } from './core/createPageCore.js';

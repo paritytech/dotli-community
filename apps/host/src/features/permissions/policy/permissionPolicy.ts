@@ -8,7 +8,12 @@ import type { HostDevicePermissionRequest } from '@parity/truapi';
 import type { PermissionAuthorizationRequest } from '@parity/truapi-host';
 
 export type PermissionName =
-  HostDevicePermissionRequest | 'ChainSubmit' | 'IdentityDisclosure' | 'PreimageSubmit' | 'StatementSubmit';
+  | HostDevicePermissionRequest
+  | 'ChainSubmit'
+  | 'ChatAuthority'
+  | 'IdentityDisclosure'
+  | 'PreimageSubmit'
+  | 'StatementSubmit';
 
 /**
  * The permissions dot.li does not support. They stay out of the menu, the presets and the frame, and a product that asks
@@ -153,6 +158,14 @@ export const PERMISSION_CATALOG = {
     trusted: 'granted',
     browserCheck: 'notifications',
   },
+  ChatAuthority: {
+    label: 'Chat identity',
+    group: 'app',
+    description: 'Use your chat identity to send and receive chats in this app.',
+    directive: null,
+    trusted: 'ask',
+    browserCheck: null,
+  },
   IdentityDisclosure: {
     label: 'Identity disclosure',
     group: 'app',
@@ -237,6 +250,8 @@ export function getAuthorizationRequest(name: EnforceablePermissionName): Permis
         tag: 'Remote',
         value: { permission: { tag: name } },
       };
+    case 'ChatAuthority':
+      return { tag: 'ChatAuthority' };
     case 'IdentityDisclosure':
       return { tag: 'IdentityDisclosure' };
     case 'Notifications':

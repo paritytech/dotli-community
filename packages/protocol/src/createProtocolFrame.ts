@@ -40,6 +40,7 @@ import type {
 } from './frameTypes.js';
 import { protocolIframeReadyMetric, reportBootFailure, type BootPhase } from './reportBootFailure.js';
 import { isFrameReleased, reportFrameLost } from './reportFrameLost.js';
+import type { CustodyRequest } from './requestFrameCustody.js';
 import { protocolSchema, type ProtocolTransport } from './schema.js';
 import { subscribe } from './subscribe.js';
 
@@ -196,9 +197,12 @@ export function createProtocolFrame<E extends FrameElement>({
   timeouts: timeoutOverrides,
   timers = realTimers,
   count = countMetric,
-}: ProtocolFrameParams<E>): ProtocolFrame {
+}: ProtocolFrameParams<E>): ProtocolFrame & {
+  postCustody: (message: CustodyRequest, port: MessagePort, signal: AbortSignal) => Promise<void>;
+} {
   const timeouts: ProtocolFrameTimeouts = { ...DEFAULT_FRAME_TIMEOUTS, ...timeoutOverrides };
   const wire = createWireReport({ side: 'host', count });
+  const frameByTransport = new WeakMap<ProtocolTransport, E>();
 
   const status = atom<ProtocolStatus>('idle');
   const storeHeld = atom(false);
@@ -699,6 +703,16 @@ export function createProtocolFrame<E extends FrameElement>({
     checkAlive(transport) {
       machine.update({ kind: 'aliveAsked', transport });
     },
+    async postCustody(message, port, signal) {
+      const transport = await this.getTransport();
+      await transport.whenConnected();
+      signal.throwIfAborted();
+      const target = frameByTransport.get(transport)?.contentWindow;
+      if (target === null || target === undefined) {
+        throw new Error('The protocol frame was replaced before the native custody request');
+      }
+      target.postMessage(message, origin, [port]);
+    },
   };
 
   function runEffect(effect: FrameEffect<E>): void {
@@ -733,6 +747,9 @@ export function createProtocolFrame<E extends FrameElement>({
         return;
       case 'drop':
         // The transport posts nothing as it closes, so the frame lets go of what it served once its iframe goes.
+        if (effect.frame?.transport) {
+          frameByTransport.delete(effect.frame.transport);
+        }
         effect.frame?.transport?.dispose(effect.reason);
         effect.frame?.iframe.remove();
         return;
@@ -861,7 +878,7 @@ export function createProtocolFrame<E extends FrameElement>({
 
   /** The transport to `iframe`, which has loaded. */
   function openTransport(iframe: E): ProtocolTransport {
-    return createTransport({
+    const transport = createTransport({
       schema: protocolSchema,
       provider: createWindowProvider({
         listen: messages,
@@ -875,6 +892,8 @@ export function createProtocolFrame<E extends FrameElement>({
       timeoutMs: timeouts.handshakeMs,
       onIssue: wire.onIssue,
     });
+    frameByTransport.set(transport, iframe);
+    return transport;
   }
 }
 

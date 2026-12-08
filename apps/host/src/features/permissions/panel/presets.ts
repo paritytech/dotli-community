@@ -12,13 +12,19 @@ import {
 } from '../policy/permissionPolicy.js';
 
 export type PresetId = 'restricted' | 'secure' | 'trusted';
+type PresetPermission = Exclude<EnforceablePermissionName, 'ChatAuthority'>;
+
+/** Access to the chat identity is an explicit choice, not part of a preset. */
+export function isPresetPermission(name: EnforceablePermissionName): name is PresetPermission {
+  return name !== 'ChatAuthority';
+}
 
 export type Preset = {
   id: PresetId;
   label: string;
   /** Who the preset is for, shown under the slider. */
   line: string;
-  statuses: Readonly<Record<EnforceablePermissionName, PermissionStatus>>;
+  statuses: Readonly<Record<PresetPermission, PermissionStatus>>;
 };
 
 export const RESTRICTED: Preset = {
@@ -51,7 +57,8 @@ const RANK: Readonly<Record<PermissionStatus, number>> = { denied: 0, ask: 1, gr
 /** The steps from `statuses`, in menu order, to `preset`. */
 function distance(statuses: readonly PermissionStatus[], preset: Preset): number {
   return PERMISSION_NAMES.reduce(
-    (sum, name, i) => sum + Math.abs(RANK[statuses[i] ?? 'ask'] - RANK[preset.statuses[name]]),
+    (sum, name, i) =>
+      isPresetPermission(name) ? sum + Math.abs(RANK[statuses[i] ?? 'ask'] - RANK[preset.statuses[name]]) : sum,
     0,
   );
 }
@@ -70,11 +77,9 @@ export function presetOf(statuses: readonly PermissionStatus[]): ShownPreset {
   return { preset: closest.preset, modified: closest.steps > 0 };
 }
 
-function mapStatuses(
-  read: (name: EnforceablePermissionName) => PermissionStatus,
-): Record<EnforceablePermissionName, PermissionStatus> {
-  return Object.fromEntries(PERMISSION_NAMES.map(name => [name, read(name)])) as Record<
-    EnforceablePermissionName,
+function mapStatuses(read: (name: PresetPermission) => PermissionStatus): Record<PresetPermission, PermissionStatus> {
+  return Object.fromEntries(PERMISSION_NAMES.filter(isPresetPermission).map(name => [name, read(name)])) as Record<
+    PresetPermission,
     PermissionStatus
   >;
 }

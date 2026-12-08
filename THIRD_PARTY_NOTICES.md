@@ -10,8 +10,9 @@ outbound license. The shipped `@parity/polkavm-browser-runtime` artifacts remain
 dependency notices, per-file hashes and source provenance are served beside the runtime. Build-time-only tooling under
 weak-copyleft or source-available terms is not redistributed as part of the application.
 
-The vendored TrUAPI distributions retain their license texts and notices. Exact package, source, and WASM provenance is
-recorded in `vendor/truapi-host.lock.json`.
+The vendored `@parity/truapi` client is MIT-licensed. The matched `@parity/truapi-host` distribution is
+`MIT AND AGPL-3.0-only`: its signing runtime includes Chat, HOP, and Coinage. Their license texts and notices are
+retained in the distributions. Exact package, source, and Wasm provenance is recorded in `vendor/truapi-host.lock.json`.
 
 The `AGPL-3.0-only` and `Limited W3 License` packages are build-time tooling for the Storybook contrast check. apca-w3
 is used unmodified under the AGPL terms its license grants outside the W3 agreement.
