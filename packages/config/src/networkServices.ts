@@ -61,12 +61,12 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
     description: 'Product Preview Network',
     testnet: true,
     relay: {
-      genesis: '0x48ab0689e87be8c502ace5f1c953baf4337daad39406f1e596c5f2fed5950fe6',
+      genesis: '0xff200163c489cfbdd64015b2f3328dc526a3c7265f9d2ef888f08886cd46a391',
       rpcs: ['wss://previewnet.substrate.dev/relay/alice', 'wss://previewnet.substrate.dev/relay/bob'],
       blockTimeMs: 6000,
     },
     assethub: {
-      genesis: '0xf7d88e2e343e911c9a5c1a7e6ed53d06ef4cd73276fc3afff87062a1f6f90514',
+      genesis: '0x413886e711b79dd1bb8d8fdf0b5988670c63ac10fc7a91d52314c89003bed8e0',
       rpcs: ['wss://previewnet.substrate.dev/asset-hub'],
       blockTimeMs: 2000,
     },
@@ -77,7 +77,7 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
       ipfsGateways: ['https://previewnet.substrate.dev'],
     },
     people: {
-      genesis: '0x732abb4e3052154ebd9201a375b0aacf2d1fe7015700235c0a8b30d44b401c19',
+      genesis: '0x7f3a2a7ca80d660192d3e898968919c3abfbde64d77f0ca4ae9afe69682c17ee',
       rpcs: ['wss://previewnet.substrate.dev/people'],
       blockTimeMs: 2000,
     },
