@@ -11,6 +11,7 @@ import {
   hostFailure,
   malformedFrame,
   ok,
+  TransportUnsupportedProtocolVersionError,
   type AnyMethod,
   type CallError,
   type DomainError,
@@ -334,7 +335,7 @@ const OPENER_HELLO = { resolutionId: 'resolution-1' };
 const ACCEPTER_HELLO = { resolutionId: null };
 
 /** An opener on the left and an accepter on the right of one in-memory channel, both over the protocol schema. */
-function createProtocolRig() {
+function createProtocolRig(accepterVersion = protocolSchema.version) {
   const { left, right, delivered } = createProviderPair();
   const issues: TransportIssue[] = [];
   const opener = createTransport({
@@ -346,7 +347,7 @@ function createProtocolRig() {
     onIssue: issue => issues.push(issue),
   });
   const accepter = createTransport({
-    schema: protocolSchema,
+    schema: { ...protocolSchema, version: accepterVersion },
     provider: right,
     handshake: 'respond',
     hello: ACCEPTER_HELLO,
@@ -419,6 +420,27 @@ describe('protocolSchema', () => {
     expect(readHandshakes(delivered)).toEqual([
       { handshakeOffer: { version: protocolSchema.version, hello: OPENER_HELLO } },
       { handshakeResponse: ok(ACCEPTER_HELLO) },
+    ]);
+  });
+
+  it.each([-1, 1])('As the protocol, I reject manifest requests across wire versions (offset %i)', async offset => {
+    const version = protocolSchema.version + offset;
+    const { opener, accepter } = createProtocolRig(version);
+
+    opener.connect();
+
+    await Promise.all([
+      expect(opener.whenConnected()).rejects.toMatchObject({
+        ours: { schema: protocolSchema.version },
+        theirs: { schema: version },
+      }),
+      expect(accepter.whenConnected()).rejects.toMatchObject({
+        ours: { schema: version },
+        theirs: { schema: protocolSchema.version },
+      }),
+      expect(opener.request(resolve.executableManifest, { label: 'doom', kind: 'app' })).rejects.toBeInstanceOf(
+        TransportUnsupportedProtocolVersionError,
+      ),
     ]);
   });
 

@@ -7,6 +7,12 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
+import type { ExecutableManifest, RootManifest } from '@dotli/resolver';
+import { PORT } from '../env.js';
+import { seedBackend } from './fixtures/settings.js';
+import { fakeProtocol } from './helpers/fakeProtocol.js';
+import { isSandboxUrl, waitForFrame } from './helpers/frames.js';
+import { observeSandboxContract } from './helpers/polkavm-contract.js';
 import { archiveCar, mountPolkaVmFixture, type TestCar } from './helpers/polkavm.js';
 
 async function polkavmCar(): Promise<TestCar & { manifest: string }> {
@@ -19,6 +25,52 @@ async function polkavmCar(): Promise<TestCar & { manifest: string }> {
   ]);
   return { ...car, manifest: new TextDecoder().decode(manifest) };
 }
+
+test('a published App v2 reaches the sandbox with its exact external manifest and starts', async ({ page }) => {
+  const hostUrl = `http://host-playground.localhost:${PORT}/`;
+  const app: ExecutableManifest = {
+    $v: 2,
+    kind: 'app',
+    appVersion: [1, 0, 0],
+    runtime: { kind: 'polkavm', abiVersion: 1, entrypoint: 'app.polkavm' },
+    capabilities: { graphics: { abiVersion: 1, profile: 'framebuffer', requiredFeatures: [] } },
+  };
+  const manifest = `${JSON.stringify(app)}\n`;
+  const fixture = join(import.meta.dirname, 'fixtures/polkavm');
+  const car = await archiveCar([
+    ['manifest.json', new TextEncoder().encode(manifest)],
+    ['app.polkavm', new Uint8Array(await readFile(join(fixture, 'framebuffer-test.polkavm')))],
+  ]);
+  const reader = await CarReader.fromBytes(car.bytes);
+  const blocks: Record<string, string> = {};
+  for await (const { cid, bytes } of reader.blocks()) {
+    blocks[cid.toString()] = Buffer.from(bytes).toString('hex');
+  }
+  const root: RootManifest = {
+    $v: 1,
+    displayName: 'Framebuffer test',
+    description: 'A native app',
+    icon: { cid: car.cid, format: '' },
+  };
+  await seedBackend(page, 'smoldot-direct');
+  await fakeProtocol(page, {
+    resolve: { kind: 'cid', cid: car.cid },
+    rootManifest: { kind: 'ok', value: root, raw: JSON.stringify(root) },
+    appManifest: { kind: 'ok', value: app, raw: manifest },
+    blocks,
+  });
+  await observeSandboxContract(page, hostUrl);
+
+  await page.goto(hostUrl);
+
+  const sandbox = await waitForFrame(page, isSandboxUrl, 15_000);
+  await expect
+    .poll(() => sandbox.evaluate(() => window.__polkavmSandboxContract))
+    .toEqual({ chainBackend: 'smoldot-direct', executableManifest: manifest });
+  await expect(sandbox.locator('#dotli-polkavm-canvas')).toHaveAttribute('data-polkavm-ready', 'true', {
+    timeout: 15_000,
+  });
+});
 
 // The runtime's file-input conformance guest: during `init` it walks the
 // `descriptors` asset (`[tag u32][length u32][payload]` records, tag 1 =

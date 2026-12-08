@@ -85,7 +85,7 @@ const localWalletRead = Enum({
 export type LocalWalletRead = CodecType<typeof localWalletRead>;
 
 export const protocolSchema = defineSchema({
-  version: 8,
+  version: 10,
   hello: resolutionHello,
   sections: {
     frame: {
