@@ -205,7 +205,7 @@ requires separate host receiving consent and OS notification permission. A host-
 leaves receiving unsupported. The host preserves the registration and its subscription on the configured origin.
 Exercise receiving with a built host served over the approved HTTPS origin.
 
-The shell exposes **Background updates** in Settings. Enabling Web Push must come from that button's user gesture and
+The shell exposes **Background receiving** in Settings. Enabling Web Push must come from that button's user gesture and
 does not enroll products. Enrollment requires separate trusted host consent. Revocation, explicit sign-out, network
 replacement, and full reset disable durable registrations locally before relay synchronization. A full reset retains
 local revocation records so pending remote deletions are not lost. Closing a product or suspending a page does not erase

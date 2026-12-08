@@ -329,6 +329,19 @@ describe('applyAndReset', () => {
     expect([before, during, actions.reset.get()]).toEqual(['idle', 'clearing', 'clearing']);
   });
 
+  it('keeps the old settings and skips a destructive reset if receiving cannot be revoked', async () => {
+    const failure = new Error('Receiving storage unavailable');
+    const { params, steps, saved } = setupReset({ revokeReceiving: () => Promise.reject(failure) });
+    const actions = createSettingsActions(params);
+
+    await expect(
+      actions.applyAndReset({ ...PRIOR, network: 'previewnet' }, PRIOR, { forceFullWipe: true }),
+    ).rejects.toBe(failure);
+    expect(saved).toEqual([]);
+    expect(steps).toEqual([]);
+    expect(actions.reset.get()).toBe('idle');
+  });
+
   it('As a settings panel, I read the reset of a save and see it applying', async () => {
     // Given
     const { params } = setupReset();

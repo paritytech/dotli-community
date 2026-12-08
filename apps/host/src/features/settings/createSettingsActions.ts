@@ -103,11 +103,16 @@ export function createSettingsActions({
       if (isResetRunning(resetStatus.get())) {
         return;
       }
-      if (forceFullWipe || next.network !== prior.network) {
-        // The old scope must be locally revoked before switching networks or wiping host storage.
-        await revokeReceiving?.();
-      }
       resetStatus.set(forceFullWipe ? 'clearing' : 'applying');
+      if (revokeReceiving !== undefined && (forceFullWipe || next.network !== prior.network)) {
+        // Do not apply the new settings or reload until the old scope has been revoked locally.
+        try {
+          await revokeReceiving();
+        } catch (error: unknown) {
+          resetStatus.set('idle');
+          throw error;
+        }
+      }
       try {
         await (forceFullWipe ? wipeAndSave(next) : saveAndClear(next, prior));
       } catch (error: unknown) {

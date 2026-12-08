@@ -75,6 +75,7 @@ type CreateHarnessParams = {
   reportHandlerError?: (error: unknown, type: SandboxMessageType) => void;
   /** Loads the sandbox checker panel, none by default. */
   loadCheckerPanel?: ProductFrameView['loadCheckerPanel'];
+  getAllowAttribute?: ProductFrameParams['permissions']['getAllowAttribute'];
 };
 
 type SandboxAskParams = {
@@ -129,6 +130,7 @@ function createHarness({
   location = {},
   reportHandlerError = rethrow,
   loadCheckerPanel,
+  getAllowAttribute,
 }: CreateHarnessParams = {}) {
   const hosts: FakeIframeHost[] = [];
   // What each frame's `onPort` returned for the port of its latest document.
@@ -179,7 +181,10 @@ function createHarness({
         permissionListeners.delete(listener);
       };
     },
-    permissions: createPermissionAuthorizations(),
+    permissions: {
+      ...createPermissionAuthorizations(),
+      ...(getAllowAttribute === undefined ? {} : { getAllowAttribute }),
+    },
     view: {
       ...frameView.view,
       loadCheckerPanel,
@@ -249,6 +254,7 @@ function createHarness({
     held = null;
     await gate;
     const iframe = createFakeIframe();
+    iframe.allow = options.allow;
     const dispose = vi.fn(() => {
       fakes.changes.notify();
     });
@@ -1097,6 +1103,30 @@ describe('product frame rebuilds', () => {
     // Then
     expect(fakes.readLastStatus()).toBe('connected');
     expect(fakes.connections).toHaveLength(1);
+  });
+
+  it('keeps the app for unchanged committed grants and rebuilds only for its own changed iframe policy', async () => {
+    const productId = asProductId('committed-policy.paseo');
+    let allow = '';
+    const fakes = createHarness({
+      fakes: createFakePageCore({ parseProductId: () => productId }),
+      getAllowAttribute: () => Promise.resolve(allow),
+    });
+    await fakes.settle(buildSubdomainProduct('committed-policy'), 0);
+
+    fakes.frame.permissionCommitted(productId);
+    await Promise.resolve();
+    expect(fakes.hosts).toHaveLength(1);
+
+    allow = 'geolocation';
+    fakes.frame.permissionCommitted('other.paseo');
+    await Promise.resolve();
+    expect(fakes.connections).toHaveLength(1);
+
+    fakes.frame.permissionCommitted(productId);
+    await answerConnection(fakes, 1);
+    await fakes.changes.until(() => fakes.hosts.length === 2);
+    expect(nth(fakes.hosts, 1).options.allow).toContain('geolocation');
   });
 });
 

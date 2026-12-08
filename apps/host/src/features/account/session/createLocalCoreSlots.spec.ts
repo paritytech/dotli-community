@@ -26,6 +26,24 @@ const CHAT_PERMISSION = {
   value: { scope: 'settings.dot', request: { tag: 'ChatAuthority' } },
 } satisfies LocalCoreKey;
 
+const JAM_MARKER = 'dotli:core:jam-peers-permission-tags/v033';
+const JAM_GENESIS = `0x${'a5'.repeat(32)}` as const;
+const JAM_PERMISSION = {
+  tag: 'PermissionAuthorization',
+  value: {
+    scope: 'settings.dot',
+    request: { tag: 'Remote', value: { permission: { tag: 'JamPeers', value: { genesis: JAM_GENESIS } } } },
+  },
+} satisfies LocalCoreKey;
+const BALANCE_PERMISSION = {
+  tag: 'PermissionAuthorization',
+  value: { scope: 'settings.dot', request: { tag: 'Remote', value: { permission: { tag: 'BalanceAccess' } } } },
+} satisfies LocalCoreKey;
+const BALANCE_SLOT = `${SETTINGS_SLOT}0105`;
+const OLD_JAM_SLOT = `${BALANCE_SLOT}${'a5'.repeat(32)}`;
+const STORED_GRANT = '0x00';
+const GRANTED = Uint8Array.of(0);
+
 function lockPermissions<T>(operation: () => T): Promise<T> {
   return Promise.resolve().then(operation);
 }
@@ -97,8 +115,7 @@ describe('local core slots', () => {
     const readBack = await slots.read(key);
 
     // Then
-    expect(local.length).toBe(key.tag === 'PermissionAuthorization' ? 2 : 1);
-    const storageKey = local.key(key.tag === 'PermissionAuthorization' ? 1 : 0);
+    const storageKey = local.key(local.length - 1);
     expect(storageKey).toMatch(slot);
     expect(hidden.filter(label => storageKey?.includes(label) === true)).toEqual([]);
     expect(local.getItem(storageKey ?? '')).toEqual(stored);
@@ -155,7 +172,7 @@ describe('local core slots', () => {
       ).resolves.toEqual(Uint8Array.of(0));
     }
     expect(untouched.map(key => local.getItem(key))).toEqual(untouched.map(() => '0x00'));
-    expect(local.length).toBe(untouched.length + 1);
+    expect(local.getItem(CHAT_MARKER)).toBe('1');
   });
 
   it.each([
@@ -234,6 +251,60 @@ describe('local core slots', () => {
     expect(local.getItem(LEGACY_CHAT_SLOT)).toBe('0x00');
     expect(local.getItem(CHAT_SLOT)).toBeNull();
     expect(local.getItem(CHAT_MARKER)).toBeNull();
+  });
+
+  it('As a user, I upgrade with an old JAM grant and neither JAM nor BalanceAccess inherits it', async () => {
+    const wideScopeSlot = `${PERMISSION_PREFIX}020101${'c3a9'.repeat(32)}0105ff`;
+    const unrelatedRemoteSlot = `${PERMISSION_PREFIX}020c6a616d0106`;
+    for (const key of [OLD_JAM_SLOT, BALANCE_SLOT, wideScopeSlot, unrelatedRemoteSlot]) {
+      local.setItem(key, STORED_GRANT);
+    }
+
+    await expect(slots.read(JAM_PERMISSION)).resolves.toBeUndefined();
+    await expect(slots.read(BALANCE_PERMISSION)).resolves.toBeUndefined();
+    expect(local.getItem(OLD_JAM_SLOT)).toBeNull();
+    expect(local.getItem(wideScopeSlot)).toBeNull();
+    expect(local.getItem(unrelatedRemoteSlot)).toBe(STORED_GRANT);
+  });
+
+  it('As a user, I keep grants written after migration when I reload the app', async () => {
+    local.setItem(OLD_JAM_SLOT, STORED_GRANT);
+
+    await slots.write(BALANCE_PERMISSION, GRANTED);
+    await slots.write(JAM_PERMISSION, GRANTED);
+    const reloaded = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb, lockPermissions });
+    await reloaded.preparePermissions();
+
+    await expect(reloaded.read(BALANCE_PERMISSION)).resolves.toEqual(GRANTED);
+    await expect(reloaded.read(JAM_PERMISSION)).resolves.toEqual(GRANTED);
+    expect(local.getItem(OLD_JAM_SLOT)).toBeNull();
+  });
+
+  it('fails closed across both permission migrations if deleting a legacy JAM grant fails', async () => {
+    const failure = new DOMException('Storage access blocked.', 'SecurityError');
+    for (const key of [LEGACY_CHAT_SLOT, OLD_JAM_SLOT, BALANCE_SLOT]) {
+      local.setItem(key, STORED_GRANT);
+    }
+    const remove = local.removeItem.bind(local);
+    const removal = vi.spyOn(local, 'removeItem').mockImplementation(key => {
+      if (key === OLD_JAM_SLOT) {
+        throw failure;
+      }
+      remove(key);
+    });
+    onTestFinished(() => removal.mockRestore());
+
+    await expect(slots.preparePermissions()).rejects.toBe(failure);
+    await expect(slots.read(CHAT_PERMISSION)).rejects.toBe(failure);
+    await expect(slots.read(BALANCE_PERMISSION)).rejects.toBe(failure);
+    await expect(slots.write(JAM_PERMISSION, GRANTED)).rejects.toBe(failure);
+    expect(local.getItem(JAM_MARKER)).toBeNull();
+    expect(local.getItem(BALANCE_SLOT)).toBe(STORED_GRANT);
+
+    removal.mockRestore();
+    await expect(slots.read(CHAT_PERMISSION)).resolves.toEqual(GRANTED);
+    await expect(slots.read(BALANCE_PERMISSION)).resolves.toBeUndefined();
+    expect(local.getItem(JAM_MARKER)).toBe('1');
   });
 
   it('As a dotli integrator, I write product subtree keys for two sessions and each is stored per session in an opaque plaintext slot', async () => {
