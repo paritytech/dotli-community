@@ -1,10 +1,11 @@
+import type { ProductId } from "@parity/truapi";
 import { type DevAccount, type DevAccountName } from "./dev-accounts.js";
 /** Which account, product and index to derive. */
 export interface ProductAccountQuery {
     /** The dev account whose session root the product account descends from. */
     account: DevAccountName | DevAccount;
     /** The product's dotNS identifier, e.g. `"tx-demo.dot"`. */
-    productId: string;
+    productId: ProductId;
     /** Index within the product's subtree. Defaults to `0`. */
     index?: number;
 }

@@ -162,6 +162,40 @@ export const WIRE_DECODE_TABLE = {
         0: (payload) => T.VersionedHostChatSetRoomFooterRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostChatSetRoomFooterResponse, S.CallError(T.VersionedHostChatSetRoomFooterError)).dec(payload),
     },
+    [W.CHAT_SET_ROOM_METADATA.trait * 256 + W.CHAT_SET_ROOM_METADATA.method]: {
+        0: (payload) => T.VersionedHostChatSetRoomMetadataRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostChatSetRoomMetadataResponse, S.CallError(T.VersionedHostChatSetRoomMetadataError)).dec(payload),
+    },
+    [W.CHAT_SET_ROOM_PREVIEW.trait * 256 + W.CHAT_SET_ROOM_PREVIEW.method]: {
+        0: (payload) => T.VersionedHostChatSetRoomPreviewRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostChatSetRoomPreviewResponse, S.CallError(T.VersionedHostChatSetRoomPreviewError)).dec(payload),
+    },
+    [W.CHAT_DELETE_ROOM.trait * 256 + W.CHAT_DELETE_ROOM.method]: {
+        0: (payload) => T.VersionedHostChatDeleteRoomRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostChatDeleteRoomResponse, S.CallError(T.VersionedHostChatDeleteRoomError)).dec(payload),
+    },
+    [W.CHAT_UPDATE_FEED.trait * 256 + W.CHAT_UPDATE_FEED.method]: {
+        0: (payload) => T.VersionedHostChatUpdateFeedRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostChatUpdateFeedResponse, S.CallError(T.VersionedHostChatUpdateFeedError)).dec(payload),
+    },
+    [W.CHAT_MESSAGES_QUERY.trait * 256 + W.CHAT_MESSAGES_QUERY.method]: {
+        0: (payload) => T.VersionedProductChatMessagesQueryRequest.dec(payload),
+        1: (payload) => T.VersionedProductChatMessagesQueryResponse.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedProductChatQueryError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.CHAT_USER_ACTION.trait * 256 + W.CHAT_USER_ACTION.method]: {
+        0: (payload) => T.VersionedProductChatUserActionRequest.dec(payload),
+        1: (payload) => T.VersionedProductChatUserActionResponse.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedProductChatUserActionError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.CHAT_REACTIONS_QUERY.trait * 256 + W.CHAT_REACTIONS_QUERY.method]: {
+        0: (payload) => T.VersionedProductChatReactionsQueryRequest.dec(payload),
+        1: (payload) => T.VersionedProductChatReactionsQueryResponse.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedProductChatQueryError)).dec(payload),
+        3: () => undefined,
+    },
     [W.COIN_PAYMENT_CREATE_PURSE.trait * 256 + W.COIN_PAYMENT_CREATE_PURSE.method]: {
         0: (payload) => T.VersionedHostCoinPaymentCreatePurseRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostCoinPaymentCreatePurseResponse, S.CallError(T.VersionedHostCoinPaymentCreatePurseError)).dec(payload),
@@ -320,18 +354,18 @@ export const WIRE_DECODE_TABLE = {
     },
     [W.PREIMAGE_SUBMIT.trait * 256 + W.PREIMAGE_SUBMIT.method]: {
         0: (payload) => T.VersionedRemotePreimageSubmitRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedRemotePreimageSubmitResponse, S.CallError(T.VersionedRemotePreimageSubmitError)).dec(payload),
+        1: (payload) => S.Result(T.VersionedRemotePreimageSubmitResponse, S.CallError(T.VersionedPreimageSubmitError)).dec(payload),
     },
     [W.RESOURCE_ALLOCATION_REQUEST.trait * 256 + W.RESOURCE_ALLOCATION_REQUEST.method]: {
         0: (payload) => T.VersionedHostRequestResourceAllocationRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostRequestResourceAllocationResponse, S.CallError(T.VersionedHostRequestResourceAllocationError)).dec(payload),
     },
     [W.SIGNING_CREATE_TRANSACTION.trait * 256 + W.SIGNING_CREATE_TRANSACTION.method]: {
-        0: (payload) => T.VersionedHostCreateTransactionRequest.dec(payload),
+        0: (payload) => T.VersionedProductAccountTxPayload.dec(payload),
         1: (payload) => S.Result(T.VersionedHostCreateTransactionResponse, S.CallError(T.VersionedHostCreateTransactionError)).dec(payload),
     },
     [W.SIGNING_CREATE_TRANSACTION_WITH_LEGACY_ACCOUNT.trait * 256 + W.SIGNING_CREATE_TRANSACTION_WITH_LEGACY_ACCOUNT.method]: {
-        0: (payload) => T.VersionedHostCreateTransactionWithLegacyAccountRequest.dec(payload),
+        0: (payload) => T.VersionedLegacyAccountTxPayload.dec(payload),
         1: (payload) => S.Result(T.VersionedHostCreateTransactionWithLegacyAccountResponse, S.CallError(T.VersionedHostCreateTransactionWithLegacyAccountError)).dec(payload),
     },
     [W.SIGNING_SIGN_RAW_WITH_LEGACY_ACCOUNT.trait * 256 + W.SIGNING_SIGN_RAW_WITH_LEGACY_ACCOUNT.method]: {
@@ -404,6 +438,12 @@ export const WIRE_DECODE_TABLE = {
         2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostRendererActionSubscribeError)).dec(payload),
         3: () => undefined,
     },
+    [W.RENDERER_FAILURE_SUBSCRIBE.trait * 256 + W.RENDERER_FAILURE_SUBSCRIBE.method]: {
+        0: (payload) => T.VersionedHostRendererFailureSubscribeRequest.dec(payload),
+        1: (payload) => T.VersionedHostRendererFailureSubscribeItem.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostRendererFailureSubscribeError)).dec(payload),
+        3: () => undefined,
+    },
     [W.POCKET_LIST_SUBSCRIBE.trait * 256 + W.POCKET_LIST_SUBSCRIBE.method]: {
         0: (payload) => T.VersionedHostPocketListSubscribeRequest.dec(payload),
         1: (payload) => T.VersionedHostPocketListSubscribeItem.dec(payload),
@@ -426,6 +466,10 @@ export const WIRE_DECODE_TABLE = {
         0: (payload) => T.VersionedHostContactsPickRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostContactsPickResponse, S.CallError(T.VersionedHostContactsPickError)).dec(payload),
     },
+    [W.CONTACTS_USERNAMES.trait * 256 + W.CONTACTS_USERNAMES.method]: {
+        0: (payload) => T.VersionedHostContactsUsernamesRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostContactsUsernamesResponse, S.CallError(T.VersionedHostContactsUsernamesError)).dec(payload),
+    },
     [W.CONTACTS_PICK_MANY.trait * 256 + W.CONTACTS_PICK_MANY.method]: {
         0: (payload) => T.VersionedHostContactsPickManyRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostContactsPickManyResponse, S.CallError(T.VersionedHostContactsPickManyError)).dec(payload),
@@ -442,13 +486,133 @@ export const WIRE_DECODE_TABLE = {
         0: (payload) => T.VersionedHostCancelNextGameRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostCancelNextGameResponse, S.CallError(T.VersionedHostCancelNextGameError)).dec(payload),
     },
+    [W.FUNDING_REQUEST.trait * 256 + W.FUNDING_REQUEST.method]: {
+        0: (payload) => T.VersionedHostFundingRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostFundingResponse, S.CallError(T.VersionedHostFundingError)).dec(payload),
+    },
+    [W.FUNDING_STATUS_SUBSCRIBE.trait * 256 + W.FUNDING_STATUS_SUBSCRIBE.method]: {
+        0: (payload) => T.VersionedHostFundingStatusSubscribeRequest.dec(payload),
+        1: (payload) => T.VersionedHostFundingStatusSubscribeItem.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostFundingStatusSubscribeError)).dec(payload),
+        3: () => undefined,
+    },
     [W.EXPANDED_CARD_SET_FACE_SHOWN.trait * 256 + W.EXPANDED_CARD_SET_FACE_SHOWN.method]: {
         0: (payload) => T.VersionedHostExpandedCardSetFaceShownRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostExpandedCardSetFaceShownResponse, S.CallError(T.VersionedHostExpandedCardSetFaceShownError)).dec(payload),
     },
+    [W.EXPANDED_CARD_SET_BACK_SHOWN.trait * 256 + W.EXPANDED_CARD_SET_BACK_SHOWN.method]: {
+        0: (payload) => T.VersionedHostExpandedCardSetBackShownRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostExpandedCardSetBackShownResponse, S.CallError(T.VersionedHostExpandedCardSetBackShownError)).dec(payload),
+    },
+    [W.FUNDING_PROVIDER_QUOTE.trait * 256 + W.FUNDING_PROVIDER_QUOTE.method]: {
+        0: (payload) => T.VersionedProductFundingQuoteRequest.dec(payload),
+        1: (payload) => T.VersionedProductFundingQuoteResponse.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedProductFundingQuoteError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.FUNDING_PROVIDER_ASSIGN.trait * 256 + W.FUNDING_PROVIDER_ASSIGN.method]: {
+        0: (payload) => T.VersionedProductFundingAssignRequest.dec(payload),
+        1: (payload) => T.VersionedProductFundingAssignResponse.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedProductFundingAssignError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.FUNDING_PROVIDER_CANCEL.trait * 256 + W.FUNDING_PROVIDER_CANCEL.method]: {
+        0: (payload) => T.VersionedProductFundingCancelRequest.dec(payload),
+        1: (payload) => T.VersionedProductFundingCancelResponse.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedProductFundingCancelError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.FUNDING_PROVIDER_SETTLE_CANCEL.trait * 256 + W.FUNDING_PROVIDER_SETTLE_CANCEL.method]: {
+        0: (payload) => T.VersionedProductFundingSettleCancelRequest.dec(payload),
+        1: (payload) => T.VersionedProductFundingSettleCancelResponse.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedProductFundingSettleCancelError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.FUNDING_PROVIDER_REPORT.trait * 256 + W.FUNDING_PROVIDER_REPORT.method]: {
+        0: (payload) => T.VersionedHostFundingReportRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostFundingReportResponse, S.CallError(T.VersionedHostFundingReportError)).dec(payload),
+    },
+    [W.FUNDING_PROVIDER_PRESENT_FRAME.trait * 256 + W.FUNDING_PROVIDER_PRESENT_FRAME.method]: {
+        0: (payload) => T.VersionedHostFundingPresentFrameRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostFundingPresentFrameResponse, S.CallError(T.VersionedHostFundingPresentFrameError)).dec(payload),
+    },
+    [W.FUNDING_PROVIDER_CLOSE_FRAME.trait * 256 + W.FUNDING_PROVIDER_CLOSE_FRAME.method]: {
+        0: (payload) => T.VersionedHostFundingCloseFrameRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostFundingCloseFrameResponse, S.CallError(T.VersionedHostFundingCloseFrameError)).dec(payload),
+    },
     [W.SCANNER_SCAN.trait * 256 + W.SCANNER_SCAN.method]: {
         0: (payload) => T.VersionedHostScannerScanRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostScannerScanResponse, S.CallError(T.VersionedHostScannerScanError)).dec(payload),
+    },
+    [W.NFT_PURSE_CREATE_PURSE.trait * 256 + W.NFT_PURSE_CREATE_PURSE.method]: {
+        0: (payload) => T.VersionedHostNftPurseCreatePurseRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseCreatePurseResponse, S.CallError(T.VersionedHostNftPurseCreatePurseError)).dec(payload),
+    },
+    [W.NFT_PURSE_CREATE_ITEMS.trait * 256 + W.NFT_PURSE_CREATE_ITEMS.method]: {
+        0: (payload) => T.VersionedHostNftPurseCreateItemsRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseCreateItemsResponse, S.CallError(T.VersionedHostNftPurseCreateItemsError)).dec(payload),
+    },
+    [W.NFT_PURSE_QUERY_PURSE.trait * 256 + W.NFT_PURSE_QUERY_PURSE.method]: {
+        0: (payload) => T.VersionedHostNftPurseQueryPurseRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseQueryPurseResponse, S.CallError(T.VersionedHostNftPurseQueryPurseError)).dec(payload),
+    },
+    [W.NFT_PURSE_LIST_PURSES.trait * 256 + W.NFT_PURSE_LIST_PURSES.method]: {
+        0: (payload) => T.VersionedHostNftPurseListPursesRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseListPursesResponse, S.CallError(T.VersionedHostNftPurseListPursesError)).dec(payload),
+    },
+    [W.NFT_PURSE_REBALANCE_PURSE.trait * 256 + W.NFT_PURSE_REBALANCE_PURSE.method]: {
+        0: (payload) => T.VersionedHostNftPurseRebalancePurseRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseRebalancePurseResponse, S.CallError(T.VersionedHostNftPurseRebalancePurseError)).dec(payload),
+    },
+    [W.NFT_PURSE_CREATE_RECEIVE_KEY.trait * 256 + W.NFT_PURSE_CREATE_RECEIVE_KEY.method]: {
+        0: (payload) => T.VersionedHostNftPurseCreateReceiveKeyRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseCreateReceiveKeyResponse, S.CallError(T.VersionedHostNftPurseCreateReceiveKeyError)).dec(payload),
+    },
+    [W.NFT_PURSE_LISTEN_ONE_TIME_PAYMENT.trait * 256 + W.NFT_PURSE_LISTEN_ONE_TIME_PAYMENT.method]: {
+        0: (payload) => T.VersionedHostNftPurseListenOneTimePaymentRequest.dec(payload),
+        1: (payload) => T.VersionedHostNftPurseListenOneTimePaymentItem.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostNftPurseListenOneTimePaymentError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.NFT_PURSE_CREATE_CHEQUE.trait * 256 + W.NFT_PURSE_CREATE_CHEQUE.method]: {
+        0: (payload) => T.VersionedHostNftPurseCreateChequeRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseCreateChequeResponse, S.CallError(T.VersionedHostNftPurseCreateChequeError)).dec(payload),
+    },
+    [W.NFT_PURSE_REVOKE_CHEQUE.trait * 256 + W.NFT_PURSE_REVOKE_CHEQUE.method]: {
+        0: (payload) => T.VersionedHostNftPurseRevokeChequeRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseRevokeChequeResponse, S.CallError(T.VersionedHostNftPurseRevokeChequeError)).dec(payload),
+    },
+    [W.NFT_PURSE_DEPOSIT.trait * 256 + W.NFT_PURSE_DEPOSIT.method]: {
+        0: (payload) => T.VersionedHostNftPurseDepositRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseDepositResponse, S.CallError(T.VersionedHostNftPurseDepositError)).dec(payload),
+    },
+    [W.NFT_PURSE_REFUND.trait * 256 + W.NFT_PURSE_REFUND.method]: {
+        0: (payload) => T.VersionedHostNftPurseRefundRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseRefundResponse, S.CallError(T.VersionedHostNftPurseRefundError)).dec(payload),
+    },
+    [W.NFT_PURSE_TRANSFER_ITEM.trait * 256 + W.NFT_PURSE_TRANSFER_ITEM.method]: {
+        0: (payload) => T.VersionedHostNftPurseTransferItemRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseTransferItemResponse, S.CallError(T.VersionedHostNftPurseTransferItemError)).dec(payload),
+    },
+    [W.NFT_PURSE_OBSERVE_OPERATION_STATUS.trait * 256 + W.NFT_PURSE_OBSERVE_OPERATION_STATUS.method]: {
+        0: (payload) => T.VersionedHostNftPurseObserveOperationStatusRequest.dec(payload),
+        1: (payload) => T.VersionedHostNftPurseObserveOperationStatusItem.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostNftPurseObserveOperationStatusError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.NFT_PURSE_STATIC_RECEIVE_KEY.trait * 256 + W.NFT_PURSE_STATIC_RECEIVE_KEY.method]: {
+        0: (payload) => T.VersionedHostNftPurseStaticReceiveKeyRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseStaticReceiveKeyResponse, S.CallError(T.VersionedHostNftPurseStaticReceiveKeyError)).dec(payload),
+    },
+    [W.NFT_PURSE_LISTEN_PAYMENT_INBOX.trait * 256 + W.NFT_PURSE_LISTEN_PAYMENT_INBOX.method]: {
+        0: (payload) => T.VersionedHostNftPurseListenPaymentInboxRequest.dec(payload),
+        1: (payload) => T.VersionedHostNftPurseListenPaymentInboxItem.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostNftPurseListenPaymentInboxError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.NFT_PURSE_LIST_CHEQUES.trait * 256 + W.NFT_PURSE_LIST_CHEQUES.method]: {
+        0: (payload) => T.VersionedHostNftPurseListChequesRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostNftPurseListChequesResponse, S.CallError(T.VersionedHostNftPurseListChequesError)).dec(payload),
     },
     [W.PROFILE_PRESENT.trait * 256 + W.PROFILE_PRESENT.method]: {
         0: (payload) => T.VersionedHostProfilePresentRequest.dec(payload),
@@ -505,103 +669,5 @@ export const WIRE_DECODE_TABLE = {
     [W.JAM_PEER_TRANSPORT_EVENTS.trait * 256 + W.JAM_PEER_TRANSPORT_EVENTS.method]: {
         0: (payload) => T.VersionedHostJamPeerTransportEventsRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostJamPeerTransportEventsResponse, S.CallError(T.VersionedHostJamPeerTransportEventsError)).dec(payload),
-    },
-    [W.JAM_PEER_TRANSPORT_LISTEN.trait * 256 + W.JAM_PEER_TRANSPORT_LISTEN.method]: {
-        0: (payload) => T.VersionedHostJamPeerTransportListenRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostJamPeerTransportListenResponse, S.CallError(T.VersionedHostJamPeerTransportListenError)).dec(payload),
-    },
-    [W.JAM_PEER_TRANSPORT_SEND_CHUNK.trait * 256 + W.JAM_PEER_TRANSPORT_SEND_CHUNK.method]: {
-        0: (payload) => T.VersionedHostJamPeerTransportSendChunkRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostJamPeerTransportSendChunkResponse, S.CallError(T.VersionedHostJamPeerTransportSendChunkError)).dec(payload),
-    },
-    [W.JAM_PEER_TRANSPORT_RECV_CHUNK.trait * 256 + W.JAM_PEER_TRANSPORT_RECV_CHUNK.method]: {
-        0: (payload) => T.VersionedHostJamPeerTransportRecvChunkRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostJamPeerTransportRecvChunkResponse, S.CallError(T.VersionedHostJamPeerTransportRecvChunkError)).dec(payload),
-    },
-    [W.VALIDATOR_OPEN.trait * 256 + W.VALIDATOR_OPEN.method]: {
-        0: (payload) => T.VersionedHostValidatorOpenRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorOpenResponse, S.CallError(T.VersionedHostValidatorOpenError)).dec(payload),
-    },
-    [W.VALIDATOR_COMMIT.trait * 256 + W.VALIDATOR_COMMIT.method]: {
-        0: (payload) => T.VersionedHostValidatorCommitRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorCommitResponse, S.CallError(T.VersionedHostValidatorCommitError)).dec(payload),
-    },
-    [W.VALIDATOR_SIGN.trait * 256 + W.VALIDATOR_SIGN.method]: {
-        0: (payload) => T.VersionedHostValidatorSignRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorSignResponse, S.CallError(T.VersionedHostValidatorSignError)).dec(payload),
-    },
-    [W.VALIDATOR_CLOSE.trait * 256 + W.VALIDATOR_CLOSE.method]: {
-        0: (payload) => T.VersionedHostValidatorCloseRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorCloseResponse, S.CallError(T.VersionedHostValidatorCloseError)).dec(payload),
-    },
-    [W.VALIDATOR_VRF_OUTPUT.trait * 256 + W.VALIDATOR_VRF_OUTPUT.method]: {
-        0: (payload) => T.VersionedHostValidatorVrfOutputRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorVrfOutputResponse, S.CallError(T.VersionedHostValidatorVrfOutputError)).dec(payload),
-    },
-    [W.VALIDATOR_TICKET_PROVE.trait * 256 + W.VALIDATOR_TICKET_PROVE.method]: {
-        0: (payload) => T.VersionedHostValidatorTicketProveRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorTicketProveResponse, S.CallError(T.VersionedHostValidatorTicketProveError)).dec(payload),
-    },
-    [W.VALIDATOR_ENTROPY_SOURCE.trait * 256 + W.VALIDATOR_ENTROPY_SOURCE.method]: {
-        0: (payload) => T.VersionedHostValidatorEntropySourceRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorEntropySourceResponse, S.CallError(T.VersionedHostValidatorEntropySourceError)).dec(payload),
-    },
-    [W.VALIDATOR_SEAL.trait * 256 + W.VALIDATOR_SEAL.method]: {
-        0: (payload) => T.VersionedHostValidatorSealRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorSealResponse, S.CallError(T.VersionedHostValidatorSealError)).dec(payload),
-    },
-    [W.VALIDATOR_FULL_SIGN.trait * 256 + W.VALIDATOR_FULL_SIGN.method]: {
-        0: (payload) => T.VersionedHostValidatorFullSignRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorFullSignResponse, S.CallError(T.VersionedHostValidatorFullSignError)).dec(payload),
-    },
-    [W.VALIDATOR_AUDIT_PROVE.trait * 256 + W.VALIDATOR_AUDIT_PROVE.method]: {
-        0: (payload) => T.VersionedHostValidatorAuditProveRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostValidatorAuditProveResponse, S.CallError(T.VersionedHostValidatorAuditProveError)).dec(payload),
-    },
-    [W.MEDIA_GET_CAPABILITIES.trait * 256 + W.MEDIA_GET_CAPABILITIES.method]: {
-        0: (payload) => T.VersionedHostMediaGetCapabilitiesRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaGetCapabilitiesResponse, S.CallError(T.VersionedHostMediaGetCapabilitiesError)).dec(payload),
-    },
-    [W.MEDIA_SESSION_SUBSCRIBE.trait * 256 + W.MEDIA_SESSION_SUBSCRIBE.method]: {
-        0: (payload) => T.VersionedHostMediaSessionSubscribeRequest.dec(payload),
-        1: (payload) => T.VersionedHostMediaSessionSubscribeItem.dec(payload),
-        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostMediaSessionSubscribeError)).dec(payload),
-        3: () => undefined,
-    },
-    [W.MEDIA_CREATE_SESSION.trait * 256 + W.MEDIA_CREATE_SESSION.method]: {
-        0: (payload) => T.VersionedHostMediaCreateSessionRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaCreateSessionResponse, S.CallError(T.VersionedHostMediaCreateSessionError)).dec(payload),
-    },
-    [W.MEDIA_ADD_PARTICIPANT.trait * 256 + W.MEDIA_ADD_PARTICIPANT.method]: {
-        0: (payload) => T.VersionedHostMediaAddParticipantRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaAddParticipantResponse, S.CallError(T.VersionedHostMediaAddParticipantError)).dec(payload),
-    },
-    [W.MEDIA_RESPOND_INCOMING.trait * 256 + W.MEDIA_RESPOND_INCOMING.method]: {
-        0: (payload) => T.VersionedHostMediaRespondIncomingRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaRespondIncomingResponse, S.CallError(T.VersionedHostMediaRespondIncomingError)).dec(payload),
-    },
-    [W.MEDIA_REMOVE_PARTICIPANT.trait * 256 + W.MEDIA_REMOVE_PARTICIPANT.method]: {
-        0: (payload) => T.VersionedHostMediaRemoveParticipantRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaRemoveParticipantResponse, S.CallError(T.VersionedHostMediaRemoveParticipantError)).dec(payload),
-    },
-    [W.MEDIA_SET_LOCAL_TRACKS.trait * 256 + W.MEDIA_SET_LOCAL_TRACKS.method]: {
-        0: (payload) => T.VersionedHostMediaSetLocalTracksRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaSetLocalTracksResponse, S.CallError(T.VersionedHostMediaSetLocalTracksError)).dec(payload),
-    },
-    [W.MEDIA_SET_SURFACES.trait * 256 + W.MEDIA_SET_SURFACES.method]: {
-        0: (payload) => T.VersionedHostMediaSetSurfacesRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaSetSurfacesResponse, S.CallError(T.VersionedHostMediaSetSurfacesError)).dec(payload),
-    },
-    [W.MEDIA_END_SESSION.trait * 256 + W.MEDIA_END_SESSION.method]: {
-        0: (payload) => T.VersionedHostMediaEndSessionRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaEndSessionResponse, S.CallError(T.VersionedHostMediaEndSessionError)).dec(payload),
-    },
-    [W.MEDIA_GET_OPERATION.trait * 256 + W.MEDIA_GET_OPERATION.method]: {
-        0: (payload) => T.VersionedHostMediaGetOperationRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaGetOperationResponse, S.CallError(T.VersionedHostMediaGetOperationError)).dec(payload),
-    },
-    [W.MEDIA_CANCEL_OPERATION.trait * 256 + W.MEDIA_CANCEL_OPERATION.method]: {
-        0: (payload) => T.VersionedHostMediaCancelOperationRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostMediaCancelOperationResponse, S.CallError(T.VersionedHostMediaCancelOperationError)).dec(payload),
     },
 };

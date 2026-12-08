@@ -1,0 +1,19 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* Fills the drawer, so the room list and the conversation scroll on their own. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  /* Darker than the other side's bubbles, so they stand out on it. */
+  background: var(--chat-bg-panel);
+  color-scheme: dark;
+}
+/* A sheet grows with its content, so the panel takes a height of its own to keep the conversation scrolling inside. */
+:global([data-layout='sheet']) .panel {
+  height: 65dvh;
+}

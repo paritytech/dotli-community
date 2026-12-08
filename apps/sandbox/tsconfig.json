@@ -1,14 +1,4 @@
 {
   "extends": ["@config/typescript/base.json", "@config/typescript/solid.json"],
-  "compilerOptions": {
-    "resolveJsonModule": true
-  },
-  "include": [
-    "src",
-    "../../packages/ui/src/truapi-verifiable.d.ts",
-    "vite.config.ts",
-    "tests",
-    "vitest.config.ts",
-    "eslint.config.js"
-  ]
+  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "eslint.config.js"]
 }

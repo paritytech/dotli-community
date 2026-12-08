@@ -33,23 +33,19 @@ Two numbering claims were in circulation:
   its `SOURCE.json`, while an unmerged runtime PR proposed versioning a future
   breaking contract as App ABI v2.
 
-A Host that requires 2 refuses every App the kit publishes; a Host that
-requires 1 refuses the products that were republished to match the strict-2
-Host. The gate was flipped in both directions three times in one day, and each
-flip stranded whichever half of the fleet was not republished alongside it.
+A Host that requires 2 refuses every App the kit publishes. A Host that requires 1 refuses products republished
+for the strict-2 Host. Each gate change stranded whichever half of the fleet did not republish alongside it.
 
 ## Decision
 
 **The PolkaVM application runtime ABI is version 1. Hosts accept
 `runtime.abiVersion === 1` and nothing else.**
 
-ABI 1 is the established pre-1.0 contract. Breaking changes remain inside v1
-until the project intentionally adopts a stability guarantee; a new integer is
-not used to version implementation changes.
+ABI 1 is the established pre-1.0 contract. Breaking changes remain inside v1 until the project intentionally adopts
+a stability guarantee. A new integer does not version implementation changes.
 
-`abi.runtime` in a runtime distribution's `SOURCE.json` attests what contract
-the package implements; it does not define that contract. It MUST agree with
-the published guest ABI document and App manifests.
+`abi.runtime` in a runtime distribution's `SOURCE.json` attests the contract the package implements. It does not
+define that contract. It MUST agree with the published guest ABI document and App manifests.
 
 The vendored browser runtime tracks `paritytech/polkavm-host-runtime` through
 `@parity/polkavm-browser-runtime`. The package pin, full provenance, and
@@ -65,19 +61,17 @@ to network traffic even when its elapsed-time argument is unchanged.
 
 The browser gates presentation, sound, gameplay input, and interactive output
 until the matching foreground acknowledgment. Stateful Tri2D and GPU commands
-still execute offscreen; returning to the foreground presents the retained
-surface rather than replaying command streams. Already submitted GPU work can
-finish at the transition.
+still execute offscreen. Returning to the foreground presents the retained surface rather than replaying command
+streams. Already submitted GPU work can finish at the transition.
 
 These controls and the runtime's pending-response queue query are private Host
-implementation contracts, not a new guest ABI. Worker and WASM artifacts must
-come from the same package; the application ABI remains 1.
+implementation contracts, not a new guest ABI. Worker and WASM artifacts must come from the same package.
+The application ABI remains 1.
 
 ## Consequences
 
-- `packages/resolver/src/manifest-types.ts` types `runtime.abiVersion` as `1`
-  and rejects anything else; `apps/sandbox/src/polkavm-runtime.ts` enforces the
-  same value when it loads an App v2 manifest. The capability ABIs
+- `packages/resolver/src/validateAppV2.ts` accepts only `runtime.abiVersion === 1`.
+  `apps/sandbox/src/polkavm-runtime.ts` requires the same value when it loads an App v2 manifest. The capability ABIs
   (`audio`, `deviceInput`, `fileInput`, `graphics`) stay at 1 and are
   unaffected.
 - `apps/host/tests/smoke/polkavm-products.spec.ts` asserts the published
@@ -85,12 +79,8 @@ come from the same package; the application ABI remains 1.
   instead of the next person's phone.
 - Moving to ABI 2 requires, in this order: a published v2 contract document
   upstream, a Host that accepts both during the transition, every product
-  republished, and this ADR superseded. Flipping the Host gate alone is not a
-  migration — it is an outage.
+  republished, and this ADR superseded. Flipping the Host gate alone causes an outage, not a migration.
 
 ## References
 
-- `packages/resolver/tests/manifest-types.test.ts` — "accepts only the published
-  PolkaVM runtime ABI"
-- Reverted twice as `bd767c5` and `f24d3dc`; restored as `1f69811` and this
-  change.
+- `packages/resolver/src/validateExecutableManifest.spec.ts`, App v2 manifest validation.

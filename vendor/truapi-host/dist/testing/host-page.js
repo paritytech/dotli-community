@@ -23,9 +23,11 @@
 // has no UI to keep responsive, and one less moving part is one less thing to
 // debug when a suite fails.
 import { DerivationIndex } from "@parity/truapi";
+import { createLoginRequests, } from "./login-requests.js";
 import { createIframeHost } from "../web/create-iframe-host.js";
 import { createWebWorkerSigningHostRuntime } from "../web/create-worker-host-runtime.js";
 import { createMockHost, mockRuntimeConfig, } from "../web/create-mock-host.js";
+import { stackGenesisHashes } from "./networks.js";
 import { checkDerivationIndex, resolveAccount, } from "./dev-accounts.js";
 /**
  * Id the test host gives the product iframe.
@@ -51,12 +53,16 @@ export function publishTestHostGlobals(control) {
 /**
  * Boot the test host into `container` and publish its control surface.
  *
- * Resolves once the core is running and the product iframe has its port, so a
- * fixture that awaits this can assume the wire is live.
+ * Resolves once the core is running and the product iframe is created. The
+ * product may still be loading, so a caller waits for the product itself
+ * before relying on the wire.
  */
 export async function startTestHost(options) {
-    const host = createMockHost(options.mock);
     const { productId: hostProduct, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
+    const host = createMockHost({
+        servedChains: stackGenesisHashes(hostConfig.testStack),
+        ...options.mock,
+    });
     // A signing host, not a pairing host: a test host owns its keys. Note the
     // behavioural consequence -- a signing host answers `request_login` with
     // AlreadyConnected instead of starting a pairing flow, so a suite asserting
@@ -66,8 +72,8 @@ export async function startTestHost(options) {
     let workerRuntime;
     let directRuntime;
     let runtime;
-    // The two derivation helpers are pure -- they need `default()` and no
-    // session -- so the worker topology, which keeps the core off this thread,
+    // The derivation and storage-key helpers are pure: they need `default()` and
+    // no session. So the worker topology, which keeps the core off this thread,
     // loads the glue here just to call them.
     const wasmUrl = options.wasmUrl ?? "./wasm/testing/truapi_server.js";
     let derivation;
@@ -85,7 +91,7 @@ export async function startTestHost(options) {
         worker = new Worker(options.workerUrl ?? "/test-host-worker.js", {
             type: "module",
         });
-        workerRuntime = (await createWebWorkerSigningHostRuntime(worker, host.callbacks, { hostConfig: hostConfig, role: "signing" }));
+        workerRuntime = (await createWebWorkerSigningHostRuntime(worker, host.callbacks, { hostConfig: hostConfig }));
         if (options.logLevel)
             workerRuntime.setLogLevel?.(options.logLevel);
         if ((options.allowances ?? "granted") === "granted") {
@@ -102,12 +108,12 @@ export async function startTestHost(options) {
         if (options.logLevel)
             glue.setLogLevel?.(options.logLevel);
         const { createWasmRawCallbacks } = await import("../generated/host-callbacks-adapter.js");
-        directRuntime = new glue.WasmSigningHostRuntime({
+        directRuntime = await glue.WasmSigningHostRuntime.create({
             // A raw bridge callback rather than a generated host callback, so it
             // is supplied here the way the worker runtime does. The test host runs
             // one product and starts no workers.
             ...createWasmRawCallbacks(host.callbacks),
-            workerDemandChanged: () => { },
+            requestWorkerTransition: () => { },
         }, hostConfig);
         // The direct core takes a name through a separate entry point, so the
         // shared `activate` above cannot call it directly. Adapt here rather than
@@ -121,8 +127,7 @@ export async function startTestHost(options) {
         const direct = directRuntime;
         runtime = {
             activateLocalSession(secret, liteUsername) {
-                if (liteUsername !== undefined &&
-                    typeof direct.activateLocalSessionWithIdentity === "function") {
+                if (liteUsername !== undefined) {
                     return direct.activateLocalSessionWithIdentity(secret, liteUsername);
                 }
                 return direct.activateLocalSession(secret);
@@ -148,38 +153,80 @@ export async function startTestHost(options) {
             throw new Error("test host needs at least one account");
         await activate(first);
     }
+    const loginRequests = createLoginRequests({
+        signedIn: () => active !== undefined,
+        accounts: () => roster.map((account) => account.name),
+        async signIn(name) {
+            const account = roster.find((entry) => entry.name === name);
+            if (!account)
+                throw new Error(`no account "${name}" on this host`);
+            await activate(account);
+        },
+    });
     // The core and the product each hold one end of a MessageChannel. Frames are
     // raw SCALE bytes in both directions; nothing interprets them here.
     //
     // The two topologies expose the core differently -- a worker hands back a
     // wire provider, the main thread hands back a product core -- so each is
     // normalised to the same "pipe this port" step.
-    let detach;
     // Set when the product connects, by whichever topology is running.
     let publishChatAction;
+    // Before the iframe exists, so a product that reads its storage once at
+    // startup finds these entries rather than racing a seed.
+    const seeded = Object.entries(options.productStorage ?? {});
+    const bootStorage = [];
+    if (seeded.length) {
+        const helpers = await deriveHelpers();
+        for (const [key, value] of seeded) {
+            bootStorage.push([
+                helpers.productStorageKey(hostProduct, key),
+                new TextEncoder().encode(value),
+            ]);
+        }
+    }
+    const writeBootStorage = () => {
+        for (const [storedKey, value] of bootStorage) {
+            host.writeProductStorage(storedKey, value);
+        }
+    };
+    writeBootStorage();
     const iframeHost = createIframeHost({
         iframeUrl: options.productUrl,
         container: options.container,
+        // Called again when the product navigates its whole document. The new
+        // document gets a core of its own, and the old one's is torn down.
         onPort(port) {
+            let retired = false;
+            let detach;
             void (async () => {
                 if (workerRuntime) {
                     const provider = await workerRuntime.createProvider({
                         productId: hostProduct,
                     });
+                    if (retired) {
+                        provider.dispose();
+                        return;
+                    }
                     const unsubscribe = provider.subscribe((frame) => {
                         port.postMessage(frame);
                     });
                     port.onmessage = (event) => {
                         const frame = event.data;
-                        if (frame instanceof Uint8Array)
-                            provider.postMessage(frame);
+                        if (!(frame instanceof Uint8Array))
+                            return;
+                        if (loginRequests.handle(frame, (answer) => port.postMessage(answer))) {
+                            return;
+                        }
+                        provider.postMessage(frame);
                     };
-                    publishChatAction = provider.publishChatAction
+                    const publish = provider.publishChatAction
                         ? (action) => provider.publishChatAction(action)
                         : undefined;
+                    publishChatAction = publish;
                     detach = () => {
                         unsubscribe();
-                        publishChatAction = undefined;
+                        if (publishChatAction === publish)
+                            publishChatAction = undefined;
                         provider.dispose();
                     };
                 }
@@ -191,29 +238,51 @@ export async function startTestHost(options) {
                     });
                     port.onmessage = (event) => {
                         const frame = event.data;
-                        if (frame instanceof Uint8Array)
-                            void core.receiveFrame(frame);
+                        if (!(frame instanceof Uint8Array))
+                            return;
+                        if (loginRequests.handle(frame, (answer) => port.postMessage(answer))) {
+                            return;
+                        }
+                        void core.receiveFrame(frame);
                     };
                     // The direct core takes bytes, so the value is encoded here rather
                     // than inside the provider.
-                    publishChatAction = core.publishChatAction
+                    const publish = core.publishChatAction
                         ? async (action) => {
                             const { HostChatActionSubscribeItem } = await import("@parity/truapi");
                             core.publishChatAction(HostChatActionSubscribeItem.enc(action));
                         }
                         : undefined;
+                    publishChatAction = publish;
                     detach = () => {
-                        publishChatAction = undefined;
+                        if (publishChatAction === publish)
+                            publishChatAction = undefined;
                         core.dispose();
                     };
                 }
                 port.start();
             })();
+            return () => {
+                retired = true;
+                detach?.();
+            };
         },
     });
+    const resetMock = host.reset.bind(host);
     const control = Object.assign(host, {
+        // The boot-time product storage is part of the state this host was
+        // constructed with, so a reset writes it back after clearing the store.
+        reset() {
+            resetMock();
+            writeBootStorage();
+            loginRequests.clear();
+        },
         getAccounts: () => roster.map((account) => account.name),
         getActiveAccount: () => active?.name,
+        async seedProductStorage(key, value, productId) {
+            const helpers = await deriveHelpers();
+            host.writeProductStorage(helpers.productStorageKey(productId ?? hostProduct, key), typeof value === "string" ? new TextEncoder().encode(value) : value);
+        },
         async getProductAccountAddress(productId, index = 0) {
             const target = productId ?? hostProduct;
             const subtree = await (directRuntime
@@ -239,6 +308,7 @@ export async function startTestHost(options) {
             await publishChatAction(action);
         },
         async switchAccount(name) {
+            await loginRequests.settled();
             const account = roster.find((entry) => entry.name === name);
             if (!account) {
                 throw new Error(`no account "${name}" on this host; have ${roster
@@ -248,6 +318,7 @@ export async function startTestHost(options) {
             await activate(account);
         },
         async setAccounts(names) {
+            await loginRequests.settled();
             roster = names.map(resolveAccount);
             const first = roster[0];
             if (!first)
@@ -255,10 +326,14 @@ export async function startTestHost(options) {
             await activate(first);
         },
         async signOut() {
+            await loginRequests.settled();
             if (!active)
                 return;
             await runtime.disconnectSession();
             active = undefined;
+        },
+        setLoginBehavior(behavior, account) {
+            loginRequests.set(behavior, account);
         },
     });
     // The fixture locates the product by id. `createIframeHost` does not set
@@ -270,7 +345,6 @@ export async function startTestHost(options) {
         iframe: iframeHost.iframe,
         dispose() {
             unpublish();
-            detach?.();
             iframeHost.dispose();
             worker?.terminate();
             host.dispose();

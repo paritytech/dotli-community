@@ -1,0 +1,60 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The window shows no product, so its controls take the dark scheme of the dotli chrome. */
+:global(:root:has(body[data-session-window])) {
+  color-scheme: dark;
+}
+
+/* The header, the window's content and the balance under it, as one column the height of the window. */
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--bg-page);
+  color: var(--text);
+  font-family: var(--font-sans);
+}
+
+/* The balance as tall as the header keeps the card in the window's middle. */
+.header,
+.balance {
+  flex: none;
+  box-sizing: content-box;
+  height: 72px;
+  margin: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  padding: var(--safe-top) calc(var(--sp-10) + var(--safe-right)) 0 calc(var(--sp-10) + var(--safe-left));
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.logo {
+  flex: none;
+  color: var(--text-strong);
+}
+
+/* A phone shows the page as one surface: no rule under the header, and the room under the content goes to the actions. */
+@media (max-width: 560px) {
+  /* The window has no card on a phone, so the page takes the card's colour and the header shares it. */
+  .page {
+    background: var(--surface);
+  }
+  /* A plain row under the status bar's inset, as tall as the logo. */
+  .header {
+    height: auto;
+    padding: calc(var(--sp-14) + var(--safe-top)) calc(var(--sp-5) + var(--safe-right)) 0
+      calc(var(--sp-5) + var(--safe-left));
+    border-bottom: 0;
+  }
+  .logo {
+    height: 20px;
+  }
+  .balance {
+    display: none;
+  }
+}

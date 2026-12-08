@@ -1,11 +1,11 @@
-import type { ProductRuntimeConfig, LogLevel, NativeChatContactsSnapshot, PermissionAuthorizationRequest, PermissionAuthorizationStatus, ProductExecutionKind, RequiredHostCallbacks, TrUApiProductProvider, WorkerDemandChange } from "../index.js";
+import type { ProductId } from "@parity/truapi";
+import type { ProductRuntimeConfig, LogLevel, NativeChatContactsSnapshot, PermissionAuthorizationRequest, PermissionAuthorizationStatus, ExecutableKind, RequiredHostCallbacks, TrUApiProductProvider, WorkerDemandChange } from "../index.js";
 import type { HostRole, LocalIdentity, LocalIdentityProgress } from "../worker-protocol.js";
 import { type WalletAllowanceSnapshot } from "../wallet-allowances.js";
 export type WebWorkerHostConfig = Omit<ProductRuntimeConfig, "productId" | "executionKind">;
+/** Both host roles select their chain and network through the stack. */
 export type WebWorkerSigningHostConfig = WebWorkerHostConfig & {
-    /** Bare dotNS network suffix (`dot`, `paseo`, or `testnet`). */
-    networkSuffix: string;
-    /** Trusted u32 asset instance, required for instance-scoped Coinage runtimes. */
+    /** Trusted u32 fallback for a stack without a declared Coinage instance. */
     coinageInstanceId?: number;
 };
 export interface WorkerPairingHostRuntime {
@@ -20,8 +20,8 @@ export interface WorkerPairingHostRuntime {
      */
     readonly coreWireSchemaHash: string | undefined;
     createProvider(product: {
-        productId: string;
-        executionKind?: ProductExecutionKind;
+        productId: ProductId;
+        executionKind?: ExecutableKind;
     }, callbacks?: WebWorkerHostCallbacks): Promise<TrUApiProductProvider>;
     disconnectSession(): Promise<void>;
     cancelPairing(): void;
@@ -84,14 +84,23 @@ export interface WorkerPairingHostRuntime {
      * {@link WorkerPairingHostRuntime.activateStoredSession} does.
      */
     resetSessionState(): Promise<void>;
-    getPermissionAuthorizationStatus(productId: string, request: PermissionAuthorizationRequest): Promise<PermissionAuthorizationStatus>;
-    getPermissionAuthorizationStatuses(productId: string, requests: PermissionAuthorizationRequest[]): Promise<PermissionAuthorizationStatus[]>;
-    setPermissionAuthorizationStatus(productId: string, request: PermissionAuthorizationRequest, status: PermissionAuthorizationStatus): Promise<void>;
-    refreshPermissionAuthorization(productId: string, request: PermissionAuthorizationRequest): Promise<void>;
+    /**
+     * Forget one product: revoke its grants, Allow once answers and keys, and
+     * remove the values it wrote to product storage through
+     * `productStorage.clearProduct`. The session and other products are kept.
+     * Rejects on a disposed runtime, as
+     * {@link WorkerPairingHostRuntime.activateStoredSession} does.
+     */
+    clearProductState(productId: ProductId): Promise<void>;
+    getPermissionAuthorizationStatus(productId: ProductId, request: PermissionAuthorizationRequest): Promise<PermissionAuthorizationStatus>;
+    getPermissionAuthorizationStatuses(productId: ProductId, requests: PermissionAuthorizationRequest[]): Promise<PermissionAuthorizationStatus[]>;
+    setPermissionAuthorizationStatus(productId: ProductId, request: PermissionAuthorizationRequest, status: PermissionAuthorizationStatus): Promise<void>;
     getSessionChatIdentityKey(): Promise<Uint8Array | undefined>;
     getDeviceStatementKey(): Promise<Uint8Array | undefined>;
-    getDeviceEncryptionKey(): Promise<Uint8Array>;
-    getProductSubtreePublicKey(productId: string, timeoutMs?: number): Promise<Uint8Array | undefined>;
+    getDeviceEncryptionKey(): Promise<Uint8Array | undefined>;
+    /** Validate and normalize a product identifier through the Rust core. */
+    parseProductId(value: string): Promise<ProductId>;
+    getProductSubtreePublicKey(productId: ProductId, timeoutMs?: number): Promise<Uint8Array | undefined>;
     /**
      * Take one reference on a product's worker for a modality holder that is on
      * screen or in flight. Pair every call with one
@@ -100,9 +109,9 @@ export interface WorkerPairingHostRuntime {
      * {@link WorkerPairingHostRuntime.subscribeWorkerDemand} listeners, and the
      * host runs and stops the worker executable itself.
      */
-    acquireWorker(productId: string): void;
+    acquireWorker(productId: ProductId): void;
     /** Release one reference. Releasing with none held is a no-op. */
-    releaseWorker(productId: string): void;
+    releaseWorker(productId: ProductId): void;
     /**
      * Observe which product workers the host should run. The listener first
      * receives `wanted: true` for every product wanted right now, then each
@@ -156,7 +165,7 @@ export declare function productionReason(fromOption: string | null | undefined, 
 export declare function resolveDebuggerEnablement(fromOption: string | null | undefined, fromBuild: string | null): DebuggerEnablement;
 interface CreateWebWorkerHostRuntimeOptions {
     logLevel?: LogLevel;
-    hostConfig: WebWorkerHostConfig | WebWorkerSigningHostConfig;
+    hostConfig: WebWorkerHostConfig;
     /**
      * Maximum inactivity during each worker startup phase. Loading the WASM and
      * constructing the runtime each get a full interval. Defaults to 30s.
@@ -182,8 +191,8 @@ interface CreateWebWorkerHostRuntimeOptions {
     /**
      * Host role the worker constructs. Omitted means `"pairing"`.
      *
-     * `"signing"` requires a worker loading the `testing` WASM bundle, the only
-     * one built with a signing host in it.
+     * `"signing"` requires a worker loading a WASM bundle built with
+     * `wasm-signing-host`.
      */
     role?: HostRole;
     /**

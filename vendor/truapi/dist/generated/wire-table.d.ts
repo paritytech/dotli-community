@@ -183,6 +183,41 @@ export declare const CHAT_SET_ROOM_FOOTER: {
     readonly method: 6;
     readonly kind: "request";
 };
+export declare const CHAT_SET_ROOM_METADATA: {
+    readonly trait: 4;
+    readonly method: 8;
+    readonly kind: "request";
+};
+export declare const CHAT_SET_ROOM_PREVIEW: {
+    readonly trait: 4;
+    readonly method: 9;
+    readonly kind: "request";
+};
+export declare const CHAT_DELETE_ROOM: {
+    readonly trait: 4;
+    readonly method: 10;
+    readonly kind: "request";
+};
+export declare const CHAT_UPDATE_FEED: {
+    readonly trait: 4;
+    readonly method: 11;
+    readonly kind: "request";
+};
+export declare const CHAT_MESSAGES_QUERY: {
+    readonly trait: 4;
+    readonly method: 12;
+    readonly kind: "subscription";
+};
+export declare const CHAT_USER_ACTION: {
+    readonly trait: 4;
+    readonly method: 13;
+    readonly kind: "subscription";
+};
+export declare const CHAT_REACTIONS_QUERY: {
+    readonly trait: 4;
+    readonly method: 14;
+    readonly kind: "subscription";
+};
 export declare const COIN_PAYMENT_CREATE_PURSE: {
     readonly trait: 5;
     readonly method: 0;
@@ -448,6 +483,11 @@ export declare const RENDERER_ACTION_SUBSCRIBE: {
     readonly method: 1;
     readonly kind: "subscription";
 };
+export declare const RENDERER_FAILURE_SUBSCRIBE: {
+    readonly trait: 17;
+    readonly method: 2;
+    readonly kind: "subscription";
+};
 export declare const POCKET_LIST_SUBSCRIBE: {
     readonly trait: 18;
     readonly method: 0;
@@ -473,14 +513,19 @@ export declare const CONTACTS_PICK: {
     readonly method: 0;
     readonly kind: "request";
 };
-export declare const CONTACTS_PICK_MANY: {
+export declare const CONTACTS_USERNAMES: {
     readonly trait: 20;
     readonly method: 1;
     readonly kind: "request";
 };
-export declare const CONTACTS_PLACE_LABELS: {
+export declare const CONTACTS_PICK_MANY: {
     readonly trait: 20;
     readonly method: 2;
+    readonly kind: "request";
+};
+export declare const CONTACTS_PLACE_LABELS: {
+    readonly trait: 20;
+    readonly method: 3;
     readonly kind: "request";
 };
 export declare const GAME_REMIND_NEXT_GAME: {
@@ -493,14 +538,144 @@ export declare const GAME_CANCEL_NEXT_GAME: {
     readonly method: 1;
     readonly kind: "request";
 };
+export declare const FUNDING_REQUEST: {
+    readonly trait: 22;
+    readonly method: 0;
+    readonly kind: "request";
+};
+export declare const FUNDING_STATUS_SUBSCRIBE: {
+    readonly trait: 22;
+    readonly method: 1;
+    readonly kind: "subscription";
+};
 export declare const EXPANDED_CARD_SET_FACE_SHOWN: {
     readonly trait: 23;
     readonly method: 0;
     readonly kind: "request";
 };
+export declare const EXPANDED_CARD_SET_BACK_SHOWN: {
+    readonly trait: 23;
+    readonly method: 1;
+    readonly kind: "request";
+};
+export declare const FUNDING_PROVIDER_QUOTE: {
+    readonly trait: 24;
+    readonly method: 0;
+    readonly kind: "subscription";
+};
+export declare const FUNDING_PROVIDER_ASSIGN: {
+    readonly trait: 24;
+    readonly method: 1;
+    readonly kind: "subscription";
+};
+export declare const FUNDING_PROVIDER_CANCEL: {
+    readonly trait: 24;
+    readonly method: 2;
+    readonly kind: "subscription";
+};
+export declare const FUNDING_PROVIDER_SETTLE_CANCEL: {
+    readonly trait: 24;
+    readonly method: 3;
+    readonly kind: "subscription";
+};
+export declare const FUNDING_PROVIDER_REPORT: {
+    readonly trait: 24;
+    readonly method: 4;
+    readonly kind: "request";
+};
+export declare const FUNDING_PROVIDER_PRESENT_FRAME: {
+    readonly trait: 24;
+    readonly method: 5;
+    readonly kind: "request";
+};
+export declare const FUNDING_PROVIDER_CLOSE_FRAME: {
+    readonly trait: 24;
+    readonly method: 6;
+    readonly kind: "request";
+};
 export declare const SCANNER_SCAN: {
     readonly trait: 25;
     readonly method: 0;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_CREATE_PURSE: {
+    readonly trait: 26;
+    readonly method: 0;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_CREATE_ITEMS: {
+    readonly trait: 26;
+    readonly method: 1;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_QUERY_PURSE: {
+    readonly trait: 26;
+    readonly method: 2;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_LIST_PURSES: {
+    readonly trait: 26;
+    readonly method: 3;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_REBALANCE_PURSE: {
+    readonly trait: 26;
+    readonly method: 4;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_CREATE_RECEIVE_KEY: {
+    readonly trait: 26;
+    readonly method: 5;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_LISTEN_ONE_TIME_PAYMENT: {
+    readonly trait: 26;
+    readonly method: 6;
+    readonly kind: "subscription";
+};
+export declare const NFT_PURSE_CREATE_CHEQUE: {
+    readonly trait: 26;
+    readonly method: 7;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_REVOKE_CHEQUE: {
+    readonly trait: 26;
+    readonly method: 8;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_DEPOSIT: {
+    readonly trait: 26;
+    readonly method: 9;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_REFUND: {
+    readonly trait: 26;
+    readonly method: 10;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_TRANSFER_ITEM: {
+    readonly trait: 26;
+    readonly method: 11;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_OBSERVE_OPERATION_STATUS: {
+    readonly trait: 26;
+    readonly method: 12;
+    readonly kind: "subscription";
+};
+export declare const NFT_PURSE_STATIC_RECEIVE_KEY: {
+    readonly trait: 26;
+    readonly method: 13;
+    readonly kind: "request";
+};
+export declare const NFT_PURSE_LISTEN_PAYMENT_INBOX: {
+    readonly trait: 26;
+    readonly method: 14;
+    readonly kind: "subscription";
+};
+export declare const NFT_PURSE_LIST_CHEQUES: {
+    readonly trait: 26;
+    readonly method: 15;
     readonly kind: "request";
 };
 export declare const PROFILE_PRESENT: {
@@ -571,125 +746,5 @@ export declare const JAM_PEER_TRANSPORT_CLOSE: {
 export declare const JAM_PEER_TRANSPORT_EVENTS: {
     readonly trait: 111;
     readonly method: 6;
-    readonly kind: "request";
-};
-export declare const JAM_PEER_TRANSPORT_LISTEN: {
-    readonly trait: 111;
-    readonly method: 7;
-    readonly kind: "request";
-};
-export declare const JAM_PEER_TRANSPORT_SEND_CHUNK: {
-    readonly trait: 111;
-    readonly method: 8;
-    readonly kind: "request";
-};
-export declare const JAM_PEER_TRANSPORT_RECV_CHUNK: {
-    readonly trait: 111;
-    readonly method: 9;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_OPEN: {
-    readonly trait: 112;
-    readonly method: 0;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_COMMIT: {
-    readonly trait: 112;
-    readonly method: 1;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_SIGN: {
-    readonly trait: 112;
-    readonly method: 2;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_CLOSE: {
-    readonly trait: 112;
-    readonly method: 3;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_VRF_OUTPUT: {
-    readonly trait: 112;
-    readonly method: 4;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_TICKET_PROVE: {
-    readonly trait: 112;
-    readonly method: 5;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_ENTROPY_SOURCE: {
-    readonly trait: 112;
-    readonly method: 6;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_SEAL: {
-    readonly trait: 112;
-    readonly method: 7;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_FULL_SIGN: {
-    readonly trait: 112;
-    readonly method: 8;
-    readonly kind: "request";
-};
-export declare const VALIDATOR_AUDIT_PROVE: {
-    readonly trait: 112;
-    readonly method: 9;
-    readonly kind: "request";
-};
-export declare const MEDIA_GET_CAPABILITIES: {
-    readonly trait: 218;
-    readonly method: 0;
-    readonly kind: "request";
-};
-export declare const MEDIA_SESSION_SUBSCRIBE: {
-    readonly trait: 218;
-    readonly method: 1;
-    readonly kind: "subscription";
-};
-export declare const MEDIA_CREATE_SESSION: {
-    readonly trait: 218;
-    readonly method: 2;
-    readonly kind: "request";
-};
-export declare const MEDIA_ADD_PARTICIPANT: {
-    readonly trait: 218;
-    readonly method: 3;
-    readonly kind: "request";
-};
-export declare const MEDIA_RESPOND_INCOMING: {
-    readonly trait: 218;
-    readonly method: 4;
-    readonly kind: "request";
-};
-export declare const MEDIA_REMOVE_PARTICIPANT: {
-    readonly trait: 218;
-    readonly method: 5;
-    readonly kind: "request";
-};
-export declare const MEDIA_SET_LOCAL_TRACKS: {
-    readonly trait: 218;
-    readonly method: 6;
-    readonly kind: "request";
-};
-export declare const MEDIA_SET_SURFACES: {
-    readonly trait: 218;
-    readonly method: 7;
-    readonly kind: "request";
-};
-export declare const MEDIA_END_SESSION: {
-    readonly trait: 218;
-    readonly method: 8;
-    readonly kind: "request";
-};
-export declare const MEDIA_GET_OPERATION: {
-    readonly trait: 218;
-    readonly method: 9;
-    readonly kind: "request";
-};
-export declare const MEDIA_CANCEL_OPERATION: {
-    readonly trait: 218;
-    readonly method: 10;
     readonly kind: "request";
 };

@@ -4,7 +4,7 @@ import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-interface RuntimeLock {
+type RuntimeLock = {
   package: string;
   packageVersion: string;
   upstreamRepository: string;
@@ -18,7 +18,7 @@ interface RuntimeLock {
     audio: number;
   };
   assets: Record<string, string>;
-}
+};
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const checkOnly = process.argv[2] === '--check';

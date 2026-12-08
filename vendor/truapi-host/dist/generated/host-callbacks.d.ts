@@ -1,6 +1,6 @@
 import * as S from "@parity/truapi/scale";
-import { AllocatableResource, AvatarRect, Bytes32, ChainIdentifier, CodeFormat, DerivationIndex, HostAccountSignVrfRequest, HostDevicePermissionRequest, HostNativeChatAttachmentMetadata, HostNativeChatPayment, HostSignPayloadRequest, HostSignPayloadWithLegacyAccountRequest, HostSignRawRequest, HostSignRawWithLegacyAccountRequest, LegacyAccountTxPayload, MediaLocalState, MediaLocalTracks, MediaOperationFailure, MediaOperationId, MediaParticipantId, MediaRemoteState, MediaSessionId, MediaSurface, MediaViewport, ProductAccountId, ProductAccountTxPayload, ProductProofContext, ReceivingWatch, RemotePermissionRequest, RingLocation } from "@parity/truapi";
-import type { GenericError, HostChatCreateRoomRequest, HostChatCreateRoomResponse, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostProfilePresentRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostValidatorAuditProveRequest, HostValidatorAuditProveResponse, HostValidatorCloseRequest, HostValidatorCommitRequest, HostValidatorCommitResponse, HostValidatorEntropySourceRequest, HostValidatorEntropySourceResponse, HostValidatorError, HostValidatorFullSignRequest, HostValidatorFullSignResponse, HostValidatorOpenRequest, HostValidatorOpenResponse, HostValidatorSealRequest, HostValidatorSealResponse, HostValidatorSignRequest, HostValidatorSignResponse, HostValidatorTicketProveRequest, HostValidatorTicketProveResponse, HostValidatorVrfOutputRequest, HostValidatorVrfOutputResponse, HostWorkerBeginOperationResponse, NotificationActivationAcknowledgeRequest, NotificationActivations, Result, ValidatorAuthority } from "@parity/truapi";
+import { AllocatableResource, AvatarRect, Bytes32, CodeFormat, DerivationIndex, ExecutableKind, FundingDirection, FundingQuote, FundingQuoteRefusal, HostAccountSignVrfRequest, HostDevicePermissionRequest, HostNativeChatAttachmentMetadata, HostNativeChatPayment, HostSignPayloadRequest, HostSignPayloadWithLegacyAccountRequest, HostSignRawRequest, HostSignRawWithLegacyAccountRequest, LegacyAccountTxPayload, NftPurseOwner, ProductAccountId, ProductAccountTxPayload, ProductId, ProductProofContext, ReceivingWatch, RemotePermissionRequest, RingLocation } from "@parity/truapi";
+import type { ChatRoomRegistrationStatus, FundingFrameOutcome, FundingFrameTarget, GenericError, HostChatCreateRoomRequest, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostFundingStatusSubscribeItem, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPaymentBalanceSubscribeError, HostPaymentBalanceSubscribeItem, HostPaymentRequest, HostPaymentStatusSubscribeError, HostPaymentStatusSubscribeItem, HostPaymentTopUpRequest, HostPaymentTopUpStatusSubscribeError, HostPaymentTopUpStatusSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostProfilePresentRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostWorkerBeginOperationResponse, NotificationActivationAcknowledgeRequest, NotificationActivations, Result } from "@parity/truapi";
 /**
  * Review shown before a product asks to access another product account.
  */
@@ -8,11 +8,11 @@ export interface AccountAccessReview {
     /**
      * Product currently handling the request.
      */
-    requestingProductId: string;
+    requestingProductId: ProductId;
     /**
      * Product whose account is being requested.
      */
-    targetProductId: string;
+    targetProductId: ProductId;
 }
 /**
  * Review shown before a product derives a contextual alias (RFC 0004).
@@ -21,7 +21,7 @@ export interface AccountAliasReview {
     /**
      * Product requesting the alias.
      */
-    callingProductId: string;
+    callingProductId: ProductId;
     /**
      * Product-scoped context the alias is bound to.
      */
@@ -82,25 +82,18 @@ export type AuthState =
     value?: undefined;
 };
 /**
- * Immutable calling-consent context resolved by the trusted core.
- *
- * Approval applies only to this exact canonical product, authenticated network,
- * and authority-derived account. It neither grants camera/microphone access nor
- * carries over to another account or network.
+ * A chain the host builds as V5 general transactions, and the transaction
+ * extension pipeline it uses there.
  */
-export interface CallingReview {
+export interface ChainExtensionVersion {
     /**
-     * Canonical product requesting calling authority.
+     * Genesis hash of the chain.
      */
-    productId: string;
+    genesisHash: Bytes32;
     /**
-     * Genesis hash of the authenticated network.
+     * The pipeline's number in the chain's metadata.
      */
-    network: Uint8Array;
-    /**
-     * Product's authority-derived `Index(0)` sr25519 public key.
-     */
-    account: Uint8Array;
+    extensionVersion: number;
 }
 /**
  * Review shown before a product binds or uses wallet-held Chat identity authority.
@@ -109,7 +102,7 @@ export interface ChatAuthorityReview {
     /**
      * Product requesting the Chat identity operation.
      */
-    productId: string;
+    productId: ProductId;
 }
 /**
  * Host-private initial selection for a multi-contact picker.
@@ -148,8 +141,8 @@ export type CoreStorageKey =
  | {
     tag: "PermissionAuthorization";
     value: {
-        productId: string;
-        request: PermissionAuthorizationRequest;
+        scope: string;
+        request: StoredPermissionRequest;
     };
 }
 /**
@@ -175,7 +168,7 @@ export type CoreStorageKey =
  | {
     tag: "AutoSigningKey";
     value: {
-        productId: string;
+        productId: ProductId;
     };
 }
 /**
@@ -229,7 +222,7 @@ export type CoreStorageKey =
     tag: "ProductSubtree";
     value: {
         sessionId: string;
-        productId: string;
+        productId: ProductId;
     };
 }
 /**
@@ -255,14 +248,11 @@ export type CoreStorageKey =
  | {
     tag: "ProductManifest";
     value: {
-        productId: string;
+        productLabel: string;
     };
 }
 /**
- * Encrypted main-purse inventory, operation journal, and claim recovery state.
- *
- * This slot is wallet-owned, not product-owned, and must survive clearing a
- * product's data. Writes replace the entire value atomically.
+ * Wallet-owned encrypted main-purse inventory and recovery journal.
  */
  | {
     tag: "MainPurseCoinage";
@@ -272,35 +262,70 @@ export type CoreStorageKey =
     };
 }
 /**
- * Encrypted Host-owned native Chat device, peer roster, and migration state.
+ * A product's Worker executable manifest as last read from dotNS, and when,
+ * cached for the same lifetime as `Self::ProductManifest`.
+ */
+ | {
+    tag: "WorkerManifest";
+    value: {
+        productLabel: string;
+    };
+}
+/**
+ * What funding providers' quote answers showed about what they serve,
+ * each record trusted for twelve hours.
+ */
+ | {
+    tag: "FundingSupport";
+    value?: undefined;
+}
+/**
+ * A product's App executable manifest as last read from dotNS, and when,
+ * cached for the same lifetime as `Self::ProductManifest`.
+ */
+ | {
+    tag: "AppManifest";
+    value: {
+        productLabel: string;
+    };
+}
+/**
+ * The last descriptor a browser core verified for a stack, so its next
+ * start does not go back to the bundled copy. A native core keeps this
+ * record in its own database instead.
+ */
+ | {
+    tag: "StackRecord";
+    value: {
+        stackId: string;
+    };
+}
+/**
+ * Encrypted Chat state scoped to a wallet, network and authenticated product.
  */
  | {
     tag: "NativeChatDevice";
     value: {
         rootPublicKey: Uint8Array;
         genesisHash: Uint8Array;
-        productId: string;
+        productId: ProductId;
     };
 }
 /**
- * One encrypted, bounded native Chat attachment cache chunk.
- * Values use the Chat state's wallet-bound authenticated encryption.
+ * One encrypted, bounded Chat attachment cache chunk.
  */
  | {
     tag: "NativeChatFileChunk";
     value: {
         rootPublicKey: Uint8Array;
         genesisHash: Uint8Array;
-        productId: string;
+        productId: ProductId;
         attachmentId: Uint8Array;
         chunkIndex: number;
     };
 }
 /**
- * Previously initialized Chat products to restore after this wallet unlocks.
- *
- * This is a host-private wallet-owned index, not a permission grant. The
- * core rechecks each product's current grants before restoring reception.
+ * Wallet-owned index of initialized products, not a permission grant.
  */
  | {
     tag: "NativeChatProducts";
@@ -315,8 +340,8 @@ export type CoreStorageKey =
  * wallet and network, whichever product wrote it. The reference is a
  * bearer capability.
  *
- * Known gap (docs/rfcs/profile-disclosure.md): one slot, so the last product to disclose
- * replaces the others.
+ * Known gap (docs/rfcs/profile-disclosure.md): one slot, so the last product to disclose replaces
+ * the others.
  */
  | {
     tag: "ProfileDisclosure";
@@ -336,7 +361,7 @@ export type CoreStorageKey =
     value: {
         rootPublicKey: Uint8Array;
         genesisHash: Uint8Array;
-        productId: string;
+        productId: ProductId;
     };
 }
 /**
@@ -351,26 +376,6 @@ export type CoreStorageKey =
     };
 }
 /**
- * Versioned bounded receiving ledger, shared across product executions.
- * Host product/account deletion must invoke ReceivingService::revoke first.
- */
- | {
-    tag: "NotificationReceiving";
-    value?: undefined;
-}
-/**
- * Bounded upload consent and rolling quota. Revocation retains quota and
- * advances a generation so outstanding confirmations cannot restore it.
- */
- | {
-    tag: "AutomaticPreimageUploads";
-    value: {
-        productId: string;
-        rootPublicKey: Bytes32;
-        genesisHash: Bytes32;
-    };
-}
-/**
  * The host-channel keys this wallet's contacts handed over in a Chat
  * bootstrap frame, one per peer (seity `doc/HOST_CHANNEL_PLAN.md`).
  * Public keys only; the pair secret is derived on use.
@@ -381,6 +386,14 @@ export type CoreStorageKey =
         rootPublicKey: Uint8Array;
         genesisHash: Uint8Array;
     };
+}
+/**
+ * Versioned bounded receiving ledger, shared across product executions.
+ * Host product/account deletion must invoke ReceivingService::revoke first.
+ */
+ | {
+    tag: "NotificationReceiving";
+    value?: undefined;
 };
 /**
  * Review shown before a product creates a ring-VRF proof (RFC 0004).
@@ -389,7 +402,7 @@ export interface CreateProofReview {
     /**
      * Product requesting the proof.
      */
-    callingProductId: string;
+    callingProductId: ProductId;
     /**
      * Product-scoped context the proof's alias is bound to.
      */
@@ -413,7 +426,7 @@ export type CreateTransactionReview =
 {
     tag: "Product";
     value: {
-        callingProductId?: string;
+        callingProductId?: ProductId;
         payload: ProductAccountTxPayload;
     };
 }
@@ -422,7 +435,10 @@ export type CreateTransactionReview =
  */
  | {
     tag: "LegacyAccount";
-    value: LegacyAccountTxPayload;
+    value: {
+        account: LegacySigningAccount;
+        payload: LegacyAccountTxPayload;
+    };
 };
 /**
  * A kind of signature a product makes with another product's account.
@@ -441,49 +457,197 @@ export type CrossProductSignatureKind = "Payload" | "Transaction" | "Raw" | "Sta
  */
 export type DevicePermissionStatus = "Granted" | "Denied" | "NotDetermined" | "NotApplicable";
 /**
- * What the host did with a request to show or hide the expanded card face.
+ * What the host did with a request to cover or uncover the expanded card face.
  */
 export type ExpandedCardFaceOutcome = "Applied" | "NotPresented" | "UserMoving" | "Unsupported";
 /**
- * One chain a host serves: a protocol chain role mapped to the concrete
- * chain of the host's configured environment.
+ * What the host did with a request to turn the expanded card.
  */
-export interface HostChainEntry {
+export type ExpandedCardTurnOutcome = "Applied" | "NotPresented" | "UserMoving" | "Unsupported" | "NoBack";
+/**
+ * The chains a host builds as V5 general transactions. A chain not listed is
+ * built as V4.
+ */
+export interface ExtensionVersionMap {
     /**
-     * Protocol role this entry answers for.
+     * One entry per V5 chain.
      */
-    identifier: ChainIdentifier;
-    /**
-     * Genesis hash identifying the chain in all chain-scoped calls.
-     */
-    genesisHash: Bytes32;
+    chains: Array<ChainExtensionVersion>;
 }
 /**
- * The chain set a host serves: its environment plus one entry per chain role.
+ * Why an amount cannot go ahead.
  */
-export interface HostChainSet {
-    /**
-     * Ecosystem the host is configured for, e.g. "polkadot", "paseo".
-     */
-    network: string;
-    /**
-     * Chains this host serves, keyed by protocol role.
-     */
-    chains: Array<HostChainEntry>;
+export type FundingAmountIssue = 
+/**
+ * A withdrawal of more than the user can spend.
+ */
+{
+    tag: "NotEnoughBalance";
+    value?: undefined;
 }
+/**
+ * Below the smallest amount any provider takes.
+ */
+ | {
+    tag: "BelowMinimum";
+    value: {
+        min: bigint;
+    };
+}
+/**
+ * Above the largest amount any provider takes.
+ */
+ | {
+    tag: "AboveMaximum";
+    value: {
+        max: bigint;
+    };
+};
+/**
+ * How the user left the funding overlay.
+ */
+export type FundingPresentOutcome = "Started" | "Dismissed";
+/**
+ * A funding session as the host overlay needs it to open on the right screen.
+ */
+export interface FundingPresentation {
+    /**
+     * Session id.
+     */
+    intent: string;
+    /**
+     * Which way value moves, which decides the screen the overlay opens on.
+     */
+    direction: FundingDirection;
+    /**
+     * Amount the caller asked for, or ``undefined`` to let the user choose.
+     */
+    amount?: bigint;
+}
+/**
+ * The providers' quotes for one ask, as the host draws its provider list.
+ */
+export interface FundingQuoteList {
+    /**
+     * The request this list answers, as `request_funding_quotes` returned
+     * it. The core keeps only the current request's list, so a list read
+     * back is always the one to show.
+     */
+    requestId: bigint;
+    /**
+     * One row per provider asked, in the host's provider order.
+     */
+    rows: Array<FundingQuoteRow>;
+    /**
+     * The provider whose quote is best for the user, which the host selects
+     * until the user picks another: the least to pay inbound, the most to
+     * receive outbound. ``undefined`` until one quotes.
+     */
+    best?: ProductId;
+    /**
+     * When the core asks every provider again, in Unix milliseconds. Each
+     * row keeps its answer until the provider answers again.
+     */
+    refreshAtMs: bigint;
+    /**
+     * The amount the list prices, in balance units, which `issue` is
+     * about.
+     */
+    amount: bigint;
+    /**
+     * Once every provider answered and none quoted, the reason they all
+     * gave. ``undefined`` while any is pending or quoted, or when they gave
+     * different reasons.
+     */
+    refusal?: FundingQuoteUnavailable;
+    /**
+     * Once every provider answered and none quoted, what their refusals
+     * say about the amount: the lowest minimum any showed, otherwise the
+     * highest maximum.
+     */
+    issue?: FundingAmountIssue;
+    /**
+     * Whether every provider answered: no row is pending.
+     */
+    complete: boolean;
+}
+/**
+ * One provider's place in the list a quote request fills in.
+ */
+export interface FundingQuoteRow {
+    /**
+     * The provider.
+     */
+    providerId: ProductId;
+    /**
+     * Where its quote stands.
+     */
+    state: FundingQuoteState;
+}
+/**
+ * Where a provider's quote stands.
+ */
+export type FundingQuoteState = 
+/**
+ * Asked, not answered yet.
+ */
+{
+    tag: "Pending";
+    value?: undefined;
+}
+/**
+ * The provider's price.
+ */
+ | {
+    tag: "Quoted";
+    value: {
+        quote: FundingQuote;
+    };
+}
+/**
+ * The provider cannot be offered for this ask; the host shows it
+ * disabled.
+ */
+ | {
+    tag: "Unavailable";
+    value: {
+        reason: FundingQuoteUnavailable;
+    };
+};
+/**
+ * Why a provider cannot be offered for an ask.
+ */
+export type FundingQuoteUnavailable = 
+/**
+ * The provider refused to price it.
+ */
+{
+    tag: "Refused";
+    value: {
+        reason: FundingQuoteRefusal;
+    };
+}
+/**
+ * The provider did not answer in time.
+ */
+ | {
+    tag: "Timeout";
+    value?: undefined;
+};
 /**
  * Contact handles the core needs turned back into accounts, and the key they
  * were minted under.
  *
  * A handle is `BLAKE2b-256(key = handle_key, message = account)`, the account
  * being its 32 raw bytes. The host holds the accounts, so it is the one that
- * can match: hash each contact's account under `handle_key`, or keep that hash
- * as an indexed column for the session, and look the handles up.
+ * can match: hash each contact's account under `handle_key` and look the
+ * handles up. The key differs per product and per session, so a host that
+ * keeps the hashes keeps them per key.
  */
 export interface HostContactLookup {
     /**
-     * The key every handle here was minted under. Per session, and never
-     * given to a product.
+     * The key every handle here was minted under. Per session and product,
+     * and never given to a product.
      */
     handleKey: Bytes32;
     /**
@@ -538,6 +702,28 @@ export type HostContactPick =
  * This host resolves contacts but cannot present a picker. The core
  * answers the product `Unsupported`, so it can tell "try again later"
  * apart from "this host will never pick".
+ */
+ | {
+    tag: "Unsupported";
+    value?: undefined;
+};
+/**
+ * The usernames a host lists for the game product.
+ */
+export type HostContactUsernames = 
+/**
+ * The dotNS usernames of the unblocked contacts the picker would offer,
+ * in host order, each the bare label with no top-level domain.
+ */
+{
+    tag: "Listed";
+    value: {
+        usernames: Array<string>;
+    };
+}
+/**
+ * This host resolves contacts but does not list their usernames. The core
+ * answers the product `Unsupported`.
  */
  | {
     tag: "Unsupported";
@@ -607,9 +793,8 @@ export type HostScan =
     value?: undefined;
 }
 /**
- * The requesting App or Widget is not the screen the user sees, so the
- * host opened nothing. A Worker's request was already checked by the core
- * and is never answered this way.
+ * The requesting App or Widget is not the screen the user sees, or the
+ * host application is not in front, so the host opened nothing.
  */
  | {
     tag: "NotVisible";
@@ -622,8 +807,27 @@ export interface IdentityDisclosureReview {
     /**
      * Product currently handling the request.
      */
-    productId: string;
+    productId: ProductId;
 }
+/**
+ * Account a legacy-account request resolved to, so a host knows the signer
+ * without resolving the request's address itself.
+ */
+export type LegacySigningAccount = 
+/**
+ * The wallet's identity account.
+ */
+{
+    tag: "Identity";
+    value?: undefined;
+}
+/**
+ * The requesting product's account at derivation index 0.
+ */
+ | {
+    tag: "Product";
+    value: ProductAccountId;
+};
 /**
  * Why a login attempt failed, for hosts that need to act on the cause rather
  * than only display it.
@@ -669,397 +873,6 @@ export interface MainPurseChatPaymentReview {
      */
     operationId: Uint8Array;
 }
-/**
- * Complete backend availability and simultaneous live-resource limits.
- *
- * `supported` is true only when every mandatory facility is implemented,
- * including microphone/camera capture, screen picking, RTC, audio playback and
- * routing, trusted indicators, and unreadable compositing. Runtime device
- * absence or user denial does not mean a facility is unimplemented. There are
- * deliberately no per-facility public support flags.
- */
-export interface MediaBackendCapabilities {
-    /**
-     * Whether the backend implements the complete Media contract.
-     */
-    supported: boolean;
-    /**
-     * Maximum simultaneous local sessions; at least one when supported.
-     */
-    maxSessions: number;
-    /**
-     * Remote endpoints per session, excluding the local endpoint; at least five.
-     */
-    maxRemoteParticipants: number;
-    /**
-     * Pictures per session; at least twice the total endpoint capacity.
-     */
-    maxSurfacesPerSession: number;
-}
-/**
- * Trusted operations scoped by the method's product and runtime parameters.
- *
- * IDs are core-admitted handles, not globally addressable resources. The
- * backend must fence delayed callbacks and release capture obtained after an
- * operation was cancelled, superseded, or its session/runtime was closed.
- */
-export type MediaBackendCommand = 
-/**
- * Prepare a local session and authorized capture with a trusted pending
- * indicator. Returns `Done`; does not attach/send tracks, create peers,
- * or publish committed state before `CommitOperation`.
- */
-{
-    tag: "OpenSession";
-    value: {
-        sessionId: MediaSessionId;
-        operationId: MediaOperationId;
-        tracks: MediaLocalTracks;
-    };
-}
-/**
- * Prepare replacement capture without attaching/sending the new tracks
- * or publishing committed state. Returns `Done`. A newer revision
- * supersedes uncommitted work; failed or cancelled acquisition preserves
- * the last committed intent until `CommitOperation`.
- */
- | {
-    tag: "SetTracks";
-    value: {
-        sessionId: MediaSessionId;
-        operationId: MediaOperationId;
-        intentRevision: bigint;
-        tracks: MediaLocalTracks;
-    };
-}
-/**
- * Cancel pending picker/device work, drop prepared capture, and stop
- * late-acquired resources. The core dispatches this only if cancellation
- * won before its commit decision; it must not undo committed state.
- */
- | {
-    tag: "CancelOperation";
-    value: {
-        operationId: MediaOperationId;
-    };
-}
-/**
- * Stop capture/sending, clear surfaces, and release session resources.
- * Cleanup is idempotent and must not ask permission or allocate quota.
- */
- | {
-    tag: "CloseSession";
-    value: {
-        sessionId: MediaSessionId;
-    };
-}
-/**
- * Create one participant's connection; local descriptions/candidates are
- * returned through the trusted event stream, never through product frames.
- */
- | {
-    tag: "CreatePeer";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-        offerer: boolean;
-    };
-}
-/**
- * Apply a description delivered by core-authenticated signaling.
- */
- | {
-    tag: "ApplyDescription";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-        description: MediaDescription;
-    };
-}
-/**
- * Apply a candidate delivered by core-authenticated signaling.
- */
- | {
-    tag: "AddIceCandidate";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-        candidate: MediaIceCandidate;
-    };
-}
-/**
- * Idempotently close and release one participant's connection.
- */
- | {
-    tag: "RemovePeer";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-    };
-}
-/**
- * Atomically replace this session's pictures for the current viewport.
- * An empty list clears its surfaces; no product-readable frame is returned.
- */
- | {
-    tag: "SetSurfaces";
-    value: {
-        sessionId: MediaSessionId;
-        viewportRevision: bigint;
-        layoutRevision: bigint;
-        surfaces: Array<MediaSurface>;
-    };
-}
-/**
- * Idempotently release every resource owned by this product runtime and
- * fence all late work so it cannot recreate capture, peers, or surfaces.
- */
- | {
-    tag: "CloseRuntime";
-    value?: undefined;
-}
-/**
- * Apply prepared tracks to all peer senders atomically, stop replaced/off
- * tracks, and return `LocalState`. The core records its commit decision
- * before dispatch; later cancellation waits for the committed/failed
- * outcome and must never report the operation as cancelled.
- */
- | {
-    tag: "CommitOperation";
-    value: {
-        operationId: MediaOperationId;
-    };
-}
-/**
- * Present an operation-scoped trusted consent prompt only when the core
- * has no stored decision. CancelOperation/CloseRuntime must dismiss it;
- * a late answer must never prepare capture or write a permission grant.
- */
- | {
-    tag: "RequestConsent";
-    value: {
-        operationId: MediaOperationId;
-        request: MediaConsentRequest;
-    };
-};
-/**
- * Trusted events scoped to the product/runtime that opened the stream.
- *
- * The core converts observations into public lifecycle events. Descriptions
- * and candidates go exclusively to core-authenticated signaling; they must
- * never become product events, error diagnostics, or product debug logs.
- */
-export type MediaBackendEvent = 
-/**
- * Current host rendering attachment; ``undefined`` also clears its surfaces.
- */
-{
-    tag: "ViewportChanged";
-    value: {
-        viewport?: MediaViewport;
-    };
-}
-/**
- * Observed capture state, fenced by the accepted track intent revision.
- */
- | {
-    tag: "LocalStateChanged";
-    value: {
-        sessionId: MediaSessionId;
-        intentRevision: bigint;
-        state: MediaLocalState;
-    };
-}
-/**
- * Observed connectivity, not inferred media quality.
- */
- | {
-    tag: "PeerStateChanged";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-        state: MediaBackendPeerState;
-    };
-}
-/**
- * Observed remote track availability.
- */
- | {
-    tag: "RemoteStateChanged";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-        state: MediaRemoteState;
-    };
-}
-/**
- * Locally generated description for authenticated signaling.
- */
- | {
-    tag: "Description";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-        description: MediaDescription;
-    };
-}
-/**
- * Locally generated candidate for authenticated signaling.
- */
- | {
-    tag: "IceCandidate";
-    value: {
-        sessionId: MediaSessionId;
-        participantId: MediaParticipantId;
-        candidate: MediaIceCandidate;
-    };
-}
-/**
- * Trusted screen-stop control invalidated prior pending screen intent.
- */
- | {
-    tag: "ScreenStopped";
-    value: {
-        sessionId: MediaSessionId;
-    };
-}
-/**
- * Trusted host hangup control ended the session.
- */
- | {
-    tag: "HostEnded";
-    value: {
-        sessionId: MediaSessionId;
-    };
-}
-/**
- * End affected sessions without silently downgrading capture. Only an
- * explicit product-setting withdrawal changes the persisted core grant.
- */
- | {
-    tag: "PermissionRevoked";
-    value: {
-        permission: MediaRevokedPermission;
-        source: MediaRevocationSource;
-    };
-};
-/**
- * Backend-observed connection state for one remote endpoint.
- */
-export type MediaBackendPeerState = "Connecting" | "Connected" | "Reconnecting" | "Failed" | "Closed";
-/**
- * Bounded result of a trusted backend command, without diagnostic strings.
- */
-export type MediaBackendResponse = 
-/**
- * Command completed without publishing new committed capture state.
- */
-{
-    tag: "Done";
-    value?: undefined;
-}
-/**
- * Accepted capture intent's currently observed device state.
- */
- | {
-    tag: "LocalState";
-    value: {
-        state: MediaLocalState;
-    };
-}
-/**
- * Expected refusal or domain failure, such as picker cancellation or a
- * missing device. Unexpected callback/IPC errors remain `GenericError`
- * and are sanitized to `HostFailure` by the core.
- */
- | {
-    tag: "Rejected";
-    value: {
-        failure: MediaOperationFailure;
-    };
-}
-/**
- * A genuine user decision. Dismissal/cancellation is a rejected response,
- * never a remembered denial; only the core persists this answer.
- */
- | {
-    tag: "Consent";
-    value: {
-        granted: boolean;
-    };
-};
-/**
- * User decision presented by trusted host UI for one cancellable operation.
- * The core alone reads and persists grants; these prompts never delegate
- * browser capture permission or media objects into the product realm.
- */
-export type MediaConsentRequest = 
-/**
- * Calling under the immutable active authority.
- */
-{
-    tag: "Calling";
-    value: {
-        network: Uint8Array;
-        account: Uint8Array;
-    };
-}
-/**
- * Host-owned microphone capture, not raw product capture.
- */
- | {
-    tag: "Microphone";
-    value?: undefined;
-}
-/**
- * Host-owned camera capture, not raw product capture.
- */
- | {
-    tag: "Camera";
-    value?: undefined;
-};
-/**
- * Host-only session description; Debug never includes SDP.
- */
-export interface MediaDescription {
-    /**
-     * Negotiation role of this description.
-     */
-    kind: MediaDescriptionKind;
-    /**
-     * Sensitive transport description for trusted host signaling only.
-     */
-    sdp: string;
-}
-/**
- * Negotiation role of a host-only description.
- */
-export type MediaDescriptionKind = "Offer" | "Answer";
-/**
- * Host-only ICE candidate; Debug never includes candidate or media-ID strings.
- */
-export interface MediaIceCandidate {
-    /**
-     * Sensitive connectivity data for trusted host signaling only.
-     */
-    candidate: string;
-    /**
-     * Optional media section identifier.
-     */
-    mid?: string;
-    /**
-     * Optional media section index.
-     */
-    mlineIndex?: number;
-}
-/**
- * OS gating must not overwrite a separately remembered product decision.
- */
-export type MediaRevocationSource = "Product" | "OperatingSystem";
-/**
- * Revocation observations; screen stopping is not a permission revocation.
- */
-export type MediaRevokedPermission = "Calling" | "Microphone" | "Camera";
 /**
  * Trusted context for exporting a verified native Chat attachment.
  */
@@ -1378,6 +1191,68 @@ export type NativeCoinageTopUpOutcome =
     value?: undefined;
 };
 /**
+ * Where items drained from a purse go.
+ */
+export type NftPurseDrainDestination = 
+/**
+ * Fresh keys of this purse.
+ */
+{
+    tag: "Purse";
+    value: {
+        purse: number;
+    };
+}
+/**
+ * This key, outside every purse.
+ */
+ | {
+    tag: "ExternalKey";
+    value: {
+        key: Bytes32;
+    };
+}
+/**
+ * A cheque the product delivers to its recipient.
+ */
+ | {
+    tag: "Cheque";
+    value?: undefined;
+}
+/**
+ * The keys of a deposited cheque, back to its sender.
+ */
+ | {
+    tag: "Refund";
+    value?: undefined;
+};
+/**
+ * Review shown before a product moves items out of an NFT purse it does
+ * not own: Root's, or another product's.
+ */
+export interface NftPurseDrainReview {
+    /**
+     * Product making the request.
+     */
+    callingProductId: ProductId;
+    /**
+     * Purse the items leave.
+     */
+    fromPurse: number;
+    /**
+     * Who owns that purse.
+     */
+    owner: NftPurseOwner;
+    /**
+     * How many items leave it.
+     */
+    itemCount: number;
+    /**
+     * Where they go.
+     */
+    destination: NftPurseDrainDestination;
+}
+/**
  * Permission request whose authorization status can be inspected or updated
  * by host administration UI.
  */
@@ -1409,55 +1284,7 @@ export type PermissionAuthorizationRequest =
  | {
     tag: "AccountAccess";
     value: {
-        targetProductId: string;
-    };
-}
-/**
- * Product-scoped permission to bind and use wallet-held Chat identity authority.
- */
- | {
-    tag: "ChatAuthority";
-    value?: undefined;
-}
-/**
- * Product-scoped permission to ensure Statement Store quota, not increase it.
- */
- | {
-    tag: "StatementStoreAllowance";
-    value: {
-        derivationIndex?: DerivationIndex;
-    };
-}
-/**
- * Product-scoped permission to disclose a profile reference to the user's
- * Chat contacts.
- */
- | {
-    tag: "ProfileDisclosure";
-    value?: undefined;
-}
-/**
- * Calling consent for this product's authenticated network and account.
- *
- * The core resolves both fields from the active authority session, never
- * from product-supplied identity claims. Unscoped `Remote(Calling)` grants
- * do not authorize this request.
- */
- | {
-    tag: "Calling";
-    value: {
-        network: Uint8Array;
-        account: Uint8Array;
-    };
-}
-/**
- * Bounded automatic Bulletin uploads for the rendered account. The core
- * rejects an account that is no longer active; product and network are host-owned.
- */
- | {
-    tag: "AutomaticPreimageSubmit";
-    value: {
-        rootPublicKey: Bytes32;
+        targetProductId: ProductId;
     };
 }
 /**
@@ -1468,9 +1295,32 @@ export type PermissionAuthorizationRequest =
  | {
     tag: "CrossProductSignature";
     value: {
-        targetProductId: string;
+        targetProductId: ProductId;
         kind: CrossProductSignatureKind;
     };
+}
+/**
+ * Wallet-held Chat identity authority, separate from product trust.
+ */
+ | {
+    tag: "ChatAuthority";
+    value?: undefined;
+}
+/**
+ * Consent to ensure existing Statement Store quota, not to increase it.
+ */
+ | {
+    tag: "StatementStoreAllowance";
+    value: {
+        derivationIndex?: DerivationIndex;
+    };
+}
+/**
+ * Product-scoped approval to share a product-referenced profile.
+ */
+ | {
+    tag: "ProfileDisclosure";
+    value?: undefined;
 };
 /**
  * Authorization status for a permission request.
@@ -1578,30 +1428,6 @@ export interface PreimageSubmitReview {
      * Size of the preimage in bytes.
      */
     size: bigint;
-    /**
-     * Authenticated product requesting this upload.
-     */
-    productId: string;
-    /**
-     * Root account to which any durable approval is restricted.
-     */
-    rootPublicKey: Bytes32;
-    /**
-     * Host-selected Bulletin network covered by the approval.
-     */
-    genesisHash: Bytes32;
-    /**
-     * Maximum bytes per automatically approved upload.
-     */
-    automaticMaxBytes: bigint;
-    /**
-     * Maximum automatic upload attempts in the rolling window.
-     */
-    automaticMaxUploads: number;
-    /**
-     * Length of the rolling automatic-upload window in seconds.
-     */
-    automaticWindowSeconds: number;
 }
 /**
  * Host-only presentation of a contact's shared profile or its absence.
@@ -1640,22 +1466,12 @@ export interface ProductContext {
      * Host-spec C.7 defines accepted product id forms:
      * <https://github.com/paritytech/host-spec/blob/adb3989208ae1c2107dbf0159611353e6989422c/spec/C-account-derivation.md?plain=1#L109-L128>
      */
-    productId: string;
+    productId: ProductId;
     /**
      * Trusted kind of executable attached to this connection by the host.
      */
-    executionKind: ProductExecutionKind;
+    executionKind: ExecutableKind;
 }
-/**
- * Trusted kind of product executable attached to a TrUAPI connection.
- *
- * Mirrors the executable kinds a product manifest declares. The variants are
- * capability classes: a connection reaches an execution-gated service only
- * when its kind matches exactly, so `App` and `Widget` carry the same
- * capability and differ only in how the host presents them, and `Worker` is
- * the only kind that may serve the Chat modality.
- */
-export type ProductExecutionKind = "App" | "Widget" | "Worker";
 /**
  * Review shown before a product resolves its own account subtree over SSO,
  * when the value is not cached and the core must ask the Account Holder.
@@ -1664,19 +1480,18 @@ export interface ProductSubtreeReview {
     /**
      * Product resolving its own account.
      */
-    productId: string;
+    productId: ProductId;
 }
 /**
  * Review shown before a product discloses a profile reference to an app
  * audience or selected contacts. Personal grants permit host rendering across
- * recipient apps. This authorizes the product, not individual audience edits.
- * The prompt names the product, never the contacts or the reference.
+ * recipient apps. The prompt names the product, never contacts or the reference.
  */
 export interface ProfileDisclosureReview {
     /**
      * Product asking to disclose the profile.
      */
-    productId: string;
+    productId: ProductId;
 }
 /**
  * Trusted host receiving scope, derived from verified artifact and account state.
@@ -1751,7 +1566,7 @@ export interface ResourceAllocationReview {
     /**
      * Product the allocation is requested for.
      */
-    callingProductId: string;
+    callingProductId: ProductId;
     /**
      * Resources to allocate.
      */
@@ -1778,13 +1593,14 @@ export interface SessionUiInfo {
     /**
      * X25519 public key of the wallet device that answered pairing. Hosts
      * running their own encrypted device-sync channel key it against this.
+     * ``undefined`` on a signing host, which has no paired wallet device.
      */
-    deviceEncPublicKey?: Bytes32;
+    peerDeviceEncPublicKey?: Bytes32;
     /**
      * Statement-store account id the paired wallet signs every session-channel
      * statement with. Whether it is scoped to the wallet device or to the
      * wallet identity is the wallet's choice, so hosts must not treat it as a
-     * device discriminator; use `Self::device_enc_public_key` for that.
+     * device discriminator; use `Self::peer_device_enc_public_key` for that.
      */
     peerStatementAccountId?: Bytes32;
     /**
@@ -1794,6 +1610,15 @@ export interface SessionUiInfo {
      * login. Secret at `CoreAdmin::get_device_statement_key`.
      */
     deviceStatementAccountId?: Bytes32;
+    /**
+     * X25519 public key of this device, which the user's other devices and
+     * contacts encrypt to. A signing host's is its install-wide key; a pairing
+     * host's is the key it advertised next to
+     * `Self::device_statement_account_id`, which the wallet registered and
+     * announces, rotated per login. Secret at
+     * `CoreAdmin::get_device_encryption_key`.
+     */
+    deviceEncPublicKey?: Bytes32;
     /**
      * Short username from the dotNS identity record on Asset Hub.
      */
@@ -1828,16 +1653,20 @@ export type SignPayloadReview =
 {
     tag: "Product";
     value: {
-        callingProductId?: string;
+        callingProductId?: ProductId;
         request: HostSignPayloadRequest;
     };
 }
 /**
- * Legacy-account signing request.
+ * Legacy-account signing request, which only the product's account at
+ * index 0 may sign.
  */
  | {
     tag: "LegacyAccount";
-    value: HostSignPayloadWithLegacyAccountRequest;
+    value: {
+        account: ProductAccountId;
+        request: HostSignPayloadWithLegacyAccountRequest;
+    };
 };
 /**
  * Review shown before a sign-raw request is sent to the paired wallet.
@@ -1851,7 +1680,7 @@ export type SignRawReview =
 {
     tag: "Product";
     value: {
-        callingProductId?: string;
+        callingProductId?: ProductId;
         request: HostSignRawRequest;
         watermarked: boolean;
     };
@@ -1862,6 +1691,7 @@ export type SignRawReview =
  | {
     tag: "LegacyAccount";
     value: {
+        account: LegacySigningAccount;
         request: HostSignRawWithLegacyAccountRequest;
         watermarked: boolean;
     };
@@ -1873,7 +1703,7 @@ export interface SignVrfReview {
     /**
      * Product making the request.
      */
-    callingProductId: string;
+    callingProductId: ProductId;
     /**
      * Product account and exact ordered transcript.
      */
@@ -1890,7 +1720,7 @@ export interface StatementStoreProductSignReview {
      * Product that asked, when the request carries a caller. See
      * `SignPayloadReview::Product`.
      */
-    callingProductId?: string;
+    callingProductId?: ProductId;
     /**
      * Product account that will sign the statement payload.
      */
@@ -1900,6 +1730,73 @@ export interface StatementStoreProductSignReview {
      */
     payload: Uint8Array;
 }
+/**
+ * Permission storage payload, whose targets can be bare manifest labels.
+ */
+export type StoredPermissionRequest = 
+/**
+ * Device permission decision.
+ */
+{
+    tag: "Device";
+    value: HostDevicePermissionRequest;
+}
+/**
+ * Remote permission decision.
+ */
+ | {
+    tag: "Remote";
+    value: RemotePermissionRequest;
+}
+/**
+ * Identity disclosure decision.
+ */
+ | {
+    tag: "IdentityDisclosure";
+    value?: undefined;
+}
+/**
+ * Account access decision.
+ */
+ | {
+    tag: "AccountAccess";
+    value: {
+        target: string;
+    };
+}
+/**
+ * Execution-local approval for one signature kind.
+ */
+ | {
+    tag: "CrossProductSignature";
+    value: {
+        target: string;
+        kind: CrossProductSignatureKind;
+    };
+}
+/**
+ * Consent for wallet-held Chat identity authority.
+ */
+ | {
+    tag: "ChatAuthority";
+    value?: undefined;
+}
+/**
+ * Consent to ensure one Statement Store account's quota.
+ */
+ | {
+    tag: "StatementStoreAllowance";
+    value: {
+        derivationIndex?: DerivationIndex;
+    };
+}
+/**
+ * Product-scoped approval to share a product-referenced profile.
+ */
+ | {
+    tag: "ProfileDisclosure";
+    value?: undefined;
+};
 /**
  * Review shown before a user-confirmed core action continues.
  */
@@ -1989,6 +1886,13 @@ export type UserConfirmationReview =
     value: ProductSubtreeReview;
 }
 /**
+ * Move items out of an NFT purse the product does not own.
+ */
+ | {
+    tag: "NftPurseDrain";
+    value: NftPurseDrainReview;
+}
+/**
  * Allow a product to bind and use wallet-held Chat identity authority.
  */
  | {
@@ -2003,19 +1907,11 @@ export type UserConfirmationReview =
     value: MainPurseChatPaymentReview;
 }
 /**
- * Allow a product to disclose a profile reference to the user's Chat
- * contacts.
+ * Allow a product to disclose a profile reference.
  */
  | {
     tag: "ProfileDisclosure";
     value: ProfileDisclosureReview;
-}
-/**
- * Allow calling only in the immutable authenticated product/account/network scope.
- */
- | {
-    tag: "Calling";
-    value: CallingReview;
 };
 /**
  * Review shown before a product asks to access another product account.
@@ -2032,13 +1928,10 @@ export declare const AccountAliasReview: S.Codec<AccountAliasReview>;
  */
 export declare const AuthState: S.Codec<AuthState>;
 /**
- * Immutable calling-consent context resolved by the trusted core.
- *
- * Approval applies only to this exact canonical product, authenticated network,
- * and authority-derived account. It neither grants camera/microphone access nor
- * carries over to another account or network.
+ * A chain the host builds as V5 general transactions, and the transaction
+ * extension pipeline it uses there.
  */
-export declare const CallingReview: S.Codec<CallingReview>;
+export declare const ChainExtensionVersion: S.Codec<ChainExtensionVersion>;
 /**
  * Review shown before a product binds or uses wallet-held Chat identity authority.
  */
@@ -2080,26 +1973,55 @@ export declare const CrossProductSignatureKind: S.Codec<CrossProductSignatureKin
  */
 export declare const DevicePermissionStatus: S.Codec<DevicePermissionStatus>;
 /**
- * What the host did with a request to show or hide the expanded card face.
+ * What the host did with a request to cover or uncover the expanded card face.
  */
 export declare const ExpandedCardFaceOutcome: S.Codec<ExpandedCardFaceOutcome>;
 /**
- * One chain a host serves: a protocol chain role mapped to the concrete
- * chain of the host's configured environment.
+ * What the host did with a request to turn the expanded card.
  */
-export declare const HostChainEntry: S.Codec<HostChainEntry>;
+export declare const ExpandedCardTurnOutcome: S.Codec<ExpandedCardTurnOutcome>;
 /**
- * The chain set a host serves: its environment plus one entry per chain role.
+ * The chains a host builds as V5 general transactions. A chain not listed is
+ * built as V4.
  */
-export declare const HostChainSet: S.Codec<HostChainSet>;
+export declare const ExtensionVersionMap: S.Codec<ExtensionVersionMap>;
+/**
+ * Why an amount cannot go ahead.
+ */
+export declare const FundingAmountIssue: S.Codec<FundingAmountIssue>;
+/**
+ * How the user left the funding overlay.
+ */
+export declare const FundingPresentOutcome: S.Codec<FundingPresentOutcome>;
+/**
+ * A funding session as the host overlay needs it to open on the right screen.
+ */
+export declare const FundingPresentation: S.Codec<FundingPresentation>;
+/**
+ * The providers' quotes for one ask, as the host draws its provider list.
+ */
+export declare const FundingQuoteList: S.Codec<FundingQuoteList>;
+/**
+ * One provider's place in the list a quote request fills in.
+ */
+export declare const FundingQuoteRow: S.Codec<FundingQuoteRow>;
+/**
+ * Where a provider's quote stands.
+ */
+export declare const FundingQuoteState: S.Codec<FundingQuoteState>;
+/**
+ * Why a provider cannot be offered for an ask.
+ */
+export declare const FundingQuoteUnavailable: S.Codec<FundingQuoteUnavailable>;
 /**
  * Contact handles the core needs turned back into accounts, and the key they
  * were minted under.
  *
  * A handle is `BLAKE2b-256(key = handle_key, message = account)`, the account
  * being its 32 raw bytes. The host holds the accounts, so it is the one that
- * can match: hash each contact's account under `handle_key`, or keep that hash
- * as an indexed column for the session, and look the handles up.
+ * can match: hash each contact's account under `handle_key` and look the
+ * handles up. The key differs per product and per session, so a host that
+ * keeps the hashes keeps them per key.
  */
 export declare const HostContactLookup: S.Codec<HostContactLookup>;
 /**
@@ -2113,6 +2035,10 @@ export declare const HostContactMatches: S.Codec<HostContactMatches>;
  */
 export declare const HostContactPick: S.Codec<HostContactPick>;
 /**
+ * The usernames a host lists for the game product.
+ */
+export declare const HostContactUsernames: S.Codec<HostContactUsernames>;
+/**
  * The user's complete selection in a host-owned multi-contact picker.
  */
 export declare const HostContactsPick: S.Codec<HostContactsPick>;
@@ -2125,6 +2051,11 @@ export declare const HostScan: S.Codec<HostScan>;
  */
 export declare const IdentityDisclosureReview: S.Codec<IdentityDisclosureReview>;
 /**
+ * Account a legacy-account request resolved to, so a host knows the signer
+ * without resolving the request's address itself.
+ */
+export declare const LegacySigningAccount: S.Codec<LegacySigningAccount>;
+/**
  * Why a login attempt failed, for hosts that need to act on the cause rather
  * than only display it.
  */
@@ -2136,66 +2067,6 @@ export declare const LoginFailureKind: S.Codec<LoginFailureKind>;
  * automatic product signing do not authorize it.
  */
 export declare const MainPurseChatPaymentReview: S.Codec<MainPurseChatPaymentReview>;
-/**
- * Complete backend availability and simultaneous live-resource limits.
- *
- * `supported` is true only when every mandatory facility is implemented,
- * including microphone/camera capture, screen picking, RTC, audio playback and
- * routing, trusted indicators, and unreadable compositing. Runtime device
- * absence or user denial does not mean a facility is unimplemented. There are
- * deliberately no per-facility public support flags.
- */
-export declare const MediaBackendCapabilities: S.Codec<MediaBackendCapabilities>;
-/**
- * Trusted operations scoped by the method's product and runtime parameters.
- *
- * IDs are core-admitted handles, not globally addressable resources. The
- * backend must fence delayed callbacks and release capture obtained after an
- * operation was cancelled, superseded, or its session/runtime was closed.
- */
-export declare const MediaBackendCommand: S.Codec<MediaBackendCommand>;
-/**
- * Trusted events scoped to the product/runtime that opened the stream.
- *
- * The core converts observations into public lifecycle events. Descriptions
- * and candidates go exclusively to core-authenticated signaling; they must
- * never become product events, error diagnostics, or product debug logs.
- */
-export declare const MediaBackendEvent: S.Codec<MediaBackendEvent>;
-/**
- * Backend-observed connection state for one remote endpoint.
- */
-export declare const MediaBackendPeerState: S.Codec<MediaBackendPeerState>;
-/**
- * Bounded result of a trusted backend command, without diagnostic strings.
- */
-export declare const MediaBackendResponse: S.Codec<MediaBackendResponse>;
-/**
- * User decision presented by trusted host UI for one cancellable operation.
- * The core alone reads and persists grants; these prompts never delegate
- * browser capture permission or media objects into the product realm.
- */
-export declare const MediaConsentRequest: S.Codec<MediaConsentRequest>;
-/**
- * Host-only session description; Debug never includes SDP.
- */
-export declare const MediaDescription: S.Codec<MediaDescription>;
-/**
- * Negotiation role of a host-only description.
- */
-export declare const MediaDescriptionKind: S.Codec<MediaDescriptionKind>;
-/**
- * Host-only ICE candidate; Debug never includes candidate or media-ID strings.
- */
-export declare const MediaIceCandidate: S.Codec<MediaIceCandidate>;
-/**
- * OS gating must not overwrite a separately remembered product decision.
- */
-export declare const MediaRevocationSource: S.Codec<MediaRevocationSource>;
-/**
- * Revocation observations; screen stopping is not a permission revocation.
- */
-export declare const MediaRevokedPermission: S.Codec<MediaRevokedPermission>;
 /**
  * Trusted context for exporting a verified native Chat attachment.
  */
@@ -2241,6 +2112,15 @@ export declare const NativeCoinageScope: S.Codec<NativeCoinageScope>;
  * Incoming settlement result; acceptance and best-head observations are not finality.
  */
 export declare const NativeCoinageTopUpOutcome: S.Codec<NativeCoinageTopUpOutcome>;
+/**
+ * Where items drained from a purse go.
+ */
+export declare const NftPurseDrainDestination: S.Codec<NftPurseDrainDestination>;
+/**
+ * Review shown before a product moves items out of an NFT purse it does
+ * not own: Root's, or another product's.
+ */
+export declare const NftPurseDrainReview: S.Codec<NftPurseDrainReview>;
 /**
  * Permission request whose authorization status can be inspected or updated
  * by host administration UI.
@@ -2291,16 +2171,6 @@ export declare const PresentedContactProfile: S.Codec<PresentedContactProfile>;
  */
 export declare const ProductContext: S.Codec<ProductContext>;
 /**
- * Trusted kind of product executable attached to a TrUAPI connection.
- *
- * Mirrors the executable kinds a product manifest declares. The variants are
- * capability classes: a connection reaches an execution-gated service only
- * when its kind matches exactly, so `App` and `Widget` carry the same
- * capability and differ only in how the host presents them, and `Worker` is
- * the only kind that may serve the Chat modality.
- */
-export declare const ProductExecutionKind: S.Codec<ProductExecutionKind>;
-/**
  * Review shown before a product resolves its own account subtree over SSO,
  * when the value is not cached and the core must ask the Account Holder.
  */
@@ -2308,8 +2178,7 @@ export declare const ProductSubtreeReview: S.Codec<ProductSubtreeReview>;
 /**
  * Review shown before a product discloses a profile reference to an app
  * audience or selected contacts. Personal grants permit host rendering across
- * recipient apps. This authorizes the product, not individual audience edits.
- * The prompt names the product, never the contacts or the reference.
+ * recipient apps. The prompt names the product, never contacts or the reference.
  */
 export declare const ProfileDisclosureReview: S.Codec<ProfileDisclosureReview>;
 /**
@@ -2359,6 +2228,10 @@ export declare const SignVrfReview: S.Codec<SignVrfReview>;
  */
 export declare const StatementStoreProductSignReview: S.Codec<StatementStoreProductSignReview>;
 /**
+ * Permission storage payload, whose targets can be bare manifest labels.
+ */
+export declare const StoredPermissionRequest: S.Codec<StoredPermissionRequest>;
+/**
  * Review shown before a user-confirmed core action continues.
  */
 export declare const UserConfirmationReview: S.Codec<UserConfirmationReview>;
@@ -2374,6 +2247,24 @@ export interface AuthPresenter {
      * no auth UI.
      */
     authStateChanged?(state: AuthState): void;
+}
+/**
+ * Host-implemented balance view: what a payment request can spend right now,
+ * the figure the host checks a payment against. Optional: a host that omits
+ * it leaves balance subscriptions answered `Unsupported`.
+ *
+ * The balance is the user's, per purse, not the product's: every product
+ * following a purse sees the same figure. The core asks for the product's
+ * balance access before calling here, and checks it again before passing on
+ * each balance the stream emits, so a revoked grant ends the stream with
+ * `PermissionDenied`.
+ */
+export interface BalancePlatform {
+    /**
+     * Emit the balance of `purse` (``undefined`` for the main purse) now and on
+     * every change.
+     */
+    subscribeBalance(product: ProductContext, purse: number | undefined): AsyncIterable<Result<HostPaymentBalanceSubscribeItem, HostPaymentBalanceSubscribeError>>;
 }
 /**
  * JSON-RPC provider factory for chain access.
@@ -2419,9 +2310,13 @@ export interface ChainProvider {
  */
 export interface ChatPlatform {
     /**
-     * Create or resolve a product-scoped native chat room.
+     * Create or resolve a product-scoped native chat room. `room_id` is the id
+     * that the core derived from the product and `request.room_id_source`, or,
+     * for a product built against the earlier client, the id that the product
+     * gave. The host stores the room under this id, and every later call names
+     * the room with it.
      */
-    createChatRoom(product: ProductContext, request: HostChatCreateRoomRequest): Promise<HostChatCreateRoomResponse>;
+    createChatRoom(product: ProductContext, roomId: string, request: HostChatCreateRoomRequest): Promise<ChatRoomRegistrationStatus>;
     /**
      * Register or resolve a product-scoped native chat bot. Host-owned in the
      * same way rooms are.
@@ -2464,9 +2359,11 @@ export interface CoinageWalletHost {
  * Optional, and listed on `OptionalPlatform` as `ChatPlatform` is.
  *
  * The host owns the UI and the list. It draws the names, so nothing it renders
- * reaches the product, and the list never crosses to the core either: the core
- * asks only about the handles a transaction names. A host omits contacts the
- * user has blocked, from the picker and from lookups alike.
+ * reaches the product, and the accounts on the list never cross to the core:
+ * the core asks only about the handles a transaction names. Usernames cross
+ * only through `Self::contact_usernames`, for the game product. A
+ * host omits contacts the user has blocked, from the picker, from lookups and
+ * from usernames alike.
  */
 export interface ContactsPlatform {
     /**
@@ -2487,7 +2384,11 @@ export interface ContactsPlatform {
      * implements `Self::contacts` alone still compiles and its products get
      * a truthful answer rather than a dismissal they would retry forever.
      *
-     * JS adapters apply the same unsupported default when the host omits UI.
+     * A JS host reaches the same answer by another route: the generated
+     * surface types this method optional, but a capability group counts as
+     * served only when every callback in it is present, so omitting this one
+     * makes the whole group absent and `contacts.pick` answers `Unsupported`
+     * before any of it is reached.
      *
      * The core cannot draw UI, so a selection has to come from the host; the
      * whole point is that the host renders the names rather than shipping
@@ -2496,6 +2397,18 @@ export interface ContactsPlatform {
      * `HostContactPick::NoContacts` instead of drawing an empty overlay.
      */
     pickContact?(product: ProductContext): Promise<HostContactPick>;
+    /**
+     * List the dotNS usernames of the unblocked contacts the picker would
+     * offer.
+     *
+     * The core calls this only for the game product, so a host does not
+     * check `product` itself: it says who is asking and is not a filter.
+     * Answer from the contacts the host already holds, without a prompt.
+     * Defaults to `HostContactUsernames::Unsupported`, so a host that lists
+     * nothing gives its products a truthful answer. A JS host passes it with
+     * the other two contacts callbacks, or the whole group counts as absent.
+     */
+    contactUsernames?(product: ProductContext): Promise<HostContactUsernames>;
     /**
      * Edit the complete selection in host-owned UI. Cancellation is not an
      * empty confirmed selection. Accounts and names stay host-side.
@@ -2549,11 +2462,6 @@ export interface CoreAdmin {
      */
     setPermissionAuthorizationStatus(request: PermissionAuthorizationRequest, status: PermissionAuthorizationStatus): Promise<void>;
     /**
-     * Re-read a stored product decision and fence revoked Media authorization.
-     * Host-only, read-only, and never prompts or consults OS permission state.
-     */
-    refreshPermissionAuthorization(request: PermissionAuthorizationRequest): Promise<void>;
-    /**
      * Read the active session's X25519 chat identity private key, for hosts
      * that run their own P2P chat channel for the paired identity.
      *
@@ -2581,13 +2489,20 @@ export interface CoreAdmin {
      */
     getDeviceStatementKey(): Promise<Uint8Array | undefined>;
     /**
-     * Read this device's X25519 encryption secret, for hosts that run device
-     * sync against the peer's `SessionUiInfo::device_enc_public_key`.
+     * Read this device's X25519 encryption secret, for hosts that encrypt
+     * their own chat and device-sync traffic.
      *
-     * Generated and persisted on first read, so the returned key is stable for
-     * the install and matches the public key peers were told to address.
+     * The key behind `SessionUiInfo::device_enc_public_key`: decrypting with
+     * anything else misses what contacts send. The account holder decides
+     * which key that is. A signing host serves its install-wide key,
+     * generated and persisted on first read. A pairing host serves the key
+     * the wallet registered for it at pairing, ``undefined`` before pairing and
+     * rotated per login like `Self::get_device_statement_key`.
+     *
+     * Deliberately not on `SessionUiInfo`, for the reason given on
+     * `Self::get_session_chat_identity_key`.
      */
-    getDeviceEncryptionKey(): Promise<Bytes32>;
+    getDeviceEncryptionKey(): Promise<Bytes32 | undefined>;
     /**
      * Read `product_id`'s hard-subtree public key, so a host can name the
      * account a review will sign with instead of showing a bare derivation
@@ -2607,7 +2522,7 @@ export interface CoreAdmin {
      * ``undefined`` means no active session. Derive account public keys from the
      * answer with `deriveProductAccountPublicKey`.
      */
-    getProductSubtreePublicKey(productId: string, timeoutMs: number | undefined): Promise<Bytes32 | undefined>;
+    getProductSubtreePublicKey(productId: ProductId, timeoutMs: number | undefined): Promise<Bytes32 | undefined>;
 }
 /**
  * Host-private persistence for core-owned state.
@@ -2619,10 +2534,10 @@ export interface CoreAdmin {
  * they accumulate for the life of the install.
  *
  * `describe_core_storage_key` names the product owning a slot:
- * `CoreStorageKeyDescription::product_id` is `Some` for product-indexed
- * slots, including the encrypted attachment chunk cache. Wallet-owned state
- * remains outside that sweep. Keying host storage by this metadata makes
- * product removal a prefix delete rather than a scan.
+ * `CoreStorageKeyDescription::owner` names a full product for the
+ * product-indexed variants, which are `PermissionAuthorization`,
+ * `AutoSigningKey`, and `ProductSubtree`. Keying host storage by that value
+ * makes the sweep a prefix delete rather than a scan.
  */
 export interface CoreStorage {
     /**
@@ -2637,26 +2552,9 @@ export interface CoreStorage {
      * Clear a core-owned value by typed slot.
      */
     clearCoreStorage(key: CoreStorageKey): Promise<void>;
-    /**
-     * Atomically replace exactly `expected` decoded bytes in this physical slot.
-     * ``undefined`` differs from an empty value. Serialize with every write, clear and
-     * compare-exchange across all cores sharing the store, through actual
-     * persistence completion even if the requesting future is dropped.
-     * On persisted success, `notify_on_success` enqueues `core_storage_changed`
-     * before completion even if the requester was cancelled. Initial unanswered
-     * snapshots pass false; explicit policy decisions pass true.
-     */
-    compareExchangeCoreStorage(key: CoreStorageKey, expected: Uint8Array | undefined, replacement: Uint8Array, notifyOnSuccess: boolean): Promise<boolean>;
-    /**
-     * Nonblocking notification after an explicit policy decision or reset.
-     * Queue deferred refreshes for every core group sharing the store and exact
-     * product, including the writer. Never await or reenter a core here. Raw
-     * writes/clears and CAS with `notify_on_success == false` must not emit this.
-     */
-    coreStorageChanged(key: CoreStorageKey): void;
 }
 /**
- * Host control of the card face drawn above an opened card's Widget.
+ * Host control of the card face drawn under an opened card's Widget.
  *
  * Carried per connection on `ConnectionAdapters`, because the host owns one
  * drawer per product execution. A connection without one tells products
@@ -2664,9 +2562,25 @@ export interface CoreStorage {
  */
 export interface ExpandedCardHost {
     /**
-     * Show (`true`) or hide (`false`) the face above the calling Widget.
+     * Uncover (`true`) or cover (`false`) the face under the calling Widget.
      */
     setExpandedCardFaceShown(shown: boolean): Promise<ExpandedCardFaceOutcome>;
+    /**
+     * Turn the card above the calling Widget so its back (`true`) or its
+     * front (`false`) is up.
+     */
+    setExpandedCardBackShown(shown: boolean): Promise<ExpandedCardTurnOutcome>;
+}
+/**
+ * Which chains the host builds as V5 general transactions. The core builds
+ * its own extrinsics the same way, so both agree on every chain.
+ */
+export interface ExtrinsicVersionHost {
+    /**
+     * The chains the host builds as V5, each with its pipeline. A host that
+     * never builds V5 lists none.
+     */
+    transactionExtensionVersions?(): Promise<ExtensionVersionMap>;
 }
 /**
  * Feature-support probing. The host answers whether it can service a given
@@ -2677,11 +2591,64 @@ export interface Features {
      * Report whether the requested feature is supported.
      */
     featureSupported(request: HostFeatureSupportedRequest): Promise<HostFeatureSupportedResponse>;
+}
+/**
+ * Host-implemented funding surface: the native overlay a funding session
+ * runs in. Optional: a host that omits it leaves funding requests answered
+ * `Unsupported`.
+ */
+export interface FundingPlatform {
     /**
-     * Enumerate the chains this host serves (RFC 0026). The core resolves
-     * `get_chain_info` requests against the returned set.
+     * Show the funding overlay for a session that `product` opened, or the
+     * host itself when `product` is ``undefined``. A cancel while the overlay is up
+     * drops this call, and the host takes the overlay down when it is
+     * dropped.
      */
-    supportedChains(): Promise<HostChainSet>;
+    presentFunding(product: ProductContext | undefined, session: FundingPresentation): Promise<FundingPresentOutcome>;
+    /**
+     * `provider` asked to show a screen for session `intent`. The core
+     * holds it until the host calls `open_provider_frame(intent)`, which
+     * the host does at once while the user looks at the session, or once
+     * the user taps a notice that the provider wants to show something.
+     * A worker never puts a screen in front of the user on its own.
+     */
+    providerFrameRequested(provider: ProductContext, intent: string): void;
+    /**
+     * Show `target` for `provider`'s session `intent` in a frame the host
+     * owns, and answer once it closes. Called only once the host opened the
+     * request `Self::provider_frame_requested` announced. A page is an
+     * https URL the core has checked: the host shows its origin, and closes
+     * the frame with `Returned` when the page reaches its return URL. The
+     * core closes the frame itself, through `Self::close_provider_frame`,
+     * once the session's payment moved.
+     */
+    presentProviderFrame(provider: ProductContext, intent: string, target: FundingFrameTarget): Promise<FundingFrameOutcome>;
+    /**
+     * Close the frame `present_provider_frame` shows for `provider`'s
+     * session `intent`, answering that call `Closed`, and show the
+     * session's progress in its place. Does nothing when no frame is
+     * open for it.
+     */
+    closeProviderFrame(provider: ProductContext, intent: string): void;
+    /**
+     * The country the user is likely in, as an ISO 3166-1 alpha-2 code, for
+     * the quotes the core asks before the user picks one. Best effort,
+     * without asking for any permission: the device's coarse location when
+     * already permitted, then its SIM or network country, then its locale's
+     * region. ``undefined`` when nothing says.
+     */
+    detectedCountry?(): Promise<string | undefined>;
+    /**
+     * Observe a session's status change, for host UI such as the in-flight
+     * pill.
+     */
+    fundingSessionChanged?(intent: string, status: HostFundingStatusSubscribeItem): void;
+    /**
+     * Observe the quote list the host requested, for the provider list:
+     * again whenever a provider answers, and each time the core asks every
+     * provider again. ``undefined`` once a selection on another route withdrew it.
+     */
+    fundingQuotesChanged?(intent: string, quotes: FundingQuoteList | undefined): void;
 }
 /**
  * Host-implemented adapter that holds a product's next-game reminder.
@@ -2773,36 +2740,6 @@ export interface LocaleHost {
      * Convert a bounded UTC batch using the supplied host locale snapshot.
      */
     localizeTimestamps?(request: HostLocaleLocalizeTimestampsRequest): Promise<HostLocaleLocalizeTimestampsResponse>;
-}
-/**
- * Optional complete Media backend, reachable only by the trusted runtime.
- *
- * The runtime supplies the authenticated product and its own runtime identity;
- * commands cannot choose a different owner. Implementations must isolate all
- * resources and event streams by both values. The core owns all public
- * admission, resource budgets, permission, operation, and signaling authority.
- *
- * A host without every mandatory facility omits this entire capability or
- * reports `supported: false`; the core answers public calls `Unsupported`.
- * See `crate::platform::OptionalPlatform`. Generic backend failures must be sanitized
- * and must never contain SDP, candidates, relay credentials, or device IDs.
- */
-export interface MediaPlatform {
-    /**
-     * Probe complete backend availability without prompting or capturing.
-     */
-    mediaBackendCapabilities(product: ProductContext): Promise<MediaBackendCapabilities>;
-    /**
-     * Observe only this runtime's backend state. Emit its current viewport
-     * first. Dropping an event listener does not implicitly close sessions;
-     * runtime destruction explicitly issues `CloseRuntime`.
-     */
-    mediaBackendEvents(product: ProductContext, runtimeId: bigint): AsyncIterable<Result<MediaBackendEvent, GenericError>>;
-    /**
-     * Execute one admitted command. Cancellation and teardown must remain
-     * actionable while a picker or other capture operation is pending.
-     */
-    mediaBackendCommand(product: ProductContext, runtimeId: bigint, command: MediaBackendCommand): Promise<MediaBackendResponse>;
 }
 /**
  * Host-private native Chat selection, immutable custody and safe export.
@@ -2929,6 +2866,28 @@ export interface PairingHostAdmin {
     notifySessionStoreChanged(): void;
 }
 /**
+ * Host-implemented payment engine: pays from the user's balance to an
+ * account, once the user approves. Optional: a host that omits it leaves
+ * payment requests answered `Unsupported`.
+ *
+ * The core hashes the product into the id before calling, so ids never
+ * collide across products. The host owns the approval sheet, the transfer
+ * and its persistence.
+ */
+export interface PaymentPlatform {
+    /**
+     * Ask the user to approve `request`. Returns once the user has decided:
+     * `Ok` when they authorized it and the host took it on; the payment's
+     * outcome arrives through its status.
+     */
+    requestPayment(product: ProductContext, request: HostPaymentRequest): Promise<void>;
+    /**
+     * Emit a payment's current status and every later one, ending after a
+     * terminal status.
+     */
+    subscribePaymentStatus(product: ProductContext, id: Bytes32): AsyncIterable<Result<HostPaymentStatusSubscribeItem, HostPaymentStatusSubscribeError>>;
+}
+/**
  * Live OS permission state, read without prompting.
  *
  * A product-scoped grant is persisted once and never expires, but the OS
@@ -2964,12 +2923,10 @@ export interface Permissions {
     remotePermission(product: ProductContext, request: RemotePermissionRequest): Promise<PermissionDecision>;
 }
 /**
- * Host-implemented adapter through which product Pocket calls reach the
- * host's card collection. Optional: a host that omits it leaves Pocket
- * requests answered `Unsupported`. See `OptionalPlatform`.
- *
- * The host owns the collection: it decides which cards are privileged and
- * keeps each card's newest face. A face does not cross this boundary.
+ * Adapter through which product Pocket calls reach the card collection.
+ * Optional: a host that omits it leaves Pocket requests answered
+ * `Unsupported`. See `OptionalPlatform`. Native hosts are served by the
+ * core's own collection in its database.
  */
 export interface PocketPlatform {
     /**
@@ -2989,7 +2946,8 @@ export interface PocketPlatform {
  */
 export interface PreimageHost {
     /**
-     * Emits current value/miss immediately, then future updates.
+     * Emits current value/miss immediately, then future updates. `key` is
+     * the blake2b-256 digest of the preimage.
      */
     lookupPreimage(key: Uint8Array): AsyncIterable<Result<Uint8Array | undefined, GenericError>>;
 }
@@ -3048,6 +3006,17 @@ export interface ProductStorage {
      * Clear a value at a key.
      */
     clear(key: string): Promise<void>;
+    /**
+     * Remove every value `product_id` owns. Idempotent.
+     *
+     * The core calls this when it clears the product's state. A host that
+     * keeps one shared store removes every key starting with
+     * `ProductStorageKey::owner_prefix`; a host that separates storage by
+     * product drops that product's store. Values another product wrote stay.
+     * Every subscription to a removed key then sees it empty, as after
+     * `Self::clear`.
+     */
+    clearProduct(productId: ProductId): Promise<void>;
     /**
      * Emit `key`'s current value, then each later change from any of the
      * product's runtimes. `key` is namespaced exactly as `Self::read` takes
@@ -3113,8 +3082,9 @@ export interface ProfilePlatform {
  * - Title the viewfinder with the product id. Show `request.hint` under it as the product's words.
  * - Pass every code the camera reads to a `ScanFilter` built from `request`, and never follow a
  *   scanned link.
- * - Answer `HostScan::NotVisible` for an App or Widget that is not on screen. A Worker reaching
- *   the host already passed the core's tap check.
+ * - Answer `HostScan::NotVisible` for an App or Widget that is not on screen, or for any product
+ *   while the host application is not in front. A Worker reaching the host already passed the
+ *   core's tap check.
  * - Close the viewfinder when the core drops the future, and close any still open before opening
  *   another. A JS host is not told about a drop.
  */
@@ -3135,6 +3105,26 @@ export interface ThemeHost {
     subscribeTheme(): AsyncIterable<Result<HostThemeSubscribeItem, GenericError>>;
 }
 /**
+ * Host-implemented top-up engine: claims a source's funds into the user's
+ * balance through the host's coinage onboarding. Optional: a host that omits
+ * it leaves top-ups answered `Unsupported`.
+ *
+ * The core validates the source keys and hashes the product into the id
+ * before calling, so ids never collide across products. The host owns
+ * retries, partial claims and persistence.
+ */
+export interface TopUpPlatform {
+    /**
+     * Start a top-up. Returns once the host has accepted it.
+     */
+    topUp(product: ProductContext, request: HostPaymentTopUpRequest): Promise<void>;
+    /**
+     * Emit a top-up's current status and every later one, ending after a
+     * terminal status.
+     */
+    subscribeTopUpStatus(product: ProductContext, id: Bytes32): AsyncIterable<Result<HostPaymentTopUpStatusSubscribeItem, HostPaymentTopUpStatusSubscribeError>>;
+}
+/**
  * Local user confirmation UI for sensitive core-owned operations.
  */
 export interface UserConfirmation {
@@ -3152,119 +3142,6 @@ export interface UserConfirmation {
     confirmUserAction(review: UserConfirmationReview): Promise<boolean>;
 }
 /**
- * Optional protected validator custody backend. The runtime supplies authority,
- * never the guest. The adapter must bind the verified artifact and live account
- * to this execution, obtain fresh artifact consent, serialize accepted work and
- * retain ownership until persistence, signing and peer transport are drained.
- */
-export interface ValidatorPlatform {
-    /**
-     * Acquire existing enrolled custody, read recovery bytes, or acknowledge replay.
-     */
-    validatorOpen(authority: ValidatorAuthority, request: HostValidatorOpenRequest): Promise<{
-        success: true;
-        value: HostValidatorOpenResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Bounded immutable recovery upload or durable compare-and-append checkpoint.
-     */
-    validatorCommit(authority: ValidatorAuthority, request: HostValidatorCommitRequest): Promise<{
-        success: true;
-        value: HostValidatorCommitResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Guard and persist a typed intent before invoking the native signer.
-     */
-    validatorSign(authority: ValidatorAuthority, request: HostValidatorSignRequest): Promise<{
-        success: true;
-        value: HostValidatorSignResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Typed Safrole eligibility under the immutable authoring role.
-     */
-    validatorVrfOutput(authority: ValidatorAuthority, request: HostValidatorVrfOutputRequest): Promise<{
-        success: true;
-        value: HostValidatorVrfOutputResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Bounded ticket proof for the enrolled Bandersnatch identity.
-     */
-    validatorTicketProve(authority: ValidatorAuthority, request: HostValidatorTicketProveRequest): Promise<{
-        success: true;
-        value: HostValidatorTicketProveResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Typed JAM entropy-source signature.
-     */
-    validatorEntropySource(authority: ValidatorAuthority, request: HostValidatorEntropySourceRequest): Promise<{
-        success: true;
-        value: HostValidatorEntropySourceResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Durable one-payload-per-slot seal with complete recovery material.
-     */
-    validatorSeal(authority: ValidatorAuthority, request: HostValidatorSealRequest): Promise<{
-        success: true;
-        value: HostValidatorSealResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Explicit role-4 typed signing with durable conflict guards.
-     */
-    validatorFullSign(authority: ValidatorAuthority, request: HostValidatorFullSignRequest): Promise<{
-        success: true;
-        value: HostValidatorFullSignResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Typed Bandersnatch audit selection under explicit role-4 consent.
-     */
-    validatorAuditProve(authority: ValidatorAuthority, request: HostValidatorAuditProveRequest): Promise<{
-        success: true;
-        value: HostValidatorAuditProveResponse;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Return only after accepted work and owned peer transport are drained/reaped.
-     */
-    validatorClose(authority: ValidatorAuthority, request: HostValidatorCloseRequest): Promise<{
-        success: true;
-        value: undefined;
-    } | {
-        success: false;
-        value: HostValidatorError;
-    }>;
-    /**
-     * Immediately fence admission on teardown/revocation, then drain and reap
-     * asynchronously. Ambiguous completion must keep ownership or poison it.
-     */
-    validatorRevoke(executionId: string): void;
-}
-/**
  * Combined platform interface. A host must provide every capability trait
  * listed here. Optional capabilities are declared separately in
  * `OptionalPlatform`.
@@ -3274,6 +3151,7 @@ export interface HostCallbacks {
     notifications: Notifications;
     permissions: Permissions;
     features: Features;
+    extrinsicVersion: ExtrinsicVersionHost;
     productStorage: ProductStorage;
     coreStorage: CoreStorage;
     chain: ChainProvider;
@@ -3290,18 +3168,17 @@ export interface HostCallbacks {
     contacts?: ContactsPlatform;
     game?: GamePlatform;
     identityBackend?: IdentityBackendHost;
-    media?: MediaPlatform;
     permissionStatus?: PermissionStatusHost;
     pocket?: PocketPlatform;
     profile?: ProfilePlatform;
     scanner?: ScannerPlatform;
-    validator?: ValidatorPlatform;
 }
 export interface RequiredHostCallbacks {
     navigation: Required<Navigation>;
-    notifications: Required<Notifications>;
+    notifications: Notifications & Required<Pick<Notifications, "cancelNotification">>;
     permissions: Required<Permissions>;
     features: Required<Features>;
+    extrinsicVersion: Required<ExtrinsicVersionHost>;
     productStorage: Required<ProductStorage>;
     coreStorage: Required<CoreStorage>;
     chain: Required<ChainProvider>;
@@ -3318,10 +3195,8 @@ export interface RequiredHostCallbacks {
     contacts?: ContactsPlatform;
     game?: Required<GamePlatform>;
     identityBackend?: Required<IdentityBackendHost>;
-    media?: Required<MediaPlatform>;
     permissionStatus?: Required<PermissionStatusHost>;
     pocket?: Required<PocketPlatform>;
-    profile?: Required<ProfilePlatform>;
+    profile?: ProfilePlatform;
     scanner?: Required<ScannerPlatform>;
-    validator?: Required<ValidatorPlatform>;
 }

@@ -1,19 +1,32 @@
 # `@config/eslint`
 
-Shared ESLint flat configurations used across the dot.li monorepo. Internal, workspace-only package (`private`); not
-published to npm.
+## Overview
 
-## Exports
+Shared ESLint flat configs and the helpers that turn package layering into import bans. Internal (`private`).
 
-| Entry                  | Use                                                                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@config/eslint/base`  | Base config: `@eslint/js` recommended, `typescript-eslint` recommended, Prettier compat, Turbo plugin.                                           |
-| `@config/eslint/vite`  | Vite + TypeScript apps: extends base with `strictTypeChecked` + `stylisticTypeChecked` rules.                                                    |
-| `@config/eslint/astro` | Astro apps: extends vite with `eslint-plugin-astro` recommended for `.astro` components; type-aware rules off there (`astro check` covers them). |
+## Responsibilities
+
+- **Owns:** the lint rules every package shares, and the import-ban helpers.
+- **Does not own:** a package's allow-list. Each package lists what it may import in its own lint config.
+
+## Public API
+
+| Entry                  | Exports                        |
+| ---------------------- | ------------------------------ |
+| `@config/eslint/base`  | `config`                       |
+| `@config/eslint/vite`  | `config` and the helpers below |
+| `@config/eslint/astro` | `config`, for Astro apps       |
+
+| Helper                                | What it does                                                    |
+| ------------------------------------- | --------------------------------------------------------------- |
+| `importBans(bans, within?)`           | Bans imports that cross a layer, optionally in some files only. |
+| `onlyAllowedScopes(allowed, message)` | Refuses every workspace-scope import except `allowed`.          |
+| `dynamicImportBan(pattern, message)`  | Refuses `import()` of a matching module.                        |
+| `fixedConfigOnly`                     | Limits a zone of files to the configuration's fixed entry.      |
+| `restrictedSyntax`                    | The shared syntax bans, for a package with its own rule.        |
+| `featureBoundaries()`                 | Keeps an app's features behind their index, and kit below them. |
 
 ## Usage
-
-Each package re-exports one of these from its own `eslint.config.js`:
 
 ```js
 import { config } from '@config/eslint/vite';
@@ -21,4 +34,13 @@ import { config } from '@config/eslint/vite';
 export default config;
 ```
 
-Both entries export a flat-config array (`Linter.Config[]`) and require ESLint 9+ (`eslint.config.js`).
+A package that bans imports adds its own `tsconfigRootDir` and spreads `importBans(...)` after `config`.
+
+## Design
+
+- **`base`:** `@eslint/js` and `typescript-eslint` recommended, with Prettier compat. It adds the Turbo env-var rule.
+- **`vite`:** extends `base` for TypeScript code. It adds type-aware strict rules and Solid for `.tsx`. It also adds the
+  repo's code-style bans, and caps each function's complexity at 12, tests included.
+- **`astro`:** extends `vite` with Astro rules. Type-aware rules are off in `.astro` files, where `astro check` runs.
+- **Tests and stories:** matched by file pattern, so one config covers all of them. Story files also get Storybook's
+  recommended rules. They refuse assertions on copy and warn past a size cap.

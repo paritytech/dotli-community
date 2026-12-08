@@ -9,11 +9,14 @@ import { UnixFS } from 'ipfs-unixfs';
 import { CID } from 'multiformats/cid';
 import * as raw from 'multiformats/codecs/raw';
 import { sha256 } from 'multiformats/hashes/sha2';
+import type { SandboxContractMessage, SandboxContractRequestMessage } from '@dotli/sandbox-wire';
+// Playwright runs in Node, so use the wire version without importing the browser config barrel.
+import { SANDBOX_SCHEMA_VERSION } from '../../../../../packages/sandbox-wire/src/contractParams.js';
 
-export interface TestCar {
+export type TestCar = {
   cid: string;
   bytes: Uint8Array;
-}
+};
 
 /** Build the flat UnixFS directory CAR consumed by the sandbox archive reader. */
 export async function archiveCar(sourceFiles: readonly (readonly [string, Uint8Array])[]): Promise<TestCar> {
@@ -60,95 +63,86 @@ export async function archiveCar(sourceFiles: readonly (readonly [string, Uint8A
   return { cid: root.toString(), bytes: car };
 }
 
-/** Answer the sandbox's TrUAPI readiness probe as the host shell does. */
-export async function installTruapiPortResponder(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const channel = new MessageChannel();
-    const scope = window as typeof window & {
-      __HOST_API_PORT__?: MessagePort;
-    };
-    channel.port2.onmessage = event => {
-      if (!(event.data instanceof Uint8Array)) {
-        return;
-      }
-      const request = event.data;
-      const first = request[0];
-      if (first === undefined || (first & 3) !== 0) {
-        return;
-      }
-      const kindOffset = 1 + (first >> 2);
-      if (
-        request.length !== kindOffset + 3 ||
-        request[kindOffset] !== 0 ||
-        request[kindOffset + 1] !== 0 ||
-        request[kindOffset + 2] !== 1
-      ) {
-        return;
-      }
-      const response = new Uint8Array(kindOffset + 3);
-      response.set(request.subarray(0, kindOffset));
-      response[kindOffset] = 1;
-      response[kindOffset + 1] = 0;
-      response[kindOffset + 2] = 0;
-      channel.port2.postMessage(response, [response.buffer]);
-    };
-    channel.port2.start();
-    scope.__HOST_API_PORT__ = channel.port1;
-  });
-}
+type FixtureFrame = {
+  id: string;
+  url: string;
+  artifact: { cid: string; manifest: string };
+  style?: string;
+  container?: string;
+  polkaVmEnabled?: boolean;
+  fullReset?: boolean;
+};
 
-/** Issue a fresh TrUAPI port whenever a product restarts in the same iframe. */
-export async function installRepeatedTruapiPortResponder(page: Page, allowedOrigin: string): Promise<void> {
-  await page.evaluate(allowedOrigin => {
-    const scope = window as typeof window & {
-      __dotliTestPortsIssued?: number;
-    };
-    scope.__dotliTestPortsIssued = 0;
-    window.addEventListener('message', event => {
-      const message = event.data as unknown;
-      if (
-        message === null ||
-        typeof message !== 'object' ||
-        !('type' in message) ||
-        message.type !== 'truapi-ready' ||
-        event.source === null ||
-        event.origin !== allowedOrigin
-      ) {
-        return;
+/** Mount a frame for a local fixture and stand in for the host's contract responder. */
+export async function mountPolkaVmFixture(
+  page: Page,
+  { id, url, artifact, style, container, polkaVmEnabled = true, fullReset = false }: FixtureFrame,
+): Promise<void> {
+  const contract: SandboxContractMessage = {
+    type: 'dotli:sandbox-contract',
+    cid: artifact.cid,
+    v: String(SANDBOX_SCHEMA_VERSION),
+    chainBackend: 'rpc-gateway',
+    network: 'paseo-next-v2',
+    polkaVmEnabled: polkaVmEnabled ? '1' : '0',
+    executableManifest: artifact.manifest,
+    ...(fullReset ? { fullReset: '1' } : {}),
+  };
+  const request: SandboxContractRequestMessage = { type: 'dotli:sandbox-contract-request' };
+  await page.evaluate(
+    ({ id, url, style, container, contract, request }) => {
+      const target = container === undefined ? document.body : document.querySelector(container);
+      if (target === null) {
+        throw new Error(`Missing fixture frame container ${container ?? 'body'}`);
       }
-      const channel = new MessageChannel();
-      channel.port2.onmessage = portEvent => {
-        if (!(portEvent.data instanceof Uint8Array)) {
+      const origin = new URL(url).origin;
+      const iframe = document.createElement('iframe');
+      iframe.id = id;
+      if (style !== undefined) {
+        iframe.style.cssText = style;
+      }
+      window.addEventListener('message', (event: MessageEvent<unknown>) => {
+        const frame = iframe.contentWindow;
+        if (frame === null || event.source !== frame || event.origin !== origin) {
           return;
         }
-        const request = portEvent.data;
-        const first = request[0];
-        if (first === undefined || (first & 3) !== 0) {
+        const data = event.data;
+        if (typeof data !== 'object' || data === null || !('type' in data)) {
           return;
         }
-        const kindOffset = 1 + (first >> 2);
-        if (
-          request.length !== kindOffset + 3 ||
-          request[kindOffset] !== 0 ||
-          request[kindOffset + 1] !== 0 ||
-          request[kindOffset + 2] !== 1
-        ) {
-          return;
+        if (data.type === request.type) {
+          frame.postMessage(contract, { targetOrigin: origin });
+        } else if (data.type === 'truapi-ready') {
+          const channel = new MessageChannel();
+          channel.port2.onmessage = (portEvent: MessageEvent<unknown>) => {
+            const bytes = portEvent.data;
+            if (!(bytes instanceof Uint8Array)) {
+              return;
+            }
+            const first = bytes[0];
+            if (first === undefined || (first & 3) !== 0) {
+              return;
+            }
+            const kindOffset = 1 + (first >> 2);
+            if (
+              bytes.length !== kindOffset + 3 ||
+              bytes[kindOffset] !== 0 ||
+              bytes[kindOffset + 1] !== 0 ||
+              bytes[kindOffset + 2] !== 1
+            ) {
+              return;
+            }
+            const response = new Uint8Array(kindOffset + 3);
+            response.set(bytes.subarray(0, kindOffset));
+            response[kindOffset] = 1;
+            channel.port2.postMessage(response, [response.buffer]);
+          };
+          frame.postMessage({ type: 'truapi-init' }, { targetOrigin: origin, transfer: [channel.port1] });
         }
-        const response = new Uint8Array(kindOffset + 3);
-        response.set(request.subarray(0, kindOffset));
-        response[kindOffset] = 1;
-        channel.port2.postMessage(response, [response.buffer]);
-      };
-      channel.port2.start();
-      scope.__dotliTestPortsIssued = (scope.__dotliTestPortsIssued ?? 0) + 1;
-      event.source.postMessage(
-        { type: 'truapi-init' },
-        {
-          targetOrigin: event.origin,
-          transfer: [channel.port1],
-        },
-      );
-    });
-  }, allowedOrigin);
+      });
+      iframe.src = url;
+      target.replaceChildren(iframe);
+    },
+    { id, url, style, container, contract, request },
+  );
 }

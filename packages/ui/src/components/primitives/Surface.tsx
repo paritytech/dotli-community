@@ -1,19 +1,24 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Show, useContext } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { InSheet } from '../floating/in-sheet.js';
+import { Show, useContext, type Component } from 'solid-js';
+import { Portal, type JSX } from '@solidjs/web';
+import { DrawIcon } from '../icons/DrawIcon.js';
+import type { IconProps } from '../icons/iconProps.js';
+import { InSheet } from '../floating/inSheet.js';
 import s from './Surface.module.css';
 
 export type SurfaceWidth = 'sm' | 'md' | 'lg' | 'xl';
 
 /**
- * The body of a popover. The consumer sets its padding through `class` and the frame draws the glass.
- * In a bottom sheet the sheet's head carries the title, so SurfaceHead renders nothing.
+ * The body of a popover. With `padded` it takes a panel's padding, which grows on a phone and changes in a bottom
+ * sheet. Without it the consumer pads it through `class`. The frame draws the glass.
+ * In a bottom sheet the sheet's head carries the title, and SurfaceHead puts its aside in that head's row.
  */
 export function Surface(props: {
   width?: SurfaceWidth;
+  /** A popover panel's padding. */
+  padded?: boolean | undefined;
   class?: string | undefined;
   testId?: string;
   children: JSX.Element;
@@ -23,7 +28,8 @@ export function Surface(props: {
     <section
       class={[s['surface'], props.class]}
       data-width={props.width ?? 'md'}
-      data-sheet={inSheet() ? '' : undefined}
+      data-padded={props.padded === true ? '' : undefined}
+      data-sheet={inSheet() === undefined ? undefined : ''}
       data-testid={props.testId}
     >
       {props.children}
@@ -38,17 +44,30 @@ export function SurfaceHead(props: {
   testId?: string;
 }): JSX.Element {
   const inSheet = useContext(InSheet);
+  // `in`, not a read, which would build the aside a second time.
   return (
-    <Show when={!inSheet()}>
-      <div class={s['head']} data-testid={props.testId}>
-        <h2 class={s['title']}>{props.title}</h2>
-        {props.aside}
-      </div>
+    <Show
+      when={'aside' in props && inSheet()?.aside}
+      fallback={
+        <Show when={inSheet() === undefined || 'aside' in props}>
+          <div class={s['head']} data-testid={props.testId}>
+            <Show when={inSheet() === undefined}>
+              <h2 class={s['title']}>{props.title}</h2>
+            </Show>
+            {props.aside}
+          </div>
+        </Show>
+      }
+    >
+      {slot => <Portal mount={slot()}>{props.aside}</Portal>}
     </Show>
   );
 }
 
-/** A hairline, then a hint on the left and the surface's action on the right. */
+/**
+ * A hairline, then a hint on the left and the surface's action on the right. In a sheet the action runs full width
+ * under the hint.
+ */
 export function SurfaceFoot(props: { hint?: JSX.Element; children?: JSX.Element; testId?: string }): JSX.Element {
   return (
     <div class={s['foot']} data-testid={props.testId}>
@@ -59,31 +78,15 @@ export function SurfaceFoot(props: { hint?: JSX.Element; children?: JSX.Element;
 }
 
 /** A caption led by a small icon, such as a reload notice. */
-export function Hint(props: { icon?: JSX.Element; testId?: string; children: JSX.Element }): JSX.Element {
+export function Hint(props: {
+  icon?: Component<IconProps> | undefined;
+  testId?: string;
+  children: JSX.Element;
+}): JSX.Element {
   return (
     <span class={s['hint']} data-testid={props.testId}>
-      {props.icon}
+      <Show when={props.icon}>{icon => <DrawIcon icon={icon()} class={s['hintIcon']} />}</Show>
       {props.children}
     </span>
-  );
-}
-
-/** The reload notice's arrow, for a Hint. */
-export function ReloadIcon(): JSX.Element {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-      <path d="M3 3v5h5" />
-    </svg>
   );
 }

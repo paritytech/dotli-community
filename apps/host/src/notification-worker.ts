@@ -4,6 +4,7 @@
 /// <reference lib="webworker" />
 
 import { activateNotification } from '@dotli/storage/notification-activations';
+import { reportWorkerWarning } from './kit/reportWorkerWarning.js';
 
 const scope = self as unknown as ServiceWorkerGlobalScope;
 
@@ -69,7 +70,7 @@ scope.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil(
     activate(data.dotliActivation).catch((error: unknown) => {
-      console.warn('[dot.li] Notification activation failed', error);
+      reportWorkerWarning('[dot.li] Notification activation failed', error);
     }),
   );
 });

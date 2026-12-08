@@ -1,0 +1,55 @@
+/* Copyright 2026 Parity Technologies (UK) Ltd. */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* Inset like the bar's icon buttons (8px plus the row's 6px). */
+.home {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--h-bar-control);
+  margin: 0;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-full);
+  color: var(--chrome-text);
+  text-decoration: none;
+}
+.home:focus-visible {
+  outline: var(--chrome-focus-ring);
+  outline-offset: 2px;
+}
+/* Under `.home`, so the form the width hides wins over the logo's own display. */
+.home > .full,
+.home > .symbol {
+  flex: none;
+}
+.home > .symbol {
+  display: none;
+}
+/* Narrow pills: the symbol alone, so the word doesn't push actions into More. */
+@media (max-width: 620px) {
+  .home {
+    padding-right: var(--sp-3);
+  }
+  .home > .full {
+    display: none;
+  }
+  .home > .symbol {
+    display: block;
+  }
+}
+@media (max-width: 560px) {
+  /* The product button takes the logo's place on a phone. */
+  :global(:root:has([data-product-button])) .home {
+    display: none;
+  }
+  .home {
+    justify-content: center;
+    width: var(--h-control);
+    padding: 0;
+  }
+  .home > .symbol {
+    height: 24px;
+  }
+}

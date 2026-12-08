@@ -5,9 +5,9 @@
 // platform-local types cross as SCALE bytes (`.enc`/`.dec`); strings,
 // primitives and byte blobs pass through unchanged.
 import * as S from "@parity/truapi/scale";
-import { HostChatCreateRoomRequest, HostChatCreateRoomResponse, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostDevicePermissionRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostProfilePresentRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostValidatorAuditProveRequest, HostValidatorAuditProveResponse, HostValidatorCloseRequest, HostValidatorCommitRequest, HostValidatorCommitResponse, HostValidatorEntropySourceRequest, HostValidatorEntropySourceResponse, HostValidatorError, HostValidatorFullSignRequest, HostValidatorFullSignResponse, HostValidatorOpenRequest, HostValidatorOpenResponse, HostValidatorSealRequest, HostValidatorSealResponse, HostValidatorSignRequest, HostValidatorSignResponse, HostValidatorTicketProveRequest, HostValidatorTicketProveResponse, HostValidatorVrfOutputRequest, HostValidatorVrfOutputResponse, HostWorkerBeginOperationResponse, NotificationActivationAcknowledgeRequest, NotificationActivations, ReceivingWatch, RemotePermissionRequest, ValidatorAuthority, } from "@parity/truapi";
-import { AuthState, ContactSelection, CoreStorageKey, DevicePermissionStatus, HostChainSet, HostContactLookup, HostContactMatches, HostContactPick, HostContactsPick, HostScan, MediaBackendCapabilities, MediaBackendCommand, MediaBackendEvent, MediaBackendResponse, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageRequest, NativeCoinageResponse, PermissionDecision, PlacedAvatars, PlacedContactLabels, PresentedContactProfile, ProductContext, ReceivingAuthority, UserConfirmationReview, } from "./host-callbacks.js";
-import { chainConnectAdapter, coinageWalletHostAdapter, contactsHostAdapter, driveResultStream, hopConnectAdapter, profileHostAdapter, unavailableHopProvider, unavailableNativeChatFilesHost, } from "../adapter-support.js";
+import { ChatRoomRegistrationStatus, HostChatCreateRoomRequest, HostChatListSubscribeItem, HostChatPostMessageRequest, HostChatPostMessageResponse, HostChatRegisterBotRequest, HostChatRegisterBotResponse, HostChatSetRoomFooterRequest, HostDevicePermissionRequest, HostFeatureSupportedRequest, HostFeatureSupportedResponse, HostLocalStorageChangeItem, HostLocaleLocalizeTimestampsRequest, HostLocaleLocalizeTimestampsResponse, HostLocaleSubscribeItem, HostPocketListSubscribeItem, HostPocketRemoveCardRequest, HostProfilePresentRequest, HostPushNotificationRequest, HostPushNotificationResponse, HostScannerScanRequest, HostThemeSubscribeItem, HostWorkerBeginOperationResponse, NotificationActivationAcknowledgeRequest, NotificationActivations, ReceivingWatch, RemotePermissionRequest, } from "@parity/truapi";
+import { AuthState, ContactSelection, CoreStorageKey, DevicePermissionStatus, ExtensionVersionMap, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostContactsPick, HostScan, NativeChatFileExportRequest, NativeChatFilePickRequest, NativeChatPickedFile, NativeCoinageRequest, NativeCoinageResponse, PermissionDecision, PlacedAvatars, PlacedContactLabels, PresentedContactProfile, ProductContext, ReceivingAuthority, UserConfirmationReview, } from "./host-callbacks.js";
+import { chainConnectAdapter, coinageWalletHostAdapter, contactsHostAdapter, driveResultStream, hopConnectAdapter, notificationsHostAdapter, profileHostAdapter, unavailableHopProvider, unavailableNativeChatFilesHost, } from "../adapter-support.js";
 const allowedHopEndpointsResultCodec = S.Vector(S.str);
 const identityUsernameCandidatesResultCodec = S.Vector(S.Bytes(32));
 const pickChatFilesResultCodec = S.Vector(NativeChatPickedFile);
@@ -19,20 +19,19 @@ export function createWasmRawCallbacks(callbacks) {
     const contacts = contactsHostAdapter(callbacks.contacts);
     const game = callbacks.game;
     const identityBackend = callbacks.identityBackend;
-    const media = callbacks.media;
     const permissionStatus = callbacks.permissionStatus;
     const pocket = callbacks.pocket;
     const profile = profileHostAdapter(callbacks.profile);
     const scanner = callbacks.scanner;
-    const validator = callbacks.validator;
     const hop = callbacks.hop ?? unavailableHopProvider;
     const nativeChatFiles = callbacks.nativeChatFiles ?? unavailableNativeChatFilesHost;
+    const notifications = notificationsHostAdapter(callbacks.notifications);
     return {
         authStateChanged: async (state) => await callbacks.auth.authStateChanged(AuthState.dec(state)),
         chainConnect: chainConnectAdapter(callbacks.chain),
         ...(chat
             ? {
-                createChatRoom: async (product, request) => HostChatCreateRoomResponse.enc(await chat.createChatRoom(ProductContext.dec(product), HostChatCreateRoomRequest.dec(request))),
+                createChatRoom: async (product, roomId, request) => ChatRoomRegistrationStatus.enc(await chat.createChatRoom(ProductContext.dec(product), roomId, HostChatCreateRoomRequest.dec(request))),
                 registerChatBot: async (product, request) => HostChatRegisterBotResponse.enc(await chat.registerChatBot(ProductContext.dec(product), HostChatRegisterBotRequest.dec(request))),
                 postChatMessage: async (product, request) => HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), HostChatPostMessageRequest.dec(request))),
                 setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), HostChatSetRoomFooterRequest.dec(request)),
@@ -48,6 +47,7 @@ export function createWasmRawCallbacks(callbacks) {
             ? {
                 contacts: async (lookup) => HostContactMatches.enc(await contacts.contacts(HostContactLookup.dec(lookup))),
                 pickContact: async (product) => HostContactPick.enc(await contacts.pickContact(ProductContext.dec(product))),
+                contactUsernames: async (product) => HostContactUsernames.enc(await contacts.contactUsernames(ProductContext.dec(product))),
                 pickContacts: async (product, selection) => HostContactsPick.enc(await contacts.pickContacts(ProductContext.dec(product), ContactSelection.dec(selection))),
                 placeContactLabels: async (product, placed) => await contacts.placeContactLabels(ProductContext.dec(product), PlacedContactLabels.dec(placed)),
             }
@@ -55,10 +55,8 @@ export function createWasmRawCallbacks(callbacks) {
         readCoreStorage: async (key) => await callbacks.coreStorage.readCoreStorage(CoreStorageKey.dec(key)),
         writeCoreStorage: async (key, value) => await callbacks.coreStorage.writeCoreStorage(CoreStorageKey.dec(key), value),
         clearCoreStorage: async (key) => await callbacks.coreStorage.clearCoreStorage(CoreStorageKey.dec(key)),
-        compareExchangeCoreStorage: async (key, expected, replacement, notifyOnSuccess) => await callbacks.coreStorage.compareExchangeCoreStorage(CoreStorageKey.dec(key), expected ?? undefined, replacement, notifyOnSuccess),
-        coreStorageChanged: async (key) => await callbacks.coreStorage.coreStorageChanged(CoreStorageKey.dec(key)),
+        transactionExtensionVersions: async () => ExtensionVersionMap.enc(await callbacks.extrinsicVersion.transactionExtensionVersions()),
         featureSupported: async (request) => HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(HostFeatureSupportedRequest.dec(request))),
-        supportedChains: async () => HostChainSet.enc(await callbacks.features.supportedChains()),
         ...(game
             ? {
                 scheduleGameReminder: async (product, startsAt) => await game.scheduleGameReminder(ProductContext.dec(product), startsAt),
@@ -74,13 +72,6 @@ export function createWasmRawCallbacks(callbacks) {
             : {}),
         subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(HostLocaleSubscribeItem.enc(item)), sendError),
         localizeTimestamps: async (request) => HostLocaleLocalizeTimestampsResponse.enc(await callbacks.locale.localizeTimestamps(HostLocaleLocalizeTimestampsRequest.dec(request))),
-        ...(typeof media?.mediaBackendCapabilities === "function" && typeof media?.mediaBackendEvents === "function" && typeof media?.mediaBackendCommand === "function"
-            ? {
-                mediaBackendCapabilities: async (product) => MediaBackendCapabilities.enc(await media.mediaBackendCapabilities(ProductContext.dec(product))),
-                mediaBackendEvents: (product, runtimeId, sendItem, sendError) => driveResultStream(media.mediaBackendEvents(ProductContext.dec(product), runtimeId), (item) => sendItem(MediaBackendEvent.enc(item)), sendError, true),
-                mediaBackendCommand: async (product, runtimeId, command) => MediaBackendResponse.enc(await media.mediaBackendCommand(ProductContext.dec(product), runtimeId, MediaBackendCommand.dec(command))),
-            }
-            : {}),
         pickChatFiles: async (request) => pickChatFilesResultCodec.enc(await nativeChatFiles.pickChatFiles(NativeChatFilePickRequest.dec(request))),
         readChatFile: async (sourceId, offset, length) => await nativeChatFiles.readChatFile(sourceId, offset, length),
         releaseChatFile: async (sourceId) => await nativeChatFiles.releaseChatFile(sourceId),
@@ -89,14 +80,14 @@ export function createWasmRawCallbacks(callbacks) {
         finishChatFileExport: async (exportId) => await nativeChatFiles.finishChatFileExport(exportId),
         cancelChatFileExport: async (exportId) => await nativeChatFiles.cancelChatFileExport(exportId),
         navigateTo: async (url) => await callbacks.navigation.navigateTo(url),
-        pushNotification: async (notification) => HostPushNotificationResponse.enc(await callbacks.notifications.pushNotification(HostPushNotificationRequest.dec(notification))),
-        cancelNotification: async (id) => await callbacks.notifications.cancelNotification(id),
-        receiverAuthority: async (productId) => { const value = await callbacks.notifications.receiverAuthority(productId); return value == null ? undefined : ReceivingAuthority.enc(value); },
-        receiverConsent: async (authority, watches) => await callbacks.notifications.receiverConsent(ReceivingAuthority.dec(authority), S.Vector(ReceivingWatch).dec(watches)),
-        receiverChanged: async () => await callbacks.notifications.receiverChanged(),
-        receiverCommand: async (productId, action, payload) => await callbacks.notifications.receiverCommand(productId, action, payload),
-        activationEvents: async () => NotificationActivations.enc(await callbacks.notifications.activationEvents()),
-        acknowledgeActivation: async (request) => await callbacks.notifications.acknowledgeActivation(NotificationActivationAcknowledgeRequest.dec(request)),
+        pushNotification: async (notification) => HostPushNotificationResponse.enc(await notifications.pushNotification(HostPushNotificationRequest.dec(notification))),
+        cancelNotification: async (id) => await notifications.cancelNotification(id),
+        receiverAuthority: async (productId) => { const value = await notifications.receiverAuthority(productId); return value == null ? undefined : ReceivingAuthority.enc(value); },
+        receiverConsent: async (authority, watches) => await notifications.receiverConsent(ReceivingAuthority.dec(authority), S.Vector(ReceivingWatch).dec(watches)),
+        receiverChanged: async () => await notifications.receiverChanged(),
+        receiverCommand: async (productId, action, payload) => await notifications.receiverCommand(productId, action, payload),
+        activationEvents: async () => NotificationActivations.enc(await notifications.activationEvents()),
+        acknowledgeActivation: async (request) => await notifications.acknowledgeActivation(NotificationActivationAcknowledgeRequest.dec(request)),
         ...(permissionStatus
             ? {
                 devicePermissionStatus: async (request) => DevicePermissionStatus.enc(await permissionStatus.devicePermissionStatus(HostDevicePermissionRequest.dec(request))),
@@ -116,6 +107,7 @@ export function createWasmRawCallbacks(callbacks) {
         read: async (key) => await callbacks.productStorage.read(key),
         write: async (key, value) => await callbacks.productStorage.write(key, value),
         clear: async (key) => await callbacks.productStorage.clear(key),
+        clearProduct: async (productId) => await callbacks.productStorage.clearProduct(productId),
         subscribeStorage: (key, sendItem, sendError) => driveResultStream(callbacks.productStorage.subscribeStorage(key), (item) => sendItem(HostLocalStorageChangeItem.enc(item)), sendError),
         ...(profile
             ? {
@@ -132,20 +124,5 @@ export function createWasmRawCallbacks(callbacks) {
         subscribeTheme: (sendItem, sendError) => driveResultStream(callbacks.theme.subscribeTheme(), (item) => sendItem(HostThemeSubscribeItem.enc(item)), sendError),
         confirmPermission: async (review) => PermissionDecision.enc(await callbacks.userConfirmation.confirmPermission(UserConfirmationReview.dec(review))),
         confirmUserAction: async (review) => await callbacks.userConfirmation.confirmUserAction(UserConfirmationReview.dec(review)),
-        ...(validator
-            ? {
-                validatorOpen: async (authority, request) => S.Result(HostValidatorOpenResponse, HostValidatorError).enc(await validator.validatorOpen(ValidatorAuthority.dec(authority), HostValidatorOpenRequest.dec(request))),
-                validatorCommit: async (authority, request) => S.Result(HostValidatorCommitResponse, HostValidatorError).enc(await validator.validatorCommit(ValidatorAuthority.dec(authority), HostValidatorCommitRequest.dec(request))),
-                validatorSign: async (authority, request) => S.Result(HostValidatorSignResponse, HostValidatorError).enc(await validator.validatorSign(ValidatorAuthority.dec(authority), HostValidatorSignRequest.dec(request))),
-                validatorVrfOutput: async (authority, request) => S.Result(HostValidatorVrfOutputResponse, HostValidatorError).enc(await validator.validatorVrfOutput(ValidatorAuthority.dec(authority), HostValidatorVrfOutputRequest.dec(request))),
-                validatorTicketProve: async (authority, request) => S.Result(HostValidatorTicketProveResponse, HostValidatorError).enc(await validator.validatorTicketProve(ValidatorAuthority.dec(authority), HostValidatorTicketProveRequest.dec(request))),
-                validatorEntropySource: async (authority, request) => S.Result(HostValidatorEntropySourceResponse, HostValidatorError).enc(await validator.validatorEntropySource(ValidatorAuthority.dec(authority), HostValidatorEntropySourceRequest.dec(request))),
-                validatorSeal: async (authority, request) => S.Result(HostValidatorSealResponse, HostValidatorError).enc(await validator.validatorSeal(ValidatorAuthority.dec(authority), HostValidatorSealRequest.dec(request))),
-                validatorFullSign: async (authority, request) => S.Result(HostValidatorFullSignResponse, HostValidatorError).enc(await validator.validatorFullSign(ValidatorAuthority.dec(authority), HostValidatorFullSignRequest.dec(request))),
-                validatorAuditProve: async (authority, request) => S.Result(HostValidatorAuditProveResponse, HostValidatorError).enc(await validator.validatorAuditProve(ValidatorAuthority.dec(authority), HostValidatorAuditProveRequest.dec(request))),
-                validatorClose: async (authority, request) => S.Result(S._void, HostValidatorError).enc(await validator.validatorClose(ValidatorAuthority.dec(authority), HostValidatorCloseRequest.dec(request))),
-                validatorRevoke: async (executionId) => await validator.validatorRevoke(executionId),
-            }
-            : {}),
     };
 }

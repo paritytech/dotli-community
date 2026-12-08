@@ -5,7 +5,7 @@
 // product index. One tab of the browser profile holds them at a time, through this frame's Web Lock.
 
 import { CORE_CUSTODY_BUSY_ERROR, localWalletCustodyId, type CoreCustodyOperation } from '@dotli/protocol';
-import { loadLocalWallet } from '@dotli/storage';
+import { localWallet } from '@dotli/storage';
 
 export const CORE_CUSTODY_DB_NAME = 'dotli-native-core-custody';
 const STORE = 'records';
@@ -16,33 +16,34 @@ const CUSTODY_LOCK = 'dotli:native-core-custody';
  * this one is refused once the wait runs out.
  */
 const CUSTODY_WAIT_MS = 10_000;
-interface Lease {
+type Lease = {
   wallet: string;
   released: Promise<void>;
   release(): void;
-}
+};
 // The Web Lock admits one at a time; a replacement core of this page queues on it like another tab would.
 const leases = new Map<string, Lease>();
 let pageActive = true;
 let pageLifetime = 0;
 
-// A lease belongs to this host iframe's parent, not to a product or a TTL.
-// Page destruction releases Web Locks even if JavaScript never runs cleanup.
-window.addEventListener('pagehide', () => {
-  pageActive = false;
-  pageLifetime++;
-  for (const lease of leases.values()) {
-    lease.release();
-  }
-  leases.clear();
-});
-window.addEventListener('pageshow', () => {
-  pageActive = true;
-});
+export function bindCoreCustodyLifecycle(page: Pick<Window, 'addEventListener'>): void {
+  // Destroying this frame releases its Web Lock even if cleanup cannot run.
+  page.addEventListener('pagehide', () => {
+    pageActive = false;
+    pageLifetime++;
+    for (const lease of leases.values()) {
+      lease.release();
+    }
+    leases.clear();
+  });
+  page.addEventListener('pageshow', () => {
+    pageActive = true;
+  });
+}
 
 /** A forgotten or replaced local wallet ends the lease's authority, so every operation checks the stored record. */
 async function assertLocalWallet(wallet: string): Promise<void> {
-  const stored = await loadLocalWallet();
+  const stored = await localWallet.load();
   if (stored === null) {
     throw new Error('Private custody requires the local wallet');
   }
@@ -103,64 +104,9 @@ function transaction<T>(
 export async function handleCoreCustody(
   operation: CoreCustodyOperation,
   deadlineMs?: number,
-): Promise<string | Uint8Array | Blob | boolean | undefined> {
+): Promise<string | Uint8Array | Blob | undefined> {
   if (operation.action === 'acquire') {
-    if (!pageActive) {
-      throw new Error('Private custody host is inactive');
-    }
-    if (
-      typeof navigator.locks === 'undefined' ||
-      typeof crypto.subtle === 'undefined' ||
-      typeof globalThis.indexedDB === 'undefined'
-    ) {
-      throw new Error('Private custody requires Web Locks, Web Crypto and IndexedDB');
-    }
-    const lifetime = pageLifetime;
-    const ready = Promise.withResolvers<string>();
-    const released = Promise.withResolvers<undefined>();
-    const waitMs = Math.max(
-      0,
-      Math.min(CUSTODY_WAIT_MS, deadlineMs === undefined ? CUSTODY_WAIT_MS : deadlineMs - Date.now()),
-    );
-    void navigator.locks
-      .request(CUSTODY_LOCK, { signal: AbortSignal.timeout(waitMs) }, async () => {
-        const held = Promise.withResolvers<undefined>();
-        // Check the wallet and durable storage before giving any runtime custody authority.
-        await assertLocalWallet(operation.wallet);
-        const db = await openDatabase();
-        db.close();
-        if (!pageActive || lifetime !== pageLifetime) {
-          throw new Error('Private custody host closed while acquiring custody');
-        }
-        if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
-          throw new Error('Private custody request expired');
-        }
-        const token = crypto.randomUUID();
-        leases.set(token, {
-          wallet: operation.wallet,
-          released: released.promise,
-          release: () => {
-            held.resolve(undefined);
-          },
-        });
-        ready.resolve(token);
-        await held.promise;
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
-          const busy = new Error(
-            'Chat is open with this local wallet in another tab. Close it there to use Chat here.',
-          );
-          busy.name = CORE_CUSTODY_BUSY_ERROR;
-          ready.reject(busy);
-          return;
-        }
-        ready.reject(error);
-      })
-      .finally(() => {
-        released.resolve(undefined);
-      });
-    return ready.promise;
+    return acquireCustody(operation.wallet, deadlineMs);
   }
   const owner = leases.get(operation.lease);
   if (owner === undefined) {
@@ -172,124 +118,171 @@ export async function handleCoreCustody(
     await owner.released;
     return;
   }
-  // The lifetime lock selects an owner. This separate lock also serializes overlapping
-  // read/decrypt/write operations and operations still settling during a lease handover.
+  // Serialize writes through encryption and commit, including first use and a lease handover.
   return navigator.locks.request(`${CUSTODY_LOCK}:operation`, { mode: 'exclusive' }, async () => {
     await assertLocalWallet(owner.wallet);
-    if (leases.get(operation.lease) !== owner) {
-      throw new Error('Private custody lease changed');
-    }
+    assertLease(operation.lease, owner);
+    assertBeforeDeadline(deadlineMs);
     const db = await openDatabase();
     try {
-      if (operation.action === 'putSources') {
-        // IndexedDB commits immutable Blob snapshots without materializing an
-        // entire attachment as a JavaScript byte array. No names or paths persist.
-        await transaction(db, 'readwrite', store => {
-          let last: IDBRequest<IDBValidKey> | undefined;
-          for (const source of operation.sources) {
-            last = store.add(
-              source.blob.slice(0, source.blob.size, 'application/octet-stream'),
-              `source:${source.sourceId}`,
-            );
-          }
-          if (!last) {
-            throw new Error('No Chat sources supplied');
-          }
-          return last;
-        });
-        return;
+      if ('key' in operation) {
+        return await handleRecord(db, operation, owner);
       }
-      if (operation.action === 'readSource') {
-        const blob: unknown = await transaction(db, 'readonly', store => store.get(`source:${operation.sourceId}`));
-        if (blob !== undefined && !(blob instanceof Blob)) {
-          throw new Error('Private Chat source is corrupt');
-        }
-        return blob;
-      }
-      if (operation.action === 'releaseSource') {
-        await transaction(db, 'readwrite', store => store.delete(`source:${operation.sourceId}`));
-        return;
-      }
-      const storageKey = `core:${operation.key}`;
-      if (operation.action === 'clear') {
-        await transaction(db, 'readwrite', store => store.delete(storageKey));
-        return;
-      }
-      const storedKey: unknown = await transaction(db, 'readonly', store => store.get(KEY));
-      const stored: unknown =
-        operation.action === 'write' ? undefined : await transaction(db, 'readonly', store => store.get(storageKey));
-      if (operation.action === 'read' && stored === undefined) {
-        return;
-      }
-      let key: CryptoKey;
-      if (storedKey === undefined) {
-        if (stored !== undefined) {
-          throw new Error('Private custody encryption key is missing');
-        }
-        const existing = await transaction(db, 'readonly', store => store.count(IDBKeyRange.bound('core:', 'core;')));
-        if (existing > 0) {
-          throw new Error('Private custody encryption key is missing');
-        }
-        key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-        await transaction(db, 'readwrite', store => store.add(key, KEY));
-      } else {
-        if (
-          !(storedKey instanceof CryptoKey) ||
-          storedKey.type !== 'secret' ||
-          storedKey.algorithm.name !== 'AES-GCM' ||
-          storedKey.extractable
-        ) {
-          throw new Error('Private custody encryption key is invalid');
-        }
-        key = storedKey;
-      }
-      const additionalData = new TextEncoder().encode(storageKey);
-      const decrypt = async (record: unknown): Promise<Uint8Array> => {
-        if (!(record instanceof Uint8Array) || record.length < 28) {
-          throw new Error('Private custody record is corrupt');
-        }
-        // Failure is not absence: never delete/recreate an undecryptable purse or device.
-        return new Uint8Array(
-          await crypto.subtle.decrypt(
-            {
-              name: 'AES-GCM',
-              iv: new Uint8Array(record.subarray(0, 12)),
-              additionalData,
-            },
-            key,
-            new Uint8Array(record.subarray(12)),
-          ),
-        );
-      };
-      if (operation.action === 'read') {
-        return await decrypt(stored);
-      }
-      if (operation.action === 'compareExchange') {
-        const current = stored === undefined ? null : await decrypt(stored);
-        const expected = operation.expected;
-        const matches =
-          current === null || expected === null
-            ? current === expected
-            : current.length === expected.length && current.every((byte, index) => byte === expected[index]);
-        if (!matches) {
-          return false;
-        }
-      }
-      const value = operation.action === 'write' ? operation.value : operation.replacement;
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const ciphertext = new Uint8Array(
-        await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, new Uint8Array(value)),
-      );
-      const record = new Uint8Array(iv.length + ciphertext.length);
-      record.set(iv);
-      record.set(ciphertext, iv.length);
-      if (leases.get(operation.lease) !== owner) {
-        throw new Error('Private custody lease changed');
-      }
-      await transaction(db, 'readwrite', store => store.put(record, storageKey));
-      return operation.action === 'compareExchange' ? true : undefined;
+      return await handleSource(db, operation);
     } finally {
       db.close();
     }
   });
+}
+
+function acquireCustody(wallet: string, deadlineMs?: number): Promise<string> {
+  if (!pageActive) {
+    throw new Error('Private custody host is inactive');
+  }
+  if (
+    typeof navigator.locks === 'undefined' ||
+    typeof crypto.subtle === 'undefined' ||
+    typeof globalThis.indexedDB === 'undefined'
+  ) {
+    throw new Error('Private custody requires Web Locks, Web Crypto and IndexedDB');
+  }
+  const lifetime = pageLifetime;
+  const ready = Promise.withResolvers<string>();
+  const released = Promise.withResolvers<undefined>();
+  const waitMs = Math.max(0, Math.min(CUSTODY_WAIT_MS, (deadlineMs ?? Infinity) - Date.now()));
+  void navigator.locks
+    .request(CUSTODY_LOCK, { signal: AbortSignal.timeout(waitMs) }, async () => {
+      const held = Promise.withResolvers<undefined>();
+      await assertLocalWallet(wallet);
+      const db = await openDatabase();
+      db.close();
+      if (!pageActive || lifetime !== pageLifetime) {
+        throw new Error('Private custody host closed while acquiring custody');
+      }
+      assertBeforeDeadline(deadlineMs);
+      const token = crypto.randomUUID();
+      leases.set(token, { wallet, released: released.promise, release: () => held.resolve(undefined) });
+      ready.resolve(token);
+      await held.promise;
+    })
+    .catch((error: unknown) => {
+      if (error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+        const busy = new Error('Chat is open with this local wallet in another tab. Close it there to use Chat here.');
+        busy.name = CORE_CUSTODY_BUSY_ERROR;
+        ready.reject(busy);
+      } else {
+        ready.reject(error);
+      }
+    })
+    .finally(() => {
+      released.resolve(undefined);
+    });
+  return ready.promise;
+}
+
+function assertBeforeDeadline(deadlineMs: number | undefined): void {
+  if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+    throw new Error('Private custody request expired');
+  }
+}
+
+function assertLease(token: string, owner: Lease): void {
+  if (leases.get(token) !== owner) {
+    throw new Error('Private custody lease changed');
+  }
+}
+
+type SourceOperation = Extract<CoreCustodyOperation, { action: 'putSources' | 'readSource' | 'releaseSource' }>;
+
+async function handleSource(db: IDBDatabase, operation: SourceOperation): Promise<Blob | undefined> {
+  switch (operation.action) {
+    case 'putSources':
+      // Store immutable Blob snapshots without reading their bytes or persisting file names.
+      await transaction(db, 'readwrite', store => {
+        let last: IDBRequest<IDBValidKey> | undefined;
+        for (const { blob, sourceId } of operation.sources) {
+          last = store.add(blob.slice(0, blob.size, 'application/octet-stream'), `source:${sourceId}`);
+        }
+        if (last === undefined) {
+          throw new Error('No Chat sources supplied');
+        }
+        return last;
+      });
+      return;
+    case 'readSource': {
+      const blob: unknown = await transaction(db, 'readonly', store => store.get(`source:${operation.sourceId}`));
+      if (blob !== undefined && !(blob instanceof Blob)) {
+        throw new Error('Private Chat source is corrupt');
+      }
+      return blob;
+    }
+    case 'releaseSource':
+      await transaction(db, 'readwrite', store => store.delete(`source:${operation.sourceId}`));
+      return;
+  }
+}
+
+type RecordOperation = Extract<CoreCustodyOperation, { key: string }>;
+
+async function handleRecord(
+  db: IDBDatabase,
+  operation: RecordOperation,
+  owner: Lease,
+): Promise<Uint8Array | undefined> {
+  const storageKey = `core:${operation.key}`;
+  if (operation.action === 'clear') {
+    await transaction(db, 'readwrite', store => store.delete(storageKey));
+    return;
+  }
+  const additionalData = new TextEncoder().encode(storageKey);
+  if (operation.action === 'read') {
+    const record: unknown = await transaction(db, 'readonly', store => store.get(storageKey));
+    if (record === undefined) {
+      return;
+    }
+    if (!(record instanceof Uint8Array) || record.length < 28) {
+      throw new Error('Private custody record is corrupt');
+    }
+    const key = await loadEncryptionKey(db, false);
+    // A failed decrypt is not an empty slot: never replace an unreadable purse or device.
+    return new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: new Uint8Array(record.subarray(0, 12)), additionalData },
+        key,
+        new Uint8Array(record.subarray(12)),
+      ),
+    );
+  }
+  const key = await loadEncryptionKey(db, true);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, new Uint8Array(operation.value)),
+  );
+  const record = new Uint8Array(iv.length + ciphertext.length);
+  record.set(iv);
+  record.set(ciphertext, iv.length);
+  assertLease(operation.lease, owner);
+  await transaction(db, 'readwrite', store => store.put(record, storageKey));
+  return undefined;
+}
+
+async function loadEncryptionKey(db: IDBDatabase, create: boolean): Promise<CryptoKey> {
+  const stored: unknown = await transaction(db, 'readonly', store => store.get(KEY));
+  if (stored !== undefined) {
+    if (
+      !(stored instanceof CryptoKey) ||
+      stored.type !== 'secret' ||
+      stored.algorithm.name !== 'AES-GCM' ||
+      stored.extractable
+    ) {
+      throw new Error('Private custody encryption key is invalid');
+    }
+    return stored;
+  }
+  if (!create || (await transaction(db, 'readonly', store => store.count(IDBKeyRange.bound('core:', 'core;')))) > 0) {
+    throw new Error('Private custody encryption key is missing');
+  }
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  await transaction(db, 'readwrite', store => store.add(key, KEY));
+  return key;
 }

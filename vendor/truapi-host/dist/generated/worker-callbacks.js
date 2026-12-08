@@ -13,22 +13,19 @@ export const CALLBACK_NAMES = [
     "nativeCoinage",
     "contacts",
     "pickContact",
+    "contactUsernames",
     "pickContacts",
     "placeContactLabels",
     "readCoreStorage",
     "writeCoreStorage",
     "clearCoreStorage",
-    "compareExchangeCoreStorage",
-    "coreStorageChanged",
+    "transactionExtensionVersions",
     "featureSupported",
-    "supportedChains",
     "scheduleGameReminder",
     "cancelGameReminder",
     "allowedHopEndpoints",
     "identityUsernameCandidates",
     "localizeTimestamps",
-    "mediaBackendCapabilities",
-    "mediaBackendCommand",
     "pickChatFiles",
     "readChatFile",
     "releaseChatFile",
@@ -54,28 +51,17 @@ export const CALLBACK_NAMES = [
     "read",
     "write",
     "clear",
+    "clearProduct",
     "presentProfile",
     "presentContactProfile",
     "placeContactAvatars",
     "scanCode",
     "confirmPermission",
     "confirmUserAction",
-    "validatorOpen",
-    "validatorCommit",
-    "validatorSign",
-    "validatorVrfOutput",
-    "validatorTicketProve",
-    "validatorEntropySource",
-    "validatorSeal",
-    "validatorFullSign",
-    "validatorAuditProve",
-    "validatorClose",
-    "validatorRevoke",
 ];
 export const SUBSCRIPTION_NAMES = [
     "subscribeChatRooms",
     "subscribeLocale",
-    "mediaBackendEvents",
     "subscribePocketCards",
     "lookupPreimage",
     "subscribeStorage",
@@ -87,10 +73,8 @@ function rawCallbacks(bridge) {
         readCoreStorage: (key) => bridge.callbackRequest("readCoreStorage", [key]),
         writeCoreStorage: (key, value) => bridge.callbackRequest("writeCoreStorage", [key, value]),
         clearCoreStorage: (key) => bridge.callbackRequest("clearCoreStorage", [key]),
-        compareExchangeCoreStorage: (key, expected, replacement, notifyOnSuccess) => bridge.callbackRequest("compareExchangeCoreStorage", [key, expected, replacement, notifyOnSuccess]),
-        coreStorageChanged: (key) => void bridge.callbackRequest("coreStorageChanged", [key]).catch(() => { }),
+        transactionExtensionVersions: () => bridge.callbackRequest("transactionExtensionVersions", []),
         featureSupported: (request) => bridge.callbackRequest("featureSupported", [request]),
-        supportedChains: () => bridge.callbackRequest("supportedChains", []),
         allowedHopEndpoints: (bulletinGenesisHash) => bridge.callbackRequest("allowedHopEndpoints", [bulletinGenesisHash]),
         localizeTimestamps: (request) => bridge.callbackRequest("localizeTimestamps", [request]),
         pickChatFiles: (request) => bridge.callbackRequest("pickChatFiles", [request]),
@@ -116,25 +100,26 @@ function rawCallbacks(bridge) {
         read: (key) => bridge.callbackRequest("read", [key]),
         write: (key, value) => bridge.callbackRequest("write", [key, value]),
         clear: (key) => bridge.callbackRequest("clear", [key]),
+        clearProduct: (productId) => bridge.callbackRequest("clearProduct", [productId]),
         confirmPermission: (review) => bridge.callbackRequest("confirmPermission", [review]),
         confirmUserAction: (review) => bridge.callbackRequest("confirmUserAction", [review]),
     };
 }
 function subscriptionRawCallbacks(bridge) {
     return {
-        subscribeLocale: (sendItem, sendError) => bridge.startSubscription("subscribeLocale", [], sendItem, sendError),
-        lookupPreimage: (key, sendItem, sendError) => bridge.startSubscription("lookupPreimage", [key], sendItem, sendError),
-        subscribeStorage: (key, sendItem, sendError) => bridge.startSubscription("subscribeStorage", [key], sendItem, sendError),
-        subscribeTheme: (sendItem, sendError) => bridge.startSubscription("subscribeTheme", [], sendItem, sendError),
+        subscribeLocale: (sendItem, sendError) => bridge.startSubscription("subscribeLocale", null, sendItem, sendError),
+        lookupPreimage: (key, sendItem, sendError) => bridge.startSubscription("lookupPreimage", key, sendItem, sendError),
+        subscribeStorage: (key, sendItem, sendError) => bridge.startSubscription("subscribeStorage", key, sendItem, sendError),
+        subscribeTheme: (sendItem, sendError) => bridge.startSubscription("subscribeTheme", null, sendItem, sendError),
     };
 }
 function chatRawCallbacks(bridge) {
     return {
-        createChatRoom: (product, request) => bridge.callbackRequest("createChatRoom", [product, request]),
+        createChatRoom: (product, roomId, request) => bridge.callbackRequest("createChatRoom", [product, roomId, request]),
         registerChatBot: (product, request) => bridge.callbackRequest("registerChatBot", [product, request]),
         postChatMessage: (product, request) => bridge.callbackRequest("postChatMessage", [product, request]),
         setChatRoomFooter: (product, request) => bridge.callbackRequest("setChatRoomFooter", [product, request]),
-        subscribeChatRooms: (product, sendItem, sendError) => bridge.startSubscription("subscribeChatRooms", [product], sendItem, sendError),
+        subscribeChatRooms: (product, sendItem, sendError) => bridge.startSubscription("subscribeChatRooms", product, sendItem, sendError),
     };
 }
 function coinageWalletRawCallbacks(bridge) {
@@ -146,6 +131,7 @@ function contactsRawCallbacks(bridge) {
     return {
         contacts: (lookup) => bridge.callbackRequest("contacts", [lookup]),
         pickContact: (product) => bridge.callbackRequest("pickContact", [product]),
+        contactUsernames: (product) => bridge.callbackRequest("contactUsernames", [product]),
         pickContacts: (product, selection) => bridge.callbackRequest("pickContacts", [product, selection]),
         placeContactLabels: (product, placed) => bridge.callbackRequest("placeContactLabels", [product, placed]),
     };
@@ -161,13 +147,6 @@ function identityBackendRawCallbacks(bridge) {
         identityUsernameCandidates: (username, peopleChainGenesisHash) => bridge.callbackRequest("identityUsernameCandidates", [username, peopleChainGenesisHash]),
     };
 }
-function mediaRawCallbacks(bridge) {
-    return {
-        mediaBackendCapabilities: (product) => bridge.callbackRequest("mediaBackendCapabilities", [product]),
-        mediaBackendEvents: (product, runtimeId, sendItem, sendError) => bridge.startSubscription("mediaBackendEvents", [product, runtimeId], sendItem, sendError),
-        mediaBackendCommand: (product, runtimeId, command) => bridge.callbackRequest("mediaBackendCommand", [product, runtimeId, command]),
-    };
-}
 function permissionStatusRawCallbacks(bridge) {
     return {
         devicePermissionStatus: (request) => bridge.callbackRequest("devicePermissionStatus", [request]),
@@ -175,7 +154,7 @@ function permissionStatusRawCallbacks(bridge) {
 }
 function pocketRawCallbacks(bridge) {
     return {
-        subscribePocketCards: (product, sendItem, sendError) => bridge.startSubscription("subscribePocketCards", [product], sendItem, sendError),
+        subscribePocketCards: (product, sendItem, sendError) => bridge.startSubscription("subscribePocketCards", product, sendItem, sendError),
         removePocketCard: (product, request) => bridge.callbackRequest("removePocketCard", [product, request]),
     };
 }
@@ -189,21 +168,6 @@ function profileRawCallbacks(bridge) {
 function scannerRawCallbacks(bridge) {
     return {
         scanCode: (product, request) => bridge.callbackRequest("scanCode", [product, request]),
-    };
-}
-function validatorRawCallbacks(bridge) {
-    return {
-        validatorOpen: (authority, request) => bridge.callbackRequest("validatorOpen", [authority, request]),
-        validatorCommit: (authority, request) => bridge.callbackRequest("validatorCommit", [authority, request]),
-        validatorSign: (authority, request) => bridge.callbackRequest("validatorSign", [authority, request]),
-        validatorVrfOutput: (authority, request) => bridge.callbackRequest("validatorVrfOutput", [authority, request]),
-        validatorTicketProve: (authority, request) => bridge.callbackRequest("validatorTicketProve", [authority, request]),
-        validatorEntropySource: (authority, request) => bridge.callbackRequest("validatorEntropySource", [authority, request]),
-        validatorSeal: (authority, request) => bridge.callbackRequest("validatorSeal", [authority, request]),
-        validatorFullSign: (authority, request) => bridge.callbackRequest("validatorFullSign", [authority, request]),
-        validatorAuditProve: (authority, request) => bridge.callbackRequest("validatorAuditProve", [authority, request]),
-        validatorClose: (authority, request) => bridge.callbackRequest("validatorClose", [authority, request]),
-        validatorRevoke: (executionId) => void bridge.callbackRequest("validatorRevoke", [executionId]).catch(() => { }),
     };
 }
 export function createWorkerRawCallbacks(bridge, capabilities = {}) {
@@ -223,8 +187,6 @@ export function createWorkerRawCallbacks(bridge, capabilities = {}) {
         Object.assign(callbacks, gameRawCallbacks(bridge));
     if (capabilities.identityBackend)
         Object.assign(callbacks, identityBackendRawCallbacks(bridge));
-    if (capabilities.media)
-        Object.assign(callbacks, mediaRawCallbacks(bridge));
     if (capabilities.permissionStatus)
         Object.assign(callbacks, permissionStatusRawCallbacks(bridge));
     if (capabilities.pocket)
@@ -233,53 +195,37 @@ export function createWorkerRawCallbacks(bridge, capabilities = {}) {
         Object.assign(callbacks, profileRawCallbacks(bridge));
     if (capabilities.scanner)
         Object.assign(callbacks, scannerRawCallbacks(bridge));
-    if (capabilities.validator)
-        Object.assign(callbacks, validatorRawCallbacks(bridge));
     return callbacks;
 }
-export function startRawSubscription(callbacks, name, args, sendItem, sendError) {
+export function startRawSubscription(callbacks, name, payload, sendItem, sendError) {
     switch (name) {
         case "subscribeChatRooms":
-            if (args.length !== 1 || !(args[0] instanceof Uint8Array)) {
-                sendError({ reason: "invalid subscription arguments" });
+            if (!(payload instanceof Uint8Array)) {
+                console.warn(`[truapi worker] ${name} requires payload`);
                 return undefined;
             }
-            return callbacks.subscribeChatRooms?.(args[0], sendItem, sendError);
+            return callbacks.subscribeChatRooms?.(payload, sendItem, sendError);
         case "subscribeLocale":
-            if (args.length !== 0) {
-                sendError({ reason: "invalid subscription arguments" });
-                return undefined;
-            }
             return callbacks.subscribeLocale(sendItem, sendError);
-        case "mediaBackendEvents":
-            if (args.length !== 2 || !(args[0] instanceof Uint8Array) || typeof args[1] !== "bigint") {
-                sendError({ reason: "invalid subscription arguments" });
-                return undefined;
-            }
-            return callbacks.mediaBackendEvents?.(args[0], args[1], sendItem, sendError);
         case "subscribePocketCards":
-            if (args.length !== 1 || !(args[0] instanceof Uint8Array)) {
-                sendError({ reason: "invalid subscription arguments" });
+            if (!(payload instanceof Uint8Array)) {
+                console.warn(`[truapi worker] ${name} requires payload`);
                 return undefined;
             }
-            return callbacks.subscribePocketCards?.(args[0], sendItem, sendError);
+            return callbacks.subscribePocketCards?.(payload, sendItem, sendError);
         case "lookupPreimage":
-            if (args.length !== 1 || !(args[0] instanceof Uint8Array)) {
-                sendError({ reason: "invalid subscription arguments" });
+            if (!(payload instanceof Uint8Array)) {
+                console.warn(`[truapi worker] ${name} requires payload`);
                 return undefined;
             }
-            return callbacks.lookupPreimage(args[0], sendItem, sendError);
+            return callbacks.lookupPreimage(payload, sendItem, sendError);
         case "subscribeStorage":
-            if (args.length !== 1 || typeof args[0] !== "string") {
-                sendError({ reason: "invalid subscription arguments" });
+            if (typeof payload !== "string") {
+                console.warn(`[truapi worker] ${name} requires payload`);
                 return undefined;
             }
-            return callbacks.subscribeStorage(args[0], sendItem, sendError);
+            return callbacks.subscribeStorage(payload, sendItem, sendError);
         case "subscribeTheme":
-            if (args.length !== 0) {
-                sendError({ reason: "invalid subscription arguments" });
-                return undefined;
-            }
             return callbacks.subscribeTheme(sendItem, sendError);
     }
 }

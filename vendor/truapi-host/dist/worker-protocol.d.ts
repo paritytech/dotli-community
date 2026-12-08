@@ -1,5 +1,5 @@
+import type { ProductId } from "@parity/truapi";
 import type { OptionalCapabilities } from "./generated/worker-callbacks.js";
-import type { ProductContext } from "./generated/host-callbacks.js";
 import type { LogLevel, NativeChatContactsSnapshot, PermissionAuthorizationStatus } from "./runtime.js";
 import type { WalletAllowanceSnapshot } from "./wallet-allowances.js";
 import type { CallbackName, SubscriptionName } from "./generated/worker-callbacks.js";
@@ -52,14 +52,13 @@ export type MainToWorker = {
      * Which host role the worker constructs. Omitted means `"pairing"`, so a
      * host written before this existed behaves exactly as it did.
      *
-     * `"signing"` needs the `testing` WASM bundle, which is the only one
-     * built with a signing host in it.
+     * `"signing"` needs a WASM bundle built with `wasm-signing-host`.
      */
     role?: HostRole;
 } | {
     kind: "createCore";
     coreId: number;
-    product: Pick<ProductContext, "productId"> & Partial<Pick<ProductContext, "executionKind">>;
+    product: unknown;
     capabilities?: OptionalCapabilities;
 } | {
     kind: "disposeCore";
@@ -75,6 +74,10 @@ export type MainToWorker = {
     kind: "disconnectSession";
     requestId: number;
 } | {
+    kind: "parseProductId";
+    requestId: number;
+    value: string;
+} | {
     kind: "cancelPairing";
 } | {
     kind: "notifySessionStoreChanged";
@@ -82,10 +85,10 @@ export type MainToWorker = {
     kind: "notifyContactsChanged";
 } | {
     kind: "acquireWorker";
-    productId: string;
+    productId: ProductId;
 } | {
     kind: "releaseWorker";
-    productId: string;
+    productId: ProductId;
 } | {
     kind: "activateStoredSession";
     requestId: number;
@@ -127,6 +130,10 @@ export type MainToWorker = {
     kind: "resetSessionState";
     requestId: number;
 } | {
+    kind: "clearProductState";
+    requestId: number;
+    productId: ProductId;
+} | {
     kind: "activateLocalSessionWithIdentity";
     requestId: number;
     secret: Uint8Array;
@@ -148,25 +155,20 @@ export type MainToWorker = {
     identityBackendBaseUrl: string;
 } | {
     kind: "getPermissionAuthorizationStatus";
-    productId: string;
+    productId: ProductId;
     requestId: number;
     request: Uint8Array;
 } | {
     kind: "getPermissionAuthorizationStatuses";
-    productId: string;
+    productId: ProductId;
     requestId: number;
     requests: Uint8Array[];
 } | {
     kind: "setPermissionAuthorizationStatus";
-    productId: string;
+    productId: ProductId;
     requestId: number;
     request: Uint8Array;
     status: PermissionAuthorizationStatus;
-} | {
-    kind: "refreshPermissionAuthorization";
-    productId: string;
-    requestId: number;
-    request: Uint8Array;
 } | {
     kind: "getSessionChatIdentityKey";
     requestId: number;
@@ -179,7 +181,7 @@ export type MainToWorker = {
 } | {
     kind: "getProductSubtreePublicKey";
     requestId: number;
-    productId: string;
+    productId: ProductId;
     timeoutMs: number | undefined;
 } | {
     kind: "publishChatAction";
@@ -254,10 +256,11 @@ export type WorkerToMain = {
      * puts on a standalone envelope; without it a tap is grouped but not decoded.
      */
     schema?: string;
+    /** The verified stack TLD, reported only by a signing runtime. */
+    networkSuffix?: string;
 } | {
     kind: "coreReady";
     coreId: number;
-    trustedRemotePermissions: boolean;
 } | {
     kind: "coreError";
     coreId: number;
@@ -287,9 +290,9 @@ export type WorkerToMain = {
     error: string;
 }
 /**
- * Shared reply for `activateStoredSession`, `activateExternalSession` and
- * `resetSessionState`: all three settle as a bare success or a failure
- * reason.
+ * Shared reply for the requests that settle as a bare success or a failure
+ * reason, such as `activateStoredSession`, `resetSessionState` and
+ * `clearProductState`.
  */
  | {
     kind: "sessionActivationResponse";
@@ -364,15 +367,6 @@ export type WorkerToMain = {
     ok: false;
     error: string;
 } | {
-    kind: "refreshPermissionAuthorizationResponse";
-    requestId: number;
-    ok: true;
-} | {
-    kind: "refreshPermissionAuthorizationResponse";
-    requestId: number;
-    ok: false;
-    error: string;
-} | {
     kind: "sessionChatIdentityKeyResponse";
     requestId: number;
     ok: true;
@@ -406,7 +400,7 @@ export type WorkerToMain = {
     kind: "deviceEncryptionKeyResponse";
     requestId: number;
     ok: true;
-    key: Uint8Array;
+    key: Uint8Array | undefined;
 } | {
     kind: "deviceEncryptionKeyResponse";
     requestId: number;
@@ -428,8 +422,18 @@ export type WorkerToMain = {
  */
  | {
     kind: "workerDemandChanged";
-    productId: string;
+    productId: ProductId;
     wanted: boolean;
+} | {
+    kind: "parseProductIdResponse";
+    requestId: number;
+    ok: true;
+    value: ProductId;
+} | {
+    kind: "parseProductIdResponse";
+    requestId: number;
+    ok: false;
+    error: string;
 } | {
     kind: "publishRendererActionResponse";
     requestId: number;
@@ -465,14 +469,9 @@ export type WorkerToMain = {
     subId: number;
     coreId?: number;
     name: SubscriptionName;
-    args: readonly unknown[];
+    payload: Uint8Array | string | null;
 } | {
     kind: "subscriptionStop";
-    subId: number;
-}
-/** A trusted Media item reached the worker; bounds in-flight private data. */
- | {
-    kind: "mediaSubscriptionAck";
     subId: number;
 } | {
     kind: "chainConnectStart";

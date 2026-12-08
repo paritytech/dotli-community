@@ -32,8 +32,6 @@ export type CoreCustodyOperation =
   | { action: 'read'; lease: string; key: string }
   | { action: 'clear'; lease: string; key: string }
   | { action: 'write'; lease: string; key: string; value: Uint8Array }
-  /** Atomic replace of exactly `expected` (`null` = absent); resolves whether it changed. */
-  | { action: 'compareExchange'; lease: string; key: string; expected: Uint8Array | null; replacement: Uint8Array }
   | { action: 'readSource'; lease: string; sourceId: string }
   | { action: 'releaseSource'; lease: string; sourceId: string }
   | {
@@ -49,34 +47,43 @@ export function isCoreCustodyOperation(value: unknown): value is CoreCustodyOper
   if (value.action === 'acquire') {
     return 'wallet' in value && typeof value.wallet === 'string' && /^[0-9a-f]{64}$/.test(value.wallet);
   }
-  if (!('lease' in value) || typeof value.lease !== 'string') {
-    return false;
+  return 'lease' in value && typeof value.lease === 'string' && isLeasedOperation(value);
+}
+
+const SOURCE_ID = /^[a-zA-Z0-9-]{1,128}$/;
+
+function isLeasedOperation(value: object & { action: unknown }): boolean {
+  switch (value.action) {
+    case 'release':
+      return true;
+    case 'readSource':
+    case 'releaseSource':
+      return 'sourceId' in value && typeof value.sourceId === 'string' && SOURCE_ID.test(value.sourceId);
+    case 'putSources':
+      return 'sources' in value && validSources(value.sources);
+    default:
+      return isRecordOperation(value);
   }
-  if (value.action === 'release') {
-    return true;
-  }
-  if (value.action === 'readSource' || value.action === 'releaseSource') {
-    return 'sourceId' in value && typeof value.sourceId === 'string' && /^[a-zA-Z0-9-]{1,128}$/.test(value.sourceId);
-  }
-  if (value.action === 'putSources') {
-    return (
-      'sources' in value &&
-      Array.isArray(value.sources) &&
-      value.sources.length > 0 &&
-      value.sources.length <= 32 &&
-      value.sources.every(
-        (source: unknown) =>
-          typeof source === 'object' &&
-          source !== null &&
-          'sourceId' in source &&
-          typeof source.sourceId === 'string' &&
-          /^[a-zA-Z0-9-]{1,128}$/.test(source.sourceId) &&
-          'blob' in source &&
-          source.blob instanceof Blob &&
-          source.blob.size <= 0xffff_ffff,
-      )
-    );
-  }
+}
+
+function validSources(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0 && value.length <= 32 && value.every(validSource);
+}
+
+function validSource(source: unknown): boolean {
+  return (
+    typeof source === 'object' &&
+    source !== null &&
+    'sourceId' in source &&
+    typeof source.sourceId === 'string' &&
+    SOURCE_ID.test(source.sourceId) &&
+    'blob' in source &&
+    source.blob instanceof Blob &&
+    source.blob.size <= 0xffff_ffff
+  );
+}
+
+function isRecordOperation(value: object & { action: unknown }): boolean {
   if (
     !('key' in value) ||
     typeof value.key !== 'string' ||
@@ -85,20 +92,12 @@ export function isCoreCustodyOperation(value: unknown): value is CoreCustodyOper
   ) {
     return false;
   }
-  const maxValueBytes = 32 * 1024 * 1024;
   return (
     value.action === 'read' ||
     value.action === 'clear' ||
     (value.action === 'write' &&
       'value' in value &&
       value.value instanceof Uint8Array &&
-      value.value.byteLength <= maxValueBytes) ||
-    (value.action === 'compareExchange' &&
-      'expected' in value &&
-      (value.expected === null ||
-        (value.expected instanceof Uint8Array && value.expected.byteLength <= maxValueBytes)) &&
-      'replacement' in value &&
-      value.replacement instanceof Uint8Array &&
-      value.replacement.byteLength <= maxValueBytes)
+      value.value.byteLength <= 32 * 1024 * 1024)
   );
 }

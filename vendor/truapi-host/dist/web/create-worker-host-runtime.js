@@ -17,6 +17,7 @@ let nextSessionChatIdentityKeyRequestId = 0;
 let nextDeviceStatementKeyRequestId = 0;
 let nextDeviceEncryptionKeyRequestId = 0;
 let nextProductSubtreePublicKeyRequestId = 0;
+let nextProductIdRequestId = 0;
 let nextSessionActivationRequestId = 0;
 let nextLocalIdentityRequestId = 0;
 let nextAllowanceSnapshotRequestId = 0;
@@ -27,8 +28,22 @@ function encodePermissionAuthorizationRequest(request) {
     return PermissionAuthorizationRequestCodec.enc(request);
 }
 const DEV_LOG_LEVEL_KEY = "truapi:logLevel";
+/**
+ * The global `localStorage`, when it is usable. Node 25 defines the global
+ * without a working `getItem` unless `--localstorage-file` is set, and a
+ * browser that blocks storage throws on access.
+ */
+function devStorage() {
+    try {
+        const storage = globalThis.localStorage;
+        return typeof storage?.getItem === "function" ? storage : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
 function readPersistedLogLevel() {
-    return globalThis.localStorage?.getItem(DEV_LOG_LEVEL_KEY) ?? null;
+    return devStorage()?.getItem(DEV_LOG_LEVEL_KEY) ?? null;
 }
 /**
  * Dial URL a dev build was compiled with, when it was given one. The default,
@@ -170,7 +185,7 @@ function reportDebuggerEnablement(e) {
         `build carries no VITE_TRUAPI_DEBUGGER_URL) on origin ${origin}`);
 }
 function persistLogLevel(level) {
-    globalThis.localStorage?.setItem(DEV_LOG_LEVEL_KEY, level);
+    devStorage()?.setItem(DEV_LOG_LEVEL_KEY, level);
 }
 let devLogLevelOverride = readPersistedLogLevel();
 const devGlobalTargets = new Set();
@@ -327,10 +342,7 @@ function handleCallbackRequest(state, msg) {
                     ? "Native Coinage wallet operation failed"
                     : NATIVE_CHAT_FILE_CALLBACKS[msg.name]
                         ? "Native Chat file operation failed"
-                        : msg.name === "mediaBackendCapabilities" ||
-                            msg.name === "mediaBackendCommand"
-                            ? "media backend failure"
-                            : errorMessage(err),
+                        : errorMessage(err),
             });
         }
         catch {
@@ -339,87 +351,39 @@ function handleCallbackRequest(state, msg) {
     });
 }
 function handleSubscriptionStart(state, msg) {
-    const privateMedia = msg.name === "mediaBackendEvents";
-    let closed = false;
-    let outstanding = 0;
-    let dispose;
-    const close = () => {
-        if (closed)
-            return;
-        closed = true;
-        state.subscriptionDisposers.delete(msg.subId);
-        state.mediaSubscriptionAcks.delete(msg.subId);
-        if (typeof dispose === "function") {
-            try {
-                dispose();
-            }
-            catch (error) {
-                throw privateMedia ? new Error("media backend failure") : error;
-            }
-        }
-    };
-    const sendError = (error) => {
-        if (state.disposed || closed)
-            return;
-        state.worker.postMessage({
-            kind: "subscriptionError",
-            subId: msg.subId,
-            error: privateMedia && error.reason !== "media event overflow"
-                ? "media backend failure"
-                : error.reason,
-        });
-        if (privateMedia) {
-            try {
-                close();
-            }
-            catch {
-                /* Private callback diagnostics are redacted. */
-            }
-        }
-    };
     const sendItem = (value) => {
-        if (state.disposed || closed)
+        if (state.disposed)
             return;
-        if (privateMedia && outstanding >= 128) {
-            sendError({ reason: "media event overflow" });
-            return;
-        }
-        if (privateMedia)
-            outstanding++;
         state.worker.postMessage({
             kind: "subscriptionItem",
             subId: msg.subId,
             value,
         });
     };
-    state.subscriptionDisposers.set(msg.subId, close);
-    if (privateMedia) {
-        state.mediaSubscriptionAcks.set(msg.subId, () => {
-            if (outstanding > 0)
-                outstanding--;
+    const sendError = (error) => {
+        if (state.disposed)
+            return;
+        state.worker.postMessage({
+            kind: "subscriptionError",
+            subId: msg.subId,
+            error: error.reason,
         });
-    }
+    };
+    let dispose = undefined;
     try {
         const callbacks = msg.coreId === undefined
             ? state.rawCallbacks
             : state.coreCallbacks.get(msg.coreId);
         if (!callbacks)
             throw new Error("Product callbacks are unavailable");
-        dispose = startRawSubscription(callbacks, msg.name, msg.args, sendItem, sendError);
-        // A host can publish synchronously during subscribe, including overflow.
-        if (closed && typeof dispose === "function")
-            dispose();
+        dispose = startRawSubscription(callbacks, msg.name, msg.payload, sendItem, sendError);
     }
     catch (err) {
-        sendError({
-            reason: privateMedia ? "media backend failure" : errorMessage(err),
-        });
-        try {
-            close();
-        }
-        catch {
-            /* Subscription startup has already failed. */
-        }
+        sendError({ reason: errorMessage(err) });
+        return;
+    }
+    if (typeof dispose === "function") {
+        state.subscriptionDisposers.set(msg.subId, dispose);
     }
 }
 function handleSubscriptionStop(state, msg) {
@@ -602,11 +566,11 @@ function rejectPendingRuntimeRequests(state, error) {
     rejectAll(state.pendingPermissionAuthorizationStatuses, error);
     rejectAll(state.pendingPermissionAuthorizationStatusBatches, error);
     rejectAll(state.pendingSetPermissionAuthorizationStatuses, error);
-    rejectAll(state.pendingPermissionAuthorizationRefreshes, error);
     rejectAll(state.pendingSessionChatIdentityKeys, error);
     rejectAll(state.pendingDeviceStatementKeys, error);
     rejectAll(state.pendingDeviceEncryptionKeys, error);
     rejectAll(state.pendingProductSubtreePublicKeys, error);
+    rejectAll(state.pendingProductIds, error);
     rejectAll(state.pendingActions, error);
     for (const renderId of [...state.renders.keys()]) {
         const sink = takeRender(state, renderId);
@@ -806,7 +770,6 @@ function teardown(state, error, fault) {
         }
     }
     state.subscriptionDisposers.clear();
-    state.mediaSubscriptionAcks.clear();
     for (const entry of state.chainConnections.values()) {
         entry.closed = true;
         try {
@@ -841,6 +804,19 @@ function teardown(state, error, fault) {
         setTimeout(() => state.worker.terminate(), 0);
     }
 }
+function optionalCapabilities(host, runtimeCallbacks) {
+    return {
+        chat: host.chat !== undefined,
+        permissionStatus: host.permissionStatus !== undefined,
+        pocket: host.pocket !== undefined,
+        profile: host.profile !== undefined,
+        game: host.game !== undefined,
+        contacts: host.contacts !== undefined,
+        scanner: host.scanner !== undefined,
+        identityBackend: host.identityBackend !== undefined,
+        coinageWallet: runtimeCallbacks.nativeCoinage !== undefined,
+    };
+}
 export function createWebWorkerPairingHostRuntime(worker, host, options) {
     // No role default: a host that asks for none must put exactly what it put
     // on the wire before the field existed, and the worker reads absent as
@@ -865,9 +841,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
         const state = {
             worker,
             role: options.role ?? "pairing",
-            networkSuffix: "networkSuffix" in options.hostConfig
-                ? options.hostConfig.networkSuffix
-                : undefined,
+            networkSuffix: undefined,
             identityAccountId: null,
             identityGeneration: 0,
             pendingAllowanceSnapshots: new Map(),
@@ -881,7 +855,6 @@ function createWebWorkerHostRuntime(worker, host, options) {
             disposePending: false,
             disposeGraceTimer: undefined,
             operationGraceMs: options.operationGraceMs ?? 30_000,
-            mediaSubscriptionAcks: new Map(),
             chainConnections: new Map(),
             chatFileExports: new Set(),
             disposeNativeChatFiles: () => browserFiles?.dispose(),
@@ -891,9 +864,9 @@ function createWebWorkerHostRuntime(worker, host, options) {
             pendingPermissionAuthorizationStatuses: new Map(),
             pendingPermissionAuthorizationStatusBatches: new Map(),
             pendingSetPermissionAuthorizationStatuses: new Map(),
-            pendingPermissionAuthorizationRefreshes: new Map(),
             pendingSessionChatIdentityKeys: new Map(),
             pendingProductSubtreePublicKeys: new Map(),
+            pendingProductIds: new Map(),
             pendingDeviceStatementKeys: new Map(),
             pendingDeviceEncryptionKeys: new Map(),
             pendingActions: new Map(),
@@ -917,7 +890,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
                 case "ready":
                     break;
                 case "coreReady":
-                    handleCoreReady(state, msg.coreId, runtime, msg.trustedRemotePermissions);
+                    handleCoreReady(state, msg.coreId, runtime);
                     break;
                 case "coreError":
                     handleCoreError(state, msg.coreId, msg.error);
@@ -985,11 +958,6 @@ function createWebWorkerHostRuntime(worker, host, options) {
                 case "setPermissionAuthorizationStatusResponse":
                     handleSetPermissionAuthorizationStatusResponse(state, msg);
                     break;
-                case "refreshPermissionAuthorizationResponse":
-                    settlePending(state.pendingPermissionAuthorizationRefreshes, msg.requestId, msg.ok
-                        ? { ok: true, value: undefined }
-                        : { ok: false, error: msg.error });
-                    break;
                 case "sessionChatIdentityKeyResponse":
                     handleSessionChatIdentityKeyResponse(state, msg);
                     break;
@@ -1001,6 +969,9 @@ function createWebWorkerHostRuntime(worker, host, options) {
                     break;
                 case "productSubtreePublicKeyResponse":
                     handleProductSubtreePublicKeyResponse(state, msg);
+                    break;
+                case "parseProductIdResponse":
+                    settlePending(state.pendingProductIds, msg.requestId, msg);
                     break;
                 case "workerDemandChanged":
                     // Teardown has already reported every worker unwanted, so a level
@@ -1061,9 +1032,6 @@ function createWebWorkerHostRuntime(worker, host, options) {
                 case "subscriptionStop":
                     handleSubscriptionStop(state, msg);
                     break;
-                case "mediaSubscriptionAck":
-                    state.mediaSubscriptionAcks.get(msg.subId)?.();
-                    break;
                 case "chainConnectStart":
                 case "hopConnectStart":
                     if (debugLoggingEnabled(state)) {
@@ -1121,25 +1089,13 @@ function createWebWorkerHostRuntime(worker, host, options) {
                     logLevel: devLogLevelOverride ?? options.logLevel ?? "off",
                     hostConfig: options.hostConfig,
                     role: options.role,
-                    capabilities: {
-                        chat: host.chat !== undefined,
-                        permissionStatus: host.permissionStatus !== undefined,
-                        pocket: host.pocket !== undefined,
-                        profile: host.profile !== undefined,
-                        identityBackend: host.identityBackend !== undefined,
-                        coinageWallet: callbacks.nativeCoinage !== undefined,
-                        game: host.game !== undefined,
-                        contacts: host.contacts !== undefined,
-                        media: typeof host.media?.mediaBackendCapabilities === "function" &&
-                            typeof host.media?.mediaBackendEvents === "function" &&
-                            typeof host.media?.mediaBackendCommand === "function",
-                        scanner: host.scanner !== undefined,
-                    },
+                    capabilities: optionalCapabilities(host, callbacks),
                     debuggerUrl: debuggerDial,
                 });
             }
             else if (msg.kind === "ready") {
                 state.coreWireSchemaHash = msg.schema;
+                state.networkSuffix = msg.networkSuffix;
                 cleanupInit();
                 worker.addEventListener("message", onMessage);
                 worker.addEventListener("error", onRuntimeError);
@@ -1150,6 +1106,11 @@ function createWebWorkerHostRuntime(worker, host, options) {
             }
             else if (msg.kind === "fatalError") {
                 failInit(new Error(`worker init reported error: ${msg.error}`));
+            }
+            else {
+                // Building the runtime reads core storage through the host, so the
+                // worker's requests are answered before it is ready.
+                onMessage(ev);
             }
         };
         const cleanupInit = () => {
@@ -1171,7 +1132,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
         worker.addEventListener("message", onInitMessage);
     });
 }
-function handleCoreReady(state, coreId, runtime, trustedRemotePermissions) {
+function handleCoreReady(state, coreId, runtime) {
     const pending = state.pendingCores.get(coreId);
     if (!pending || !runtime)
         return;
@@ -1179,7 +1140,6 @@ function handleCoreReady(state, coreId, runtime, trustedRemotePermissions) {
     const core = {
         coreId,
         productId: pending.productId,
-        trustedRemotePermissions,
         listeners: new Set(),
         closeListeners: new Set(),
         closedError: null,
@@ -1227,8 +1187,6 @@ function buildRuntime(state) {
             }
             return new Promise((resolve, reject) => {
                 const coreId = ++state.nextCoreId;
-                if (callbacks)
-                    state.coreCallbacks.set(coreId, createWasmRawCallbacks(callbacks));
                 state.pendingCores.set(coreId, {
                     productId: product.productId,
                     resolve,
@@ -1244,22 +1202,7 @@ function buildRuntime(state) {
                         ...(callbacks === undefined
                             ? {}
                             : {
-                                capabilities: {
-                                    chat: callbacks.chat !== undefined,
-                                    contacts: callbacks.contacts !== undefined,
-                                    permissionStatus: callbacks.permissionStatus !== undefined,
-                                    pocket: callbacks.pocket !== undefined,
-                                    profile: callbacks.profile !== undefined,
-                                    identityBackend: callbacks.identityBackend !== undefined,
-                                    coinageWallet: state.rawCallbacks.nativeCoinage !== undefined,
-                                    media: typeof callbacks.media?.mediaBackendCapabilities ===
-                                        "function" &&
-                                        typeof callbacks.media?.mediaBackendEvents ===
-                                            "function" &&
-                                        typeof callbacks.media?.mediaBackendCommand ===
-                                            "function",
-                                    game: callbacks.game !== undefined,
-                                },
+                                capabilities: optionalCapabilities(callbacks, state.rawCallbacks),
                             }),
                     });
                 }
@@ -1273,6 +1216,25 @@ function buildRuntime(state) {
         disconnectSession() {
             invalidateAllowanceIdentity(state);
             return sendWorkerRequest(state, state.pendingDisconnects, () => ++nextDisconnectRequestId, undefined, (requestId) => ({ kind: "disconnectSession", requestId }));
+        },
+        parseProductId(value) {
+            if (state.disposed)
+                return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+            return new Promise((resolve, reject) => {
+                const requestId = ++nextProductIdRequestId;
+                state.pendingProductIds.set(requestId, { resolve, reject });
+                try {
+                    state.worker.postMessage({
+                        kind: "parseProductId",
+                        requestId,
+                        value,
+                    });
+                }
+                catch (error) {
+                    state.pendingProductIds.delete(requestId);
+                    reject(error);
+                }
+            });
         },
         cancelPairing() {
             if (state.disposed)
@@ -1288,13 +1250,7 @@ function buildRuntime(state) {
             return sendWorkerRequest(state, state.pendingDeviceStatementKeys, () => ++nextDeviceStatementKeyRequestId, undefined, (requestId) => ({ kind: "getDeviceStatementKey", requestId }));
         },
         getDeviceEncryptionKey() {
-            // A key has no safe empty value: callers encrypt with what they get back,
-            // so a disposed runtime must fail rather than hand out a zero-length one.
-            // The check is synchronous with the send, so the fallback is unreachable.
-            if (state.disposed) {
-                return Promise.reject(new Error("worker host runtime is disposed"));
-            }
-            return sendWorkerRequest(state, state.pendingDeviceEncryptionKeys, () => ++nextDeviceEncryptionKeyRequestId, new Uint8Array(), (requestId) => ({ kind: "getDeviceEncryptionKey", requestId }));
+            return sendWorkerRequest(state, state.pendingDeviceEncryptionKeys, () => ++nextDeviceEncryptionKeyRequestId, undefined, (requestId) => ({ kind: "getDeviceEncryptionKey", requestId }));
         },
         getProductSubtreePublicKey(productId, timeoutMs) {
             return sendWorkerRequest(state, state.pendingProductSubtreePublicKeys, () => ++nextProductSubtreePublicKeyRequestId, undefined, (requestId) => ({
@@ -1410,6 +1366,9 @@ function buildRuntime(state) {
                 identityBackendBaseUrl,
             }), onProgress);
         },
+        clearProductState(productId) {
+            return sendSessionActivationRequest(state, (requestId) => ({ kind: "clearProductState", requestId, productId }), false);
+        },
         getPermissionAuthorizationStatus(productId, request) {
             return sendWorkerRequest(state, state.pendingPermissionAuthorizationStatuses, () => ++nextPermissionAuthorizationRequestId, "NotDetermined", (requestId) => ({
                 kind: "getPermissionAuthorizationStatus",
@@ -1427,26 +1386,12 @@ function buildRuntime(state) {
             }));
         },
         setPermissionAuthorizationStatus(productId, request, status) {
-            if (state.disposed) {
-                return Promise.reject(state.closedError ?? new Error("runtime disposed"));
-            }
             return sendWorkerRequest(state, state.pendingSetPermissionAuthorizationStatuses, () => ++nextPermissionAuthorizationRequestId, undefined, (requestId) => ({
                 kind: "setPermissionAuthorizationStatus",
                 productId,
                 requestId,
                 request: encodePermissionAuthorizationRequest(request),
                 status,
-            }));
-        },
-        refreshPermissionAuthorization(productId, request) {
-            if (state.disposed) {
-                return Promise.reject(state.closedError ?? new Error("runtime disposed"));
-            }
-            return sendWorkerRequest(state, state.pendingPermissionAuthorizationRefreshes, () => ++nextPermissionAuthorizationRequestId, undefined, (requestId) => ({
-                kind: "refreshPermissionAuthorization",
-                productId,
-                requestId,
-                request: encodePermissionAuthorizationRequest(request),
             }));
         },
         setLogLevel(level) {
@@ -1560,7 +1505,6 @@ function publishAction(state, core, kind, encode) {
 }
 function buildProvider(state, core, runtime) {
     const provider = {
-        trustedRemotePermissions: core.trustedRemotePermissions,
         postMessage(bytes) {
             if (state.disposed || core.disposed)
                 return;
@@ -1607,10 +1551,10 @@ function buildProvider(state, core, runtime) {
             return runtime.getDeviceStatementKey();
         },
         async getDeviceEncryptionKey() {
-            if (core.disposed) {
-                throw new Error("product connection is closed");
-            }
-            return bytesToHex(await runtime.getDeviceEncryptionKey());
+            if (core.disposed)
+                return undefined;
+            const key = await runtime.getDeviceEncryptionKey();
+            return key && bytesToHex(key);
         },
         async getProductSubtreePublicKey(productId, timeoutMs) {
             if (core.disposed)
@@ -1634,12 +1578,6 @@ function buildProvider(state, core, runtime) {
                 return Promise.reject(core.closedError ?? new Error("product connection is closed"));
             }
             return runtime.setPermissionAuthorizationStatus(core.productId, request, status);
-        },
-        refreshPermissionAuthorization(request) {
-            if (core.disposed) {
-                return Promise.reject(core.closedError ?? new Error("product connection is closed"));
-            }
-            return runtime.refreshPermissionAuthorization(core.productId, request);
         },
         setLogLevel(level) {
             if (core.disposed)
@@ -1669,7 +1607,7 @@ function buildProvider(state, core, runtime) {
             }
             const renderId = nextRenderId++;
             // No worker reference is taken here: the core holds the one an open
-            // render is worth and reports it through `workerDemandChanged`.
+            // render is worth and requests it through `requestWorkerTransition`.
             state.renders.set(renderId, {
                 coreId: core.coreId,
                 onUpdate: (node) => sink.onUpdate(node),

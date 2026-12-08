@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /** Host-only notification ownership, shared by the page and its service worker. */
-export interface NotificationScope {
+export type NotificationScope = {
   product: string;
   account: string;
   network: string;
   artifact: string;
-}
+};
 
-export interface NotificationRecord {
+export type NotificationRecord = {
   sequence: number;
   token: string;
   notificationId: number;
@@ -19,7 +19,7 @@ export interface NotificationRecord {
   expiresAt: number;
   activated: boolean;
   acknowledged: boolean;
-}
+};
 
 const STORE = 'notifications';
 const CAPACITY = 256;

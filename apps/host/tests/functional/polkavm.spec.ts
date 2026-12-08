@@ -1,20 +1,13 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Frame, type Locator, type Page } from '@playwright/test';
 import { CarReader } from '@ipld/car';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
-// Node-loaded specs use the side-effect-free contract, not the browser config barrel.
-import { SANDBOX_SCHEMA_VERSION } from '../../../../packages/config/src/host-sandbox-version.js';
-import {
-  archiveCar,
-  installRepeatedTruapiPortResponder,
-  installTruapiPortResponder,
-  type TestCar,
-} from './helpers/polkavm.js';
+import { archiveCar, mountPolkaVmFixture, type TestCar } from './helpers/polkavm.js';
 
 async function polkavmCar(): Promise<TestCar & { manifest: string }> {
   const fixture = join(import.meta.dirname, 'fixtures/polkavm');
@@ -114,12 +107,12 @@ async function waitForHostInitialization(page: Page): Promise<void> {
   await page.waitForFunction(() => performance.getEntriesByName('dotli:main:end').length > 0);
 }
 
-interface CapturedSentryEvent {
+type CapturedSentryEvent = {
   exception?: {
     values?: { value?: string }[];
   };
   tags?: Record<string, string>;
-}
+};
 
 function sentryEventsFromEnvelope(body: string): CapturedSentryEvent[] {
   const events: CapturedSentryEvent[] = [];
@@ -144,26 +137,15 @@ test('a verified PolkaVM package translates and renders in the sandbox', async (
       body: Buffer.from(fixture.bytes),
     });
   });
-  await page.goto('http://polkavm-fixture.localhost:5173/', {
+  await page.goto('http://polkavm-fixture.localhost:5173/dotli-network.js', {
     waitUntil: 'domcontentloaded',
   });
-  await waitForHostInitialization(page);
-  await installTruapiPortResponder(page);
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion }) => {
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-product';
-      iframe.style.width = '400px';
-      iframe.style.height = '400px';
-      iframe.style.border = '0';
-      iframe.src = `http://polkavm-fixture.app.localhost:5173/?cid=${cid}&v=${String(schemaVersion)}&chainBackend=rpc-gateway&network=paseo-next-v2&polkaVmEnabled=1&fullReset=1`;
-      const url = new URL(iframe.src);
-      url.searchParams.set('executableManifest', manifest);
-      iframe.src = url.toString();
-      document.body.replaceChildren(iframe);
-    },
-    { cid: fixture.cid, manifest: fixture.manifest, schemaVersion: SANDBOX_SCHEMA_VERSION },
-  );
+  await mountPolkaVmFixture(page, {
+    id: 'polkavm-product',
+    url: 'http://polkavm-fixture.app.localhost:5173/',
+    artifact: fixture,
+    style: 'width:400px;height:400px;border:0',
+  });
 
   const product = page.frameLocator('#polkavm-product');
   const canvas = product.locator('#dotli-polkavm-canvas');
@@ -234,14 +216,11 @@ test('a verified PolkaVM package translates and renders in the sandbox', async (
   });
   await expectCanvasFits(200, 400);
 
-  // The host-owned PolkaVM canvas retains its verified launch contract so a
-  // browser/frame reload restarts the same CID without relying on parent state.
+  // Reloading the same sandbox asks for its contract again and reuses the translated program.
   const productFrame = page.frames().find(frame => frame.url().includes('polkavm-fixture.app.localhost'));
   if (productFrame === undefined) {
     throw new Error('PolkaVM product frame did not mount');
   }
-  expect(new URL(productFrame.url()).searchParams.get('cid')).toBe(fixture.cid);
-  expect(new URL(productFrame.url()).searchParams.has('fullReset')).toBe(false);
   await Promise.all([
     page.waitForEvent('framenavigated', frame => frame === productFrame),
     productFrame.evaluate(() => {
@@ -332,19 +311,12 @@ ${worker}`,
     waitUntil: 'domcontentloaded',
   });
   await waitForHostInitialization(page);
-  await installTruapiPortResponder(page);
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion }) => {
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-sentry-product';
-      iframe.src = `http://polkavm-sentry.app.localhost:5173/?cid=${cid}&v=${String(schemaVersion)}&chainBackend=rpc-gateway&network=paseo-next-v2&polkaVmEnabled=1&fullReset=1`;
-      const url = new URL(iframe.src);
-      url.searchParams.set('executableManifest', manifest);
-      iframe.src = url.toString();
-      document.body.replaceChildren(iframe);
-    },
-    { cid: fixture.cid, manifest: fixture.manifest, schemaVersion: SANDBOX_SCHEMA_VERSION },
-  );
+  await mountPolkaVmFixture(page, {
+    id: 'polkavm-sentry-product',
+    url: 'http://polkavm-sentry.app.localhost:5173/',
+    artifact: fixture,
+    fullReset: true,
+  });
 
   const product = page.frameLocator('#polkavm-sentry-product');
   await expect(product.locator('.dotli-polkavm-menu')).toContainText(trapMessage);
@@ -380,33 +352,19 @@ test('a PolkaVM package starts only after the user enables the experimental runt
   });
   await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
   await waitForHostInitialization(page);
-  await installTruapiPortResponder(page);
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion }) => {
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-disabled-product';
-      iframe.src = `http://polkavm-disabled.app.localhost:5173/?cid=${cid}&v=${String(schemaVersion)}&chainBackend=rpc-gateway&network=paseo-next-v2&polkaVmEnabled=0`;
-      const url = new URL(iframe.src);
-      url.searchParams.set('executableManifest', manifest);
-      iframe.src = url.toString();
-      document.body.replaceChildren(iframe);
-    },
-    { cid: fixture.cid, manifest: fixture.manifest, schemaVersion: SANDBOX_SCHEMA_VERSION },
-  );
+  const frame = {
+    id: 'polkavm-disabled-product',
+    url: 'http://polkavm-disabled.app.localhost:5173/',
+    artifact: fixture,
+  };
+  await mountPolkaVmFixture(page, { ...frame, polkaVmEnabled: false });
 
   const product = page.frameLocator('#polkavm-disabled-product');
-  await expect(product.getByTestId('error-page-title')).toHaveText('Experimental PolkaVM apps are disabled');
-  await expect(product.getByTestId('error-page-detail')).toContainText('Enable PolkaVM apps in dot.li Settings');
+  await expect(product.getByTestId('error-page-title')).toHaveText("Couldn't open the app");
+  await expect(product.getByTestId('error-page-detail')).toHaveText('Allow native apps in Settings, then reload.');
   await expect(product.locator('#dotli-polkavm-canvas')).toHaveCount(0);
 
-  await page.locator('#polkavm-disabled-product').evaluate(element => {
-    if (!(element instanceof HTMLIFrameElement)) {
-      throw new Error('PolkaVM product frame is unavailable');
-    }
-    const url = new URL(element.src);
-    url.searchParams.set('polkaVmEnabled', '1');
-    element.src = url.toString();
-  });
+  await mountPolkaVmFixture(page, { ...frame, polkaVmEnabled: true });
   await expect(product.locator('#dotli-polkavm-canvas')).toHaveAttribute('data-polkavm-ready', 'true', {
     timeout: 30_000,
   });
@@ -433,27 +391,11 @@ test('a WebGPU PolkaVM package selects its web fallback without an adapter', asy
     waitUntil: 'domcontentloaded',
   });
   await waitForHostInitialization(page);
-  await installTruapiPortResponder(page);
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion }) => {
-      const url = new URL('http://polkavm-fallback.app.localhost:5173/');
-      url.searchParams.set('cid', cid);
-      url.searchParams.set('v', String(schemaVersion));
-      url.searchParams.set('chainBackend', 'rpc-gateway');
-      url.searchParams.set('network', 'paseo-next-v2');
-      url.searchParams.set('polkaVmEnabled', '1');
-      url.searchParams.set('executableManifest', manifest);
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-fallback-product';
-      iframe.src = url.toString();
-      document.body.replaceChildren(iframe);
-    },
-    {
-      cid: fixture.cid,
-      manifest: fixture.manifest,
-      schemaVersion: SANDBOX_SCHEMA_VERSION,
-    },
-  );
+  await mountPolkaVmFixture(page, {
+    id: 'polkavm-fallback-product',
+    url: 'http://polkavm-fallback.app.localhost:5173/',
+    artifact: fixture,
+  });
 
   const product = page.frameLocator('#polkavm-fallback-product');
   await expect(product.locator('#webgl-fallback')).toHaveText('WebGL fallback selected');
@@ -471,19 +413,11 @@ test('a PolkaVM package can bypass translation and use the interpreter', async (
   });
   await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
   await waitForHostInitialization(page);
-  await installTruapiPortResponder(page);
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion }) => {
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-interpreter-product';
-      iframe.src = `http://polkavm-fixture.app.localhost:5173/?cid=${cid}&v=${String(schemaVersion)}&chainBackend=rpc-gateway&network=paseo-next-v2&polkaVmEnabled=1&polkavmMode=interpreter`;
-      const url = new URL(iframe.src);
-      url.searchParams.set('executableManifest', manifest);
-      iframe.src = url.toString();
-      document.body.replaceChildren(iframe);
-    },
-    { cid: fixture.cid, manifest: fixture.manifest, schemaVersion: SANDBOX_SCHEMA_VERSION },
-  );
+  await mountPolkaVmFixture(page, {
+    id: 'polkavm-interpreter-product',
+    url: 'http://polkavm-fixture.app.localhost:5173/?polkavmMode=interpreter',
+    artifact: fixture,
+  });
 
   const canvas = page.frameLocator('#polkavm-interpreter-product').locator('#dotli-polkavm-canvas');
   await expect(canvas).toHaveAttribute('data-polkavm-ready', 'true', {
@@ -508,32 +442,24 @@ test('shows PolkaVM diagnostics inside the docked debug panel', async ({ page })
   await page.goto('http://polkavm-fixture.localhost:5173/?debug=true', {
     waitUntil: 'domcontentloaded',
   });
-  await installTruapiPortResponder(page);
 
   const panel = page.locator('#truapi-debug-panel');
   await expect(panel).toBeVisible();
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion }) => {
-      const app = document.querySelector('#app');
-      if (app === null) {
-        throw new Error('host app container is missing');
-      }
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-debug-product';
-      iframe.style.cssText = 'width:100%;height:100%;border:0';
-      iframe.src = `http://polkavm-fixture.app.localhost:5173/?cid=${cid}&v=${String(schemaVersion)}&chainBackend=rpc-gateway&network=paseo-next-v2&polkaVmEnabled=1&fullReset=1`;
-      const url = new URL(iframe.src);
-      url.searchParams.set('executableManifest', manifest);
-      iframe.src = url.toString();
-      app.replaceChildren(iframe);
-      window.dispatchEvent(
-        new CustomEvent('dotli:product-loaded', {
-          detail: { label: 'polkavm-fixture', productId: 'polkavm-fixture' },
-        }),
-      );
-    },
-    { cid: fixture.cid, manifest: fixture.manifest, schemaVersion: SANDBOX_SCHEMA_VERSION },
-  );
+  await mountPolkaVmFixture(page, {
+    id: 'polkavm-debug-product',
+    url: 'http://polkavm-fixture.app.localhost:5173/',
+    artifact: fixture,
+    style: 'width:100%;height:100%;border:0',
+    container: '#app',
+    fullReset: true,
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent('dotli:product-loaded', {
+        detail: { label: 'polkavm-fixture', productId: 'polkavm-fixture' },
+      }),
+    );
+  });
 
   const product = page.frameLocator('#polkavm-debug-product');
   const canvas = product.locator('#dotli-polkavm-canvas');
@@ -668,66 +594,14 @@ test('the canonical Doom App v2 artifact renders with exact manifest bytes', asy
         timeout: 60_000,
       })
       .toBe('activated');
-    await installTruapiPortResponder(page);
-    await page.evaluate(
-      ({ artifactCid, executableManifest, schemaVersion }) => {
-        const url = new URL(
-          `http://doom-v2.app.localhost:5173/?cid=${artifactCid}&v=${String(schemaVersion)}&chainBackend=rpc-gateway&network=paseo-next-v2&polkaVmEnabled=1`,
-        );
-        url.searchParams.set('executableManifest', executableManifest);
-        const iframe = document.createElement('iframe');
-        iframe.id = 'doom-v2-product';
-        iframe.src = url.toString();
-        document.body.replaceChildren(iframe);
-      },
-      {
-        artifactCid: cid,
-        executableManifest: manifest,
-        schemaVersion: SANDBOX_SCHEMA_VERSION,
-      },
-    );
+    await mountPolkaVmFixture(page, {
+      id: 'doom-v2-product',
+      url: 'http://doom-v2.app.localhost:5173/',
+      artifact: { cid, manifest },
+    });
 
     const canvas = page.frameLocator('#doom-v2-product').locator('#dotli-polkavm-canvas');
-    await expect(canvas).toHaveAttribute('data-polkavm-ready', 'true', {
-      timeout: 60_000,
-    });
-    await expect
-      .poll(async () => Number(await canvas.getAttribute('data-polkavm-frames')), {
-        timeout: 60_000,
-      })
-      .toBeGreaterThan(2);
-    await expect(canvas).toHaveAttribute('data-polkavm-backend', expectedV2Backend);
-    if (expectedV2Profile !== undefined) {
-      await expect(canvas).toHaveAttribute('data-polkavm-profile', expectedV2Profile);
-    }
-    if (expectedV2Profile === 'tri2d') {
-      await expect.poll(async () => Number(await canvas.getAttribute('data-polkavm-tri2d-draws'))).toBeGreaterThan(0);
-    } else if (expectedV2Profile === 'webgpu-raster' || expectedV2Profile === 'webgpu') {
-      await expect(canvas).toHaveAttribute('data-polkavm-gpu', 'ready');
-    }
-    if (expectedTruapi) {
-      await expect
-        .poll(async () => Number(await canvas.getAttribute('data-polkavm-host-frame-requests')))
-        .toBeGreaterThan(0);
-      await expect
-        .poll(async () => Number(await canvas.getAttribute('data-polkavm-host-frame-responses')))
-        .toBeGreaterThan(0);
-    }
-    if (expectedResize) {
-      const framesBeforeResize = Number(await canvas.getAttribute('data-polkavm-frames'));
-      await page.locator('#doom-v2-product').evaluate(iframe => {
-        iframe.style.width = '100vw';
-        iframe.style.height = '100vh';
-      });
-      await page.setViewportSize({ width: 960, height: 640 });
-      await expect
-        .poll(async () => Number(await canvas.getAttribute('data-polkavm-frames')))
-        .toBeGreaterThan(framesBeforeResize);
-      await expect(canvas).toHaveAttribute('data-polkavm-ready', 'true');
-      if (expectedV2Profile === 'webgpu-raster' || expectedV2Profile === 'webgpu') {
-        await expect(canvas).toHaveAttribute('data-polkavm-gpu', 'ready');
-      }
-    }
+    await assertDoomRendering(page, canvas);
     const framesBeforeInput = Number(await canvas.getAttribute('data-polkavm-frames'));
     await canvas.click({ position: { x: 160, y: 100 } });
     const productFrame = page.frames().find(frame => frame.url().includes('doom-v2.app.localhost'));
@@ -735,72 +609,10 @@ test('the canonical Doom App v2 artifact renders with exact manifest bytes', asy
       throw new Error('PolkaVM product frame did not mount');
     }
     if (expectedPointerLock) {
-      // Doom owns capture: enter a level before expecting the guest to arm it.
-      for (const key of ['Escape', 'Enter', 'Enter', 'Enter']) {
-        await page.keyboard.press(key);
-      }
-      await expect(canvas).toHaveAttribute('data-polkavm-pointer-capture-armed', 'true', { timeout: 60_000 });
-      await canvas.click({ position: { x: 160, y: 100 } });
-      await expect
-        .poll(async () => productFrame.evaluate(() => document.pointerLockElement?.id ?? null))
-        .toBe('dotli-polkavm-canvas');
-      await page.keyboard.press('Escape');
-      await expect.poll(async () => productFrame.evaluate(() => document.pointerLockElement?.id ?? null)).toBeNull();
-      await canvas.click({ position: { x: 160, y: 100 } });
-      await expect.poll(async () => productFrame.evaluate(() => document.pointerLockElement?.id ?? null)).toBeNull();
-      await page.keyboard.press('Escape');
-      await expect(canvas).toHaveAttribute('data-polkavm-pointer-capture-armed', 'true', { timeout: 60_000 });
-      await canvas.click({ position: { x: 160, y: 100 } });
-      await expect
-        .poll(async () => productFrame.evaluate(() => document.pointerLockElement?.id ?? null))
-        .toBe('dotli-polkavm-canvas');
+      await assertDoomPointerCapture(page, canvas, productFrame);
     }
     if (expectedMotion) {
-      if (expectedMotionSource === 'device') {
-        await productFrame.evaluate(() => {
-          window.dispatchEvent(
-            new DeviceMotionEvent('devicemotion', {
-              accelerationIncludingGravity: { x: 0, y: 0, z: 9.80665 },
-              rotationRate: { alpha: 0, beta: 0, gamma: 0 },
-            }),
-          );
-          window.dispatchEvent(
-            new DeviceMotionEvent('devicemotion', {
-              accelerationIncludingGravity: {
-                x: -9.80665 * 0.4,
-                y: 0,
-                z: 9,
-              },
-              rotationRate: { alpha: 0, beta: 0, gamma: 0 },
-            }),
-          );
-        });
-        await expect
-          .poll(async () =>
-            productFrame.evaluate(() => Number(Reflect.get(window, '__dotliMotionPermissionRequests') ?? 0)),
-          )
-          .toBeGreaterThan(0);
-      } else if (expectedPointerLock) {
-        await productFrame.evaluate(() => {
-          const target = document.querySelector('#dotli-polkavm-canvas');
-          if (!(target instanceof HTMLCanvasElement)) {
-            throw new Error('PolkaVM canvas is unavailable');
-          }
-          target.dispatchEvent(new PointerEvent('pointermove', { movementX: 1, movementY: 1 }));
-          target.dispatchEvent(new PointerEvent('pointermove', { movementX: 24, movementY: -12 }));
-        });
-      } else {
-        const bounds = await canvas.boundingBox();
-        if (bounds === null) {
-          throw new Error('PolkaVM canvas has no browser bounds');
-        }
-        await page.mouse.move(bounds.x + bounds.width / 3, bounds.y + bounds.height / 2);
-        await page.mouse.move(bounds.x + (bounds.width * 2) / 3, bounds.y + bounds.height / 2);
-      }
-      await expect
-        .poll(async () => Number(await canvas.getAttribute('data-polkavm-motion-samples')))
-        .toBeGreaterThan(0);
-      await expect(canvas).toHaveAttribute('data-polkavm-motion-source', expectedMotionSource);
+      await assertDoomMotion(page, canvas, { productFrame, expectedPointerLock });
     }
     for (const key of expectedInputKeys) {
       await page.keyboard.press(key);
@@ -809,20 +621,134 @@ test('the canonical Doom App v2 artifact renders with exact manifest bytes', asy
       .poll(async () => Number(await canvas.getAttribute('data-polkavm-frames')))
       .toBeGreaterThan(framesBeforeInput);
   } finally {
-    if (server.listening) {
-      const closed = Promise.withResolvers<undefined>();
-      server.close(error => {
-        if (error !== undefined) {
-          closed.reject(error);
-        } else {
-          closed.resolve(undefined);
-        }
-      });
-      server.closeAllConnections();
-      await closed.promise;
-    }
+    await closeDoomFixtureServer(server);
   }
 });
+
+async function closeDoomFixtureServer(server: Server): Promise<void> {
+  if (!server.listening) {
+    return;
+  }
+  const closed = Promise.withResolvers<undefined>();
+  server.close(error => {
+    if (error !== undefined) {
+      closed.reject(error);
+    } else {
+      closed.resolve(undefined);
+    }
+  });
+  server.closeAllConnections();
+  await closed.promise;
+}
+
+async function assertDoomRendering(page: Page, canvas: Locator): Promise<void> {
+  await expect(canvas).toHaveAttribute('data-polkavm-ready', 'true', {
+    timeout: 60_000,
+  });
+  await expect
+    .poll(async () => Number(await canvas.getAttribute('data-polkavm-frames')), {
+      timeout: 60_000,
+    })
+    .toBeGreaterThan(2);
+  await expect(canvas).toHaveAttribute('data-polkavm-backend', expectedV2Backend);
+  if (expectedV2Profile !== undefined) {
+    await expect(canvas).toHaveAttribute('data-polkavm-profile', expectedV2Profile);
+  }
+  const usesWebGpu = expectedV2Profile === 'webgpu-raster' || expectedV2Profile === 'webgpu';
+  if (expectedV2Profile === 'tri2d') {
+    await expect.poll(async () => Number(await canvas.getAttribute('data-polkavm-tri2d-draws'))).toBeGreaterThan(0);
+  } else if (usesWebGpu) {
+    await expect(canvas).toHaveAttribute('data-polkavm-gpu', 'ready');
+  }
+  if (expectedTruapi) {
+    await expect
+      .poll(async () => Number(await canvas.getAttribute('data-polkavm-host-frame-requests')))
+      .toBeGreaterThan(0);
+    await expect
+      .poll(async () => Number(await canvas.getAttribute('data-polkavm-host-frame-responses')))
+      .toBeGreaterThan(0);
+  }
+  if (expectedResize) {
+    const framesBeforeResize = Number(await canvas.getAttribute('data-polkavm-frames'));
+    await page.locator('#doom-v2-product').evaluate(iframe => {
+      iframe.style.width = '100vw';
+      iframe.style.height = '100vh';
+    });
+    await page.setViewportSize({ width: 960, height: 640 });
+    await expect
+      .poll(async () => Number(await canvas.getAttribute('data-polkavm-frames')))
+      .toBeGreaterThan(framesBeforeResize);
+    await expect(canvas).toHaveAttribute('data-polkavm-ready', 'true');
+    if (usesWebGpu) {
+      await expect(canvas).toHaveAttribute('data-polkavm-gpu', 'ready');
+    }
+  }
+}
+
+async function assertDoomPointerCapture(page: Page, canvas: Locator, productFrame: Frame): Promise<void> {
+  // Doom owns capture. Enter a level before expecting the guest to arm it.
+  for (const key of ['Escape', 'Enter', 'Enter', 'Enter']) {
+    await page.keyboard.press(key);
+  }
+  const pointerOwner = () => productFrame.evaluate(() => document.pointerLockElement?.id ?? null);
+  await expect(canvas).toHaveAttribute('data-polkavm-pointer-capture-armed', 'true', { timeout: 60_000 });
+  await canvas.click({ position: { x: 160, y: 100 } });
+  await expect.poll(pointerOwner).toBe('dotli-polkavm-canvas');
+  await page.keyboard.press('Escape');
+  await expect.poll(pointerOwner).toBeNull();
+  await canvas.click({ position: { x: 160, y: 100 } });
+  await expect.poll(pointerOwner).toBeNull();
+  await page.keyboard.press('Escape');
+  await expect(canvas).toHaveAttribute('data-polkavm-pointer-capture-armed', 'true', { timeout: 60_000 });
+  await canvas.click({ position: { x: 160, y: 100 } });
+  await expect.poll(pointerOwner).toBe('dotli-polkavm-canvas');
+}
+
+async function assertDoomMotion(
+  page: Page,
+  canvas: Locator,
+  { productFrame, expectedPointerLock }: { productFrame: Frame; expectedPointerLock: boolean },
+): Promise<void> {
+  if (expectedMotionSource === 'device') {
+    await productFrame.evaluate(() => {
+      window.dispatchEvent(
+        new DeviceMotionEvent('devicemotion', {
+          accelerationIncludingGravity: { x: 0, y: 0, z: 9.80665 },
+          rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+        }),
+      );
+      window.dispatchEvent(
+        new DeviceMotionEvent('devicemotion', {
+          accelerationIncludingGravity: { x: -9.80665 * 0.4, y: 0, z: 9 },
+          rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+        }),
+      );
+    });
+    await expect
+      .poll(async () =>
+        productFrame.evaluate(() => Number(Reflect.get(window, '__dotliMotionPermissionRequests') ?? 0)),
+      )
+      .toBeGreaterThan(0);
+  } else if (expectedPointerLock) {
+    await productFrame.evaluate(() => {
+      const target = document.querySelector('#dotli-polkavm-canvas');
+      if (!(target instanceof HTMLCanvasElement)) {
+        throw new Error('PolkaVM canvas is unavailable');
+      }
+      target.dispatchEvent(new PointerEvent('pointermove', { movementX: 1, movementY: 1 }));
+      target.dispatchEvent(new PointerEvent('pointermove', { movementX: 24, movementY: -12 }));
+    });
+  } else {
+    const bounds = await canvas.boundingBox();
+    if (bounds === null) {
+      throw new Error('PolkaVM canvas has no browser bounds');
+    }
+    await page.mouse.move(bounds.x + bounds.width / 3, bounds.y + bounds.height / 2);
+    await page.mouse.move(bounds.x + (bounds.width * 2) / 3, bounds.y + bounds.height / 2);
+  }
+  await expect.poll(async () => Number(await canvas.getAttribute('data-polkavm-motion-samples'))).toBeGreaterThan(0);
+  await expect(canvas).toHaveAttribute('data-polkavm-motion-source', expectedMotionSource);
+}
 
 test('touch and wheel gestures reach the guest without scrolling the host page', async ({ page }) => {
   const fixture = await polkavmCar();
@@ -835,7 +761,6 @@ test('touch and wheel gestures reach the guest without scrolling the host page',
   });
   await page.goto('http://polkavm-fixture.localhost:5173/', { waitUntil: 'domcontentloaded' });
   await waitForHostInitialization(page);
-  await installTruapiPortResponder(page);
   // Input records reach the guest through the runtime worker, so recording the
   // worker traffic is the only way to observe what the guest actually received.
   await page.addInitScript(() => {
@@ -853,19 +778,14 @@ test('touch and wheel gestures reach the guest without scrolling the host page',
       (post as (message: unknown, transfer?: unknown) => void).call(this, message, transfer);
     } as typeof Worker.prototype.postMessage;
   });
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion }) => {
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-product';
-      iframe.style.cssText = 'width:100%;height:100%;border:0';
-      iframe.src = `http://polkavm-fixture.app.localhost:5173/?cid=${cid}&v=${String(schemaVersion)}&chainBackend=rpc-gateway&network=paseo-next-v2&polkaVmEnabled=1&fullReset=1&polkavmMode=interpreter`;
-      const url = new URL(iframe.src);
-      url.searchParams.set('executableManifest', manifest);
-      iframe.src = url.toString();
-      (document.getElementById('app') ?? document.body).replaceChildren(iframe);
-    },
-    { cid: fixture.cid, manifest: fixture.manifest, schemaVersion: SANDBOX_SCHEMA_VERSION },
-  );
+  await mountPolkaVmFixture(page, {
+    id: 'polkavm-product',
+    url: 'http://polkavm-fixture.app.localhost:5173/?polkavmMode=interpreter',
+    artifact: fixture,
+    style: 'width:100%;height:100%;border:0',
+    container: '#app',
+    fullReset: true,
+  });
 
   const product = page.frameLocator('#polkavm-product');
   const canvas = product.locator('#dotli-polkavm-canvas');
@@ -973,29 +893,12 @@ test('a consented runtime-registered file restarts the same PolkaVM iframe', asy
   await page.goto(`http://polkavm-file.localhost:${port}/dotli-network.js`, {
     waitUntil: 'domcontentloaded',
   });
-  await installRepeatedTruapiPortResponder(page, `http://polkavm-file.app.localhost:${port}`);
-  await page.evaluate(
-    ({ cid, manifest, schemaVersion, port }) => {
-      const url = new URL(`http://polkavm-file.app.localhost:${port}/`);
-      url.searchParams.set('cid', cid);
-      url.searchParams.set('v', String(schemaVersion));
-      url.searchParams.set('chainBackend', 'rpc-gateway');
-      url.searchParams.set('network', 'paseo-next-v2');
-      url.searchParams.set('polkaVmEnabled', '1');
-      url.searchParams.set('executableManifest', manifest);
-      const iframe = document.createElement('iframe');
-      iframe.id = 'polkavm-file-product';
-      iframe.style.cssText = 'width:100vw;height:100vh;border:0';
-      document.body.replaceChildren(iframe);
-      iframe.src = url.toString();
-    },
-    {
-      cid: fixture.cid,
-      manifest: fixture.manifest,
-      schemaVersion: SANDBOX_SCHEMA_VERSION,
-      port,
-    },
-  );
+  await mountPolkaVmFixture(page, {
+    id: 'polkavm-file-product',
+    url: `http://polkavm-file.app.localhost:${port}/`,
+    artifact: fixture,
+    style: 'width:100vw;height:100vh;border:0',
+  });
 
   const product = page.frameLocator('#polkavm-file-product');
   const canvas = product.locator('#dotli-polkavm-canvas');

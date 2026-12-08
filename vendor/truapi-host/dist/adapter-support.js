@@ -5,13 +5,20 @@
 // and the chain-connection handle.
 import { hexToBytes } from "@parity/truapi/scale";
 import { errorMessage } from "./error.js";
-/** Optional Contacts UI stays unsupported rather than confirming an empty selection. */
+/** Missing Contacts UI is unsupported, not a confirmed empty result. */
 export function contactsHostAdapter(host) {
     if (host === undefined)
         return undefined;
+    if (typeof host.pickContact === "function" &&
+        typeof host.contactUsernames === "function" &&
+        typeof host.pickContacts === "function" &&
+        typeof host.placeContactLabels === "function")
+        return host;
     return {
         contacts: (lookup) => host.contacts(lookup),
         pickContact: (product) => host.pickContact?.(product) ?? Promise.resolve({ tag: "Unsupported" }),
+        contactUsernames: (product) => host.contactUsernames?.(product) ??
+            Promise.resolve({ tag: "Unsupported" }),
         pickContacts: (product, selection) => host.pickContacts?.(product, selection) ??
             Promise.resolve({ tag: "Unsupported" }),
         placeContactLabels: (product, placed) => host.placeContactLabels?.(product, placed) ?? Promise.resolve(false),
@@ -57,69 +64,49 @@ function toAsyncIterator(stream) {
  * callback streams where the Rust core owns cancellation but JS owns the
  * iterator and any transport cleanup behind `return()`.
  */
-function pumpIterator(iterator, onItem, label, onError, onComplete, privateMedia = false) {
+function pumpIterator(iterator, onItem, label, onError, onComplete) {
     let stopped = false;
-    const close = () => {
+    void (async () => {
+        try {
+            while (!stopped) {
+                const next = await iterator.next();
+                if (stopped || next.done)
+                    return;
+                onItem(next.value);
+            }
+        }
+        catch (err) {
+            if (!stopped) {
+                console.error(`[truapi host callbacks] ${label} failed`);
+                onError?.({ reason: errorMessage(err) });
+            }
+        }
+        finally {
+            if (!stopped)
+                onComplete?.();
+        }
+    })();
+    return () => {
         if (stopped)
             return;
         stopped = true;
         try {
             void Promise.resolve(iterator.return?.()).catch(() => {
-                if (!privateMedia)
-                    console.error(`[truapi host callbacks] ${label} cleanup failed`);
+                console.error(`[truapi host callbacks] ${label} cleanup failed`);
             });
         }
         catch {
-            if (!privateMedia)
-                console.error(`[truapi host callbacks] ${label} cleanup failed`);
+            console.error(`[truapi host callbacks] ${label} cleanup failed`);
         }
     };
-    void (async () => {
-        try {
-            while (!stopped) {
-                const next = await iterator.next();
-                if (stopped)
-                    return;
-                if (next.done) {
-                    if (privateMedia)
-                        onError?.({ reason: "media backend failure" });
-                    return;
-                }
-                onItem(next.value);
-            }
-        }
-        catch (err) {
-            if (stopped)
-                return;
-            if (!privateMedia)
-                console.error(`[truapi host callbacks] ${label} failed`);
-            const reason = privateMedia
-                ? errorMessage(err) === "media event overflow"
-                    ? "media event overflow"
-                    : "media backend failure"
-                : errorMessage(err);
-            onError?.({ reason });
-        }
-        finally {
-            if (!stopped) {
-                try {
-                    onComplete?.();
-                }
-                finally {
-                    close();
-                }
-            }
-        }
-    })();
-    return close;
 }
 /**
  * Drive a typed host stream of `Result` items into the core's `sendItem`
  * sink, unwrapping each `Result` (or throwing on its error). Returns a
  * disposer that stops iteration.
  */
-export function driveResultStream(stream, sendItem, sendError, privateMedia = false) {
-    return pumpIterator(toAsyncIterator(stream), (value) => sendItem(unwrapStreamResult(value)), "subscription", sendError, undefined, privateMedia);
+export function driveResultStream(stream, sendItem, sendError) {
+    return pumpIterator(toAsyncIterator(stream), (value) => sendItem(unwrapStreamResult(value)), "subscription", sendError);
 }
 /**
  * Bridge the typed `ChainProvider.connect` callback onto the raw
@@ -139,6 +126,25 @@ export const unavailableHopProvider = {
         throw new Error("HOP provider is unavailable");
     },
 };
+/** A basic delivery host is not a background receiver or activation owner. */
+export function notificationsHostAdapter(host) {
+    const unsupportedReceiving = async () => {
+        throw new Error("background receiving unsupported");
+    };
+    const unsupportedActivation = async () => {
+        throw new Error("notification activation is unsupported");
+    };
+    return {
+        pushNotification: (notification) => host.pushNotification(notification),
+        cancelNotification: async (id) => host.cancelNotification?.(id),
+        receiverAuthority: async (productId) => host.receiverAuthority?.(productId),
+        receiverConsent: (authority, watches) => host.receiverConsent?.(authority, watches) ?? unsupportedReceiving(),
+        receiverChanged: () => host.receiverChanged?.() ?? unsupportedReceiving(),
+        receiverCommand: async (productId, action, payload) => host.receiverCommand?.(productId, action, payload),
+        activationEvents: () => host.activationEvents?.() ?? unsupportedActivation(),
+        acknowledgeActivation: (request) => host.acknowledgeActivation?.(request) ?? unsupportedActivation(),
+    };
+}
 /** Native exceptions may contain bearer material; preserve only typed failure values. */
 export function coinageWalletHostAdapter(host) {
     if (host === undefined)
@@ -162,11 +168,9 @@ export function coinageWalletHostAdapter(host) {
     };
 }
 /**
- * A profile host built before `presentContactProfile` still shows a contact's
- * profile: without it, the contact's reference is presented as
- * `presentProfile` would. Empty-profile feedback requires the contact callback.
- * Missing avatar placement draws nothing, matching the Rust platform default;
- * resolving does not promise that any avatar was rendered.
+ * Older hosts can present a shared reference through `presentProfile`. Empty
+ * feedback needs the contact callback. Missing avatar placement draws nothing,
+ * like the Rust default; resolving does not promise that an avatar was drawn.
  */
 export function profileHostAdapter(host) {
     if (host === undefined)

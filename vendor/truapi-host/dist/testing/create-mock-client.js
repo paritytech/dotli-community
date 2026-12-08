@@ -16,6 +16,7 @@
 // boundary and the browser's origin checks; the fixture covers those.
 import { createClient, createMessagePortProvider, createTransport, } from "@parity/truapi";
 import { createMockHost, mockRuntimeConfig, } from "../web/create-mock-host.js";
+import { stackGenesisHashes } from "./networks.js";
 import { resolveAccount, } from "./dev-accounts.js";
 /**
  * Build a product client against a mock host and a real core.
@@ -33,12 +34,15 @@ export async function createMockClient(options = {}) {
     const glue = (await import(/* @vite-ignore */ wasmUrl));
     await glue.default();
     const { createWasmRawCallbacks } = await import("../generated/host-callbacks-adapter.js");
-    const host = createMockHost(options.mock);
     const { productId, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
-    const runtime = new glue.WasmSigningHostRuntime({
+    const host = createMockHost({
+        servedChains: stackGenesisHashes(hostConfig.testStack),
+        ...options.mock,
+    });
+    const runtime = await glue.WasmSigningHostRuntime.create({
         // Supplied outside the generated adapter, as the worker runtime does.
         ...createWasmRawCallbacks(host.callbacks),
-        workerDemandChanged: () => { },
+        requestWorkerTransition: () => { },
     }, hostConfig);
     const account = resolveAccount(options.account ?? "alice");
     await runtime.activateLocalSession(account.entropy);

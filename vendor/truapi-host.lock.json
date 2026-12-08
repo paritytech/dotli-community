@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
   "upstreamRepository": "https://github.com/paritytech/trinity-user-agents",
-  "upstreamBranch": "feat/media-on-jam-seity",
-  "upstreamRevision": "b0dacfb836f8487ee40021dbef32195d1f908007",
+  "upstreamBranch": "port/033/jam-peer-transport-on-seity",
+  "upstreamRevision": "61d690584e97d14d3beb11025721a1698e715424",
   "packages": {
     "vendor/truapi": {
       "name": "@parity/truapi",
-      "version": "0.25.0",
-      "sourceArchiveSha256": "9505eb2ba83ce885ea40e7737b466fb1958207b185baff97789e5423f3b60700",
-      "clientSha256": "3d7388308212c527aa1a62969a8dc3edb585d682690c65ad30862d4b9718bc97"
+      "version": "0.33.0",
+      "sourceArchiveSha256": "67c6f3b4ffc26b927124cd1d9cb728696e7704e91a1538f20a7fb000a241e956",
+      "clientSha256": "df55964b94090a94bb732b844c30e3c1d276cd69b40aca95f34f1777eaee13f9"
     },
     "vendor/truapi-host": {
       "name": "@parity/truapi-host",
-      "version": "0.25.0",
-      "sourceArchiveSha256": "30fe091dd6b06dc509c7da98734f491cd770af6095da007ca96dd63d56db61ba",
+      "version": "0.33.0",
+      "sourceArchiveSha256": "7028ff38cf6876cc9846f6dec3b141aa0b29360dda66f544c3826ef8ebac3df3",
       "dependencyOverride": "@parity/truapi=file:../truapi",
       "wasm": {
         "web": {
-          "sha256": "d11f37e28ef03ca88f8263c6c8551c4bb5e592531ab9e0af0957f3754418d8fd",
+          "sha256": "dc89af5c08b1785d55f8364b62ceee96e513b8eecfbc45f7601fb87de7c8796c",
           "features": ["runtime"]
         },
         "testing": {
-          "sha256": "64134dd1b0143ade72bd574c56a0df416e05881fd2ee1c8cce1938002461881a",
+          "sha256": "30b5a385363f6c75612c235a2cec182ce99d845c81df6715cf014765378a2db4",
           "features": ["wasm-signing-host", "test-host"]
         }
       }
     }
   },
-  "wasmUpstreamRevision": "b0dacfb836f8487ee40021dbef32195d1f908007",
-  "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/1217"
+  "wasmUpstreamRevision": "61d690584e97d14d3beb11025721a1698e715424",
+  "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/1011"
 }
