@@ -393,12 +393,12 @@ export interface InitOutput {
     readonly wasmproductruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmrenderersubscription_cancel: (a: number) => void;
     readonly wireSchemaHash: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_10317: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_10372: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_10336: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_10391: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_4571: (a: number, b: number, c: number) => void;
     readonly __wasm_bindgen_func_elem_4564: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4557: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4561: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_10185: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4568: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_10204: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

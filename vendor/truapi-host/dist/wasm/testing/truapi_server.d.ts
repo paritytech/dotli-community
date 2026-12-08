@@ -627,12 +627,12 @@ export interface InitOutput {
     readonly wasmsigninghostruntime_stackStatus: (a: number) => number;
     readonly wasmsigninghostruntime_workerExited: (a: number, b: number, c: number) => void;
     readonly wireSchemaHash: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_15076: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_15132: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_15095: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_15151: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_6638: (a: number, b: number, c: number) => void;
     readonly __wasm_bindgen_func_elem_6631: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_6624: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_6628: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_14943: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_6635: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_14962: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;
