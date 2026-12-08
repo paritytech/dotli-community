@@ -248,6 +248,7 @@ export function createCoreStorage({ shared, flag }: Params) {
   }
 
   return {
+    preparePermissions: slots.preparePermissions,
     /** Builds the slots one core reads and writes. Its clear drops only the session it last read or wrote. */
     createAdapters({ sessionInMemory = false, onStorageChanged }: CreateAdaptersParams = {}): CoreStorage {
       const session = sessionInMemory ? null : createSessionSlot();
@@ -289,7 +290,6 @@ export function createCoreStorage({ shared, flag }: Params) {
         },
       };
     },
-    preparePermissions: slots.preparePermissions,
     /**
      * Clears the saved session and its cached account only while the session is still `blob`, so a sign-in stored
      * since stays. Resolves whether it did. Rejects when the store refuses it.

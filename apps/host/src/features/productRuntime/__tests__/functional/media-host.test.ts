@@ -4,6 +4,7 @@
 // @vitest-environment-options {"settings":{"enableIframePageLoading":true,"navigation":{"disableChildFrameNavigation":true}}}
 
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { asProductId } from '@parity/truapi';
 import type * as TruapiHostWeb from '@parity/truapi-host/web';
 import {
   createMediaHost,
@@ -12,6 +13,7 @@ import {
   toMediaIceServers,
   type BrowserMediaHost,
 } from '../../media/createMediaHost.js';
+import { createDeferred } from '@dotli/shared';
 import { must } from '@dotli/shared/testing';
 import { createBlockingModalCoordinator } from '../../../../kit/createBlockingModalCoordinator.js';
 
@@ -83,7 +85,7 @@ let host: BrowserMediaHost | undefined;
 function mediaHost(iceServers?: readonly RTCIceServer[]): BackendOptions {
   host = createMediaHost({
     label: 'myapp',
-    productId: 'myapp.paseo',
+    productId: asProductId('myapp.paseo'),
     origin: 'https://myapp.media.example',
     coordinator: createBlockingModalCoordinator(),
     ...(iceServers === undefined ? {} : { iceServers }),
@@ -277,7 +279,7 @@ describe('Media TURN credentials', () => {
       const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
         const signal = must(init?.signal, 'TURN abort signal');
         if (phase === 'headers') {
-          const { promise, resolve, reject } = Promise.withResolvers<Response>();
+          const { promise, resolve, reject } = createDeferred<Response>();
           const onAbort = () => {
             clearTimeout(timer);
             reject(signal.reason);
@@ -314,7 +316,7 @@ describe('Media TURN credentials', () => {
       // Model the browser backend's existing optional wait at the provider
       // boundary: it races the result, never cancels the shared acquisition.
       let settled = false;
-      const directSetup = Promise.withResolvers<RTCIceServer[]>();
+      const directSetup = createDeferred<RTCIceServer[]>();
       setTimeout(() => {
         directSetup.resolve([]);
       }, 2_000);
@@ -350,7 +352,7 @@ describe('Media TURN credentials', () => {
       const fetchImpl = vi.fn<typeof fetch>().mockImplementationOnce((_input, init) => {
         const signal = must(init?.signal, 'TURN abort signal');
         if (phase === 'headers') {
-          const { promise, reject } = Promise.withResolvers<Response>();
+          const { promise, reject } = createDeferred<Response>();
           signal.addEventListener(
             'abort',
             () => {

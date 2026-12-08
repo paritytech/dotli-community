@@ -13,13 +13,14 @@ export const CALLBACK_NAMES = [
     "nativeCoinage",
     "contacts",
     "pickContact",
+    "contactUsernames",
     "readCoreStorage",
     "writeCoreStorage",
     "clearCoreStorage",
     "compareExchangeCoreStorage",
     "coreStorageChanged",
+    "transactionExtensionVersions",
     "featureSupported",
-    "supportedChains",
     "scheduleGameReminder",
     "cancelGameReminder",
     "allowedHopEndpoints",
@@ -46,6 +47,7 @@ export const CALLBACK_NAMES = [
     "read",
     "write",
     "clear",
+    "clearProduct",
     "scanCode",
     "confirmPermission",
     "confirmUserAction",
@@ -67,8 +69,8 @@ function rawCallbacks(bridge) {
         clearCoreStorage: (key) => bridge.callbackRequest("clearCoreStorage", [key]),
         compareExchangeCoreStorage: (key, expected, replacement, notifyOnSuccess) => bridge.callbackRequest("compareExchangeCoreStorage", [key, expected, replacement, notifyOnSuccess]),
         coreStorageChanged: (key) => void bridge.callbackRequest("coreStorageChanged", [key]).catch(() => { }),
+        transactionExtensionVersions: () => bridge.callbackRequest("transactionExtensionVersions", []),
         featureSupported: (request) => bridge.callbackRequest("featureSupported", [request]),
-        supportedChains: () => bridge.callbackRequest("supportedChains", []),
         allowedHopEndpoints: (bulletinGenesisHash) => bridge.callbackRequest("allowedHopEndpoints", [bulletinGenesisHash]),
         localizeTimestamps: (request) => bridge.callbackRequest("localizeTimestamps", [request]),
         pickChatFiles: (request) => bridge.callbackRequest("pickChatFiles", [request]),
@@ -88,6 +90,7 @@ function rawCallbacks(bridge) {
         read: (key) => bridge.callbackRequest("read", [key]),
         write: (key, value) => bridge.callbackRequest("write", [key, value]),
         clear: (key) => bridge.callbackRequest("clear", [key]),
+        clearProduct: (productId) => bridge.callbackRequest("clearProduct", [productId]),
         confirmPermission: (review) => bridge.callbackRequest("confirmPermission", [review]),
         confirmUserAction: (review) => bridge.callbackRequest("confirmUserAction", [review]),
     };
@@ -102,7 +105,7 @@ function subscriptionRawCallbacks(bridge) {
 }
 function chatRawCallbacks(bridge) {
     return {
-        createChatRoom: (product, request) => bridge.callbackRequest("createChatRoom", [product, request]),
+        createChatRoom: (product, roomId, request) => bridge.callbackRequest("createChatRoom", [product, roomId, request]),
         registerChatBot: (product, request) => bridge.callbackRequest("registerChatBot", [product, request]),
         postChatMessage: (product, request) => bridge.callbackRequest("postChatMessage", [product, request]),
         setChatRoomFooter: (product, request) => bridge.callbackRequest("setChatRoomFooter", [product, request]),
@@ -118,6 +121,7 @@ function contactsRawCallbacks(bridge) {
     return {
         contacts: (lookup) => bridge.callbackRequest("contacts", [lookup]),
         pickContact: (product) => bridge.callbackRequest("pickContact", [product]),
+        contactUsernames: (product) => bridge.callbackRequest("contactUsernames", [product]),
     };
 }
 function gameRawCallbacks(bridge) {

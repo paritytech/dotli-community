@@ -1,6 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { ProductId } from '@parity/truapi';
 import type {
   AuthState,
   CoreStorageKey,
@@ -247,7 +248,7 @@ export type BrowserMediaHost = {
   attach(frame: HTMLIFrameElement, mount: HTMLElement): void;
   callingSettings(): Promise<CallingPermissionSetting[]>;
   dispose(): void;
-  openWorker(productId: string): BrowserMediaHost | undefined;
+  openWorker(productId: ProductId): BrowserMediaHost | undefined;
 };
 
 export type MediaConnection = Pick<
@@ -398,7 +399,7 @@ let shellTurnIceServers: (() => Promise<RTCIceServer[]>) | undefined;
 /** Host-only adapter for an authenticated, cross-origin product execution. */
 export function createMediaHost(options: {
   label: string;
-  productId: string;
+  productId: ProductId;
   origin: string;
   coordinator: BlockingModalCoordinator;
   worker?: true;
@@ -804,7 +805,7 @@ export function createMediaHost(options: {
 }
 
 /** A worker has no display of its own; serve it only through its app's current protected container. */
-export function createWorkerMediaConnection(label: string, productId: string): MediaConnection {
+export function createWorkerMediaConnection(label: string, productId: ProductId): MediaConnection {
   let host: BrowserMediaHost | undefined;
   let provider: PermissionProvider | undefined;
   let auth: AuthState | undefined;

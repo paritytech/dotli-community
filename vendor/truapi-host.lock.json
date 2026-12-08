@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
   "upstreamRepository": "https://github.com/paritytech/trinity-user-agents",
-  "upstreamBranch": "feat/media-sessions",
-  "upstreamRevision": "e0fbf306dbc0343c6ea276d705b6d0a3ff56ef34",
+  "upstreamBranch": "port/033/media-sessions",
+  "upstreamRevision": "b0a37ebcac006a3e23bed69237e65467e3e2fb13",
   "packages": {
     "vendor/truapi": {
       "name": "@parity/truapi",
-      "version": "0.25.0",
-      "sourceArchiveSha256": "6378034896dcfd52d6e43e862adb0e403dcbb609dbd1e8f98e2483a5b58450ad",
-      "clientSha256": "62b4c7d555f2606f461c751abfd5c0926ceb2fbad68c37f35bc1de8d48641940"
+      "version": "0.33.0",
+      "sourceArchiveSha256": "c8ae439732e974a9f3664e62e46fac26db0c7075afb28917475e666f40119a8d",
+      "clientSha256": "b9e7161a45f78d2704f8f6adeea74a511c34aea368e0e4fd5ba2c4aa400e919a"
     },
     "vendor/truapi-host": {
       "name": "@parity/truapi-host",
-      "version": "0.25.0",
-      "sourceArchiveSha256": "85f937352f4876ad81bd346ea3f9da7369c3026d01ed46fe2f6846a141c7fb89",
+      "version": "0.33.0",
+      "sourceArchiveSha256": "0ce09217b7c928237f5478c2a5814f635c114f61ff34c83021563aafcdb403e0",
       "dependencyOverride": "@parity/truapi=file:../truapi",
       "wasm": {
         "web": {
-          "sha256": "0a770c411060bfef3019447f61ea8b9f8bbfc0bea74853f3aa3ef3ee8b1e873d",
+          "sha256": "8535164ab6f42e79767f2c7eaaff2104064ed4f66225d3ff6a99fc8f157a3368",
           "features": ["runtime"]
         },
         "testing": {
-          "sha256": "ae351d6f7a8e0b11dfa0d6d99c9082db6ecb46554985b58f99330f93a9521e6d",
+          "sha256": "1daff21a9f77d86dc9b95e56a0daf3f7c44e0d5c0b839b22ef9e7216f0d0f627",
           "features": ["wasm-signing-host", "test-host"]
         }
       }
     }
   },
-  "wasmUpstreamRevision": "e0fbf306dbc0343c6ea276d705b6d0a3ff56ef34",
+  "wasmUpstreamRevision": "b0a37ebcac006a3e23bed69237e65467e3e2fb13",
   "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/1258"
 }

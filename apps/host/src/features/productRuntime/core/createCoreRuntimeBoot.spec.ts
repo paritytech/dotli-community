@@ -81,6 +81,7 @@ function createHarness({ reads = [] }: Params = {}) {
   } as unknown as LocalWalletChat;
   const params: CoreRuntimeBootParams = {
     readWallet: () => Promise.resolve(pending.length > 1 ? (pending.shift() ?? null) : (pending[0] ?? null)),
+    preparePermissions: () => Promise.resolve(),
     loadHostRuntime: () =>
       Promise.resolve({
         createWebWorkerPairingHostRuntime: create,
@@ -88,7 +89,6 @@ function createHarness({ reads = [] }: Params = {}) {
         HostWorker: FakeHostWorker as unknown as new () => Worker,
       }),
     loadStack: () => Promise.resolve(STACK),
-    preparePermissions: () => Promise.resolve(),
     createCallbacks(options) {
       callbackOptions.push(options);
       // An opaque stand-in the boot only passes through to the runtime factory.
@@ -113,13 +113,20 @@ function createHarness({ reads = [] }: Params = {}) {
 }
 
 describe('core runtime boot', () => {
-  it.each([null, WALLET])('As a user, denied permission storage cannot start a core', async wallet => {
+  it.each([null, WALLET])('does not construct a runtime if permission migration fails (wallet: %j)', async wallet => {
     const { params, create, bootLocalWalletCore } = createHarness({ reads: [wallet] });
-    params.preparePermissions = () => Promise.reject(new Error('Permission storage denied'));
-    await expect(createCoreRuntimeBoot(params)(context)).rejects.toThrow('Permission storage denied');
+    const failure = new DOMException('Storage access blocked.', 'SecurityError');
+    const prepared = createDeferred<undefined>();
+    params.preparePermissions = () => prepared.promise;
+
+    const boot = createCoreRuntimeBoot(params)(context);
+    prepared.reject(failure);
+
+    await expect(boot).rejects.toBe(failure);
     expect(create).not.toHaveBeenCalled();
     expect(bootLocalWalletCore).not.toHaveBeenCalled();
   });
+
   it('As a Polkadot App user, I boot the pairing host on the web worker and it keeps my paired session', async () => {
     // Given a boot with no stored wallet
     const { params, create, callbackOptions, bootLocalWalletCore, pairing } = createHarness({ reads: [null] });

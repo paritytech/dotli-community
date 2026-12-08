@@ -52,6 +52,7 @@ export type BootedCoreRuntime = {
 export type CoreRuntimeBootParams = {
   /** The local wallet the page boots on, or null to boot the pairing host. Never rejects. */
   readWallet: () => Promise<LocalWalletBoot | null>;
+  /** Migrates deployed permissions before either runtime starts. Rejects when permission storage fails. */
   preparePermissions: () => Promise<void>;
   /** Loads the published host runtime. Rejects when it fails to load. */
   loadHostRuntime: () => Promise<{
@@ -159,8 +160,8 @@ export function createCoreRuntimeBoot({
         }
       };
     }
-    // The wallet read, the host chunk and the stack load in parallel, so a Polkadot App boot waits on whichever is
-    // slowest. The worker wrapper fetches its worker script only when constructed, so local mode pays nothing for it.
+    // Boot waits for the slowest prerequisite. The worker script is fetched only when its wrapper is constructed,
+    // so local mode does not download it.
     const [wallet, { createWebWorkerPairingHostRuntime, HostWorker }, stack] = await Promise.all([
       readWallet(),
       loadHostRuntime(),
