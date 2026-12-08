@@ -4,6 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { sign, verify } from '@scure/sr25519';
+import { ss58Address } from '@polkadot-labs/hdkd-helpers';
 import initCore, {
   deriveProductAccountPublicKey,
   deriveProductSubtreePublicKey,
@@ -32,7 +33,7 @@ function scaleIndex(index: number): Uint8Array {
 const ENTROPY = new Uint8Array(32).fill(0xab);
 
 describe('local wallet keys', () => {
-  it('derive the product accounts and identity account the core derives', async () => {
+  it('derives the product accounts the core derives', async () => {
     await loadCore();
     for (const productId of ['uid.paseo', 'uid.testnet', 'chat.paseo']) {
       const subtree = deriveProductSubtreePublicKey(ENTROPY, productId);
@@ -41,9 +42,15 @@ describe('local wallet keys', () => {
         deriveProductAccountPublicKey(subtree, scaleIndex(3)),
       );
     }
-    expect(identityKeypair(ENTROPY, 'paseo').publicKey).toEqual(
-      deriveProductAccountPublicKey(deriveProductSubtreePublicKey(ENTROPY, 'uid.paseo'), scaleIndex(0)),
-    );
+  });
+
+  it.each([
+    ['paseo', '5CM1iRJQs1fceofARxxpvmUbaS7kU3WtKPj5QS6ihwWWtYBG'],
+    ['testnet', '5DWk4cZyixLSTtudEUVjKYmJb5cjAjj5Vq7QpQSGaurN3FNf'],
+  ])('derives the core identity account for %s', (suffix, address) => {
+    // Vectors from the core's identity_account_follows_the_network_suffix test.
+    const keys = identityKeypair(new Uint8Array(16).fill(0xab), suffix);
+    expect(ss58Address(keys.publicKey, 42)).toBe(address);
   });
 
   it('sign in the substrate context with the derived key', () => {

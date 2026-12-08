@@ -17,7 +17,6 @@ export type Sr25519Pair = {
 
 const CHAIN_CODE_BYTES = 32;
 const PRODUCT_JUNCTION = 'product';
-const IDENTITY_LABEL = 'uid';
 const INDEX_MAGIC = blake2b(new TextEncoder().encode('product-account-index'), { dkLen: 32 }).subarray(0, 28);
 
 function pair(secretKey: Uint8Array): Sr25519Pair {
@@ -86,7 +85,12 @@ export function productAccountKeypair(entropy: Uint8Array, productId: string, in
   return pair(HDKD.secretSoft(subtree.secretKey, indexBytes(index)));
 }
 
-/** The network's public identity account, `uid.<suffix>` at index 0: the account usernames are recorded for. */
+/** The RFC-0028 personhood product also owns the network's ring-VRF identity domain. */
+export function personhoodProductId(networkSuffix: string): string {
+  return `peopl.${networkSuffix}`;
+}
+
+/** Account 0 of the personhood product owns the usernames in TrUAPI 0.33. */
 export function identityKeypair(entropy: Uint8Array, networkSuffix: string): Sr25519Pair {
-  return productAccountKeypair(entropy, `${IDENTITY_LABEL}.${networkSuffix}`, 0);
+  return productAccountKeypair(entropy, personhoodProductId(networkSuffix));
 }

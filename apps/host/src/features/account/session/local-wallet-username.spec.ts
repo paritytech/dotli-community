@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { base64 } from '@scure/base';
 import { verify } from '@scure/sr25519';
+import { ss58Decode } from '@polkadot-labs/hdkd-helpers';
 import { bytesToHex, hexToBytes } from '@parity/truapi/scale';
 import initVerifiable, { member } from 'dotli:truapi-verifiable';
 import { getActiveServicesConfig } from '@dotli/config';
@@ -13,8 +14,11 @@ import { identityKeypair, indexBytes, junctionChainCode } from './local-wallet-k
 import { checkUsernameAvailability, liteRegistrationBody, parseAvailability } from './local-wallet-username.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 
-const ENTROPY = new Uint8Array(32).fill(0xab);
+const ENTROPY = new Uint8Array(16).fill(0xab);
 const SUFFIX = 'paseo';
+// Paseo vector from the core's identity_account_follows_the_network_suffix test.
+const CORE_ADDRESS = '5CM1iRJQs1fceofARxxpvmUbaS7kU3WtKPj5QS6ihwWWtYBG';
+const [CORE_IDENTITY] = ss58Decode(CORE_ADDRESS);
 const KEYS = identityKeypair(ENTROPY, SUFFIX);
 const VERIFIER = new Uint8Array(32).fill(0x11);
 function text(value: string): Uint8Array {
@@ -58,7 +62,7 @@ describe('lite username availability', () => {
     });
 
     // When
-    const result = await checkUsernameAvailability(ENTROPY, bytesToHex(KEYS.publicKey), 'alicex');
+    const result = await checkUsernameAvailability(ENTROPY, bytesToHex(CORE_IDENTITY), 'alicex');
 
     // Then
     expect(result).toEqual({ status: 'available', digits: [7] });
@@ -69,9 +73,9 @@ describe('lite username availability', () => {
       `${base}/usernames/available?version=v1`,
     ]);
     const auth = calls[1]?.init.headers as Record<string, string>;
-    expect(base64.decode(auth['Auth-ClientId'] ?? '')).toEqual(KEYS.publicKey);
-    const signed = sha256(new Uint8Array([...text('challenge-bytes'), ...KEYS.publicKey, ...sha256(text('{}'))]));
-    expect(verify(signed, base64.decode(auth['Auth-ClientProof'] ?? ''), KEYS.publicKey)).toBe(true);
+    expect(base64.decode(auth['Auth-ClientId'] ?? '')).toEqual(CORE_IDENTITY);
+    const signed = sha256(new Uint8Array([...text('challenge-bytes'), ...CORE_IDENTITY, ...sha256(text('{}'))]));
+    expect(verify(signed, base64.decode(auth['Auth-ClientProof'] ?? ''), CORE_IDENTITY)).toBe(true);
     expect(calls[2]?.init.body).toBe('{"usernames":["alicex"]}');
     expect((calls[2]?.init.headers as Record<string, string>)['Authorization']).toBe('Bearer tok');
     expect(calls.every(call => call.init.credentials === 'omit' && call.init.redirect === 'error')).toBe(true);
@@ -114,8 +118,8 @@ describe('lite registration body', () => {
     expect(body['ringVrfKey']).toBe(bytesToHex(ringVrfKey));
     expect(hexToBytes(body['proofOfOwnership'] as string)).toHaveLength(64);
 
-    const proofMessage = new Uint8Array([...text('pop:people-lite:register using'), ...KEYS.publicKey, ...ringVrfKey]);
-    expect(verify(proofMessage, hexToBytes(body['candidateSignature'] as string), KEYS.publicKey)).toBe(true);
+    const proofMessage = new Uint8Array([...text('pop:people-lite:register using'), ...CORE_IDENTITY, ...ringVrfKey]);
+    expect(verify(proofMessage, hexToBytes(body['candidateSignature'] as string), CORE_IDENTITY)).toBe(true);
 
     const identifierKey = hexToBytes(body['identifierKey'] as string);
     expect(identifierKey).toHaveLength(65);
@@ -123,8 +127,8 @@ describe('lite registration body', () => {
     expect(identifierKey.subarray(33)).toEqual(new Uint8Array(32));
 
     // SCALE (account, verifier, identifier key, username, None)
-    const consumer = new Uint8Array([...KEYS.publicKey, ...VERIFIER, ...identifierKey, 6 << 2, ...text('alicex'), 0]);
-    expect(verify(consumer, hexToBytes(body['consumerRegistrationSignature'] as string), KEYS.publicKey)).toBe(true);
+    const consumer = new Uint8Array([...CORE_IDENTITY, ...VERIFIER, ...identifierKey, 6 << 2, ...text('alicex'), 0]);
+    expect(verify(consumer, hexToBytes(body['consumerRegistrationSignature'] as string), CORE_IDENTITY)).toBe(true);
 
     // SCALE (prefix, candidate, attester, username, chat key, None, signed_at)
     const signedAt = new Uint8Array(8);
@@ -132,7 +136,7 @@ describe('lite registration body', () => {
     const reservation = new Uint8Array([
       25 << 2,
       ...text('pop:dotns-gateway:reserve'),
-      ...KEYS.publicKey,
+      ...CORE_IDENTITY,
       ...VERIFIER,
       6 << 2,
       ...text('alicex'),
@@ -142,9 +146,9 @@ describe('lite registration body', () => {
       0,
       ...signedAt,
     ]);
-    expect(verify(reservation, hexToBytes(body.dotns.signature), KEYS.publicKey)).toBe(true);
+    expect(verify(reservation, hexToBytes(body.dotns.signature), CORE_IDENTITY)).toBe(true);
     expect(body.dotns.signedAt).toBe(1_749_573_123);
     expect(body['username']).toBe('alicex');
-    expect(typeof body['candidateAccountId']).toBe('string');
+    expect(body['candidateAccountId']).toBe(CORE_ADDRESS);
   });
 });
