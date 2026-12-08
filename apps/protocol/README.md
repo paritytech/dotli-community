@@ -75,11 +75,13 @@ The page entry composes the source, which is grouped by runtime responsibility:
 - The worker also drops the lend once it lets go of the port the lender handed it over on. It lets go of a port when the
   heartbeat releases it or its tab closes it, and of every port when the worker stops. Whichever end comes first drops
   the lend, and the other does nothing.
-- A tab with no certificate steps out of the election, so the next tab tries. A tab whose link to the worker ends stops
-  lending. A tab whose page freezes withdraws from the election, since a frozen tab cannot lend, and stands again once
-  its page resumes.
+- A tab whose stand fails, whose dialer has no certificate or whose lend ended frees the election lock, so the next tab
+  tries, and stands again after a wait. The wait starts at 5 s and doubles up to 5 min while attempts fail in a row,
+  with no limit on the attempts. Only the end of the tab's link to the worker takes it out of the election for good. A
+  tab whose page freezes withdraws from the election, since a frozen tab cannot lend, and stands again once its page
+  resumes.
 - The worker tells the lender on the lend's port whenever it drops a lend, such as one whose lock it cannot watch. The
-  lender then stops, closes the port and steps out of the election, so the next tab lends.
+  lender then stops, closes the port and frees the election lock, so the next tab lends.
 
 **Trap:** the worker core may read only the fixed services config. The runtime network config never reaches a worker
 that serves every tab. Lint enforces it.

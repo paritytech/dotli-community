@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type { WebRtcLenderModule } from '@dotli/chains';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { createDeferred } from '@dotli/shared';
+import { createManualTimers } from '@dotli/shared/testing';
 
 import {
   toElectionLockName,
@@ -18,6 +19,7 @@ import { lendWebRtcToWorker } from './lendWebRtcToWorker.js';
 const WORKER_URL = 'https://protocol.example/assets/protocolSharedWorker-abc123.js';
 const ELECTION_LOCK = toElectionLockName('previewnet', WORKER_URL);
 const LENDER_ID = 'lender-1';
+const FIRST_RETRY_MS = 5_000;
 
 type LenderModule = Pick<WebRtcLenderModule, 'createWebRtcLender'>;
 
@@ -58,36 +60,114 @@ describe('lendWebRtcToWorker', () => {
     expect(tab.locks.held()).toEqual([]);
   });
 
-  it('As a tab elected lender whose lend the worker ends, I free both locks so the next tab can lend', async () => {
+  it('As a tab elected lender whose lend the worker ends, I free both locks so the next tab can lend, and lend again after 5 s', async () => {
     // Given a tab that lends
     const tab = startTab({ certificateSha256: new Uint8Array([1]) });
     await tab.posted;
 
-    // When the worker ends its lend
+    // When the worker ends its lend, and then 5 s pass
     tab.endLend();
-    await tab.done;
+    await flushTasks();
+    const heldMeanwhile = tab.locks.held();
+    await tab.timers.advance(FIRST_RETRY_MS);
+    await tab.postedAt(1);
 
-    // Then the next tab can be elected
-    expect(tab.locks.held()).toEqual([]);
+    // Then the next tab could be elected meanwhile, and it lends on a new lender
+    expect(heldMeanwhile).toEqual([]);
+    expect(tab.loads).toBe(2);
   });
 
-  it('As a tab whose dialer has no certificate, I step down so the next tab can lend', async () => {
+  it('As a tab whose dialer has no certificate, I free the election lock so the next tab can lend, and stand again after 5 s', async () => {
     // Given a tab whose dialer has no certificate
     const tab = startTab({ certificateSha256: null });
 
-    // When it is elected
-    await tab.done;
+    // When it is elected, and then 5 s pass
+    await flushTasks();
+    const heldMeanwhile = tab.locks.held();
+    await tab.timers.advance(FIRST_RETRY_MS);
 
-    // Then it lent nothing, and the election lock is free
+    // Then it lent nothing, the election lock was free meanwhile, and it loaded a lender again
     expect(tab.lends).toEqual([]);
+    expect(heldMeanwhile).toEqual([]);
+    expect(tab.loads).toBe(2);
+  });
+
+  it('As a tab whose attempts keep failing, I wait 5 s before the next and twice as long each time, up to 5 min', async () => {
+    // Given a tab whose dialer has no certificate, whose first attempt failed
+    const tab = startTab({ certificateSha256: null });
+    await flushTasks();
+
+    // When each wait passes but for its last millisecond, and then the last millisecond passes
+    const loadsByWait: [number, number][] = [];
+    for (const wait of [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000]) {
+      const before = tab.loads;
+      await tab.timers.advance(wait - 1);
+      const early = tab.loads - before;
+      await tab.timers.advance(1);
+      loadsByWait.push([early, tab.loads - before]);
+    }
+
+    // Then each attempt came only once its whole wait passed
+    expect(loadsByWait).toEqual(Array.from({ length: 8 }, () => [0, 1]));
+  });
+
+  it('As a tab whose lend ended after failed attempts, I stand again after 5 s rather than after the grown wait', async () => {
+    // Given a tab whose first two attempts had no certificate, and whose third lends
+    const tab = startTab({ certificateSha256: [null, null, new Uint8Array([1])] });
+    await flushTasks();
+    await tab.timers.advance(5_000);
+    await tab.timers.advance(10_000);
+    await tab.posted;
+
+    // When the worker ends its lend, and then 5 s pass
+    tab.endLend();
+    await flushTasks();
+    await tab.timers.advance(FIRST_RETRY_MS);
+    await tab.postedAt(1);
+
+    // Then it lends on its fourth lender
+    expect(tab.loads).toBe(4);
+  });
+
+  it('As a tab waiting to try again whose page freezes, I do not try while frozen and stand again once my page resumes', async () => {
+    // Given a tab whose first attempt had no certificate
+    const tab = startTab({ certificateSha256: null });
+    await flushTasks();
+
+    // When its page freezes, its wait passes, and then its page resumes
+    tab.freeze();
+    await tab.timers.advance(FIRST_RETRY_MS);
+    const loadsWhileFrozen = tab.loads;
+    tab.resume();
+    await flushTasks();
+
+    // Then it tried only once its page resumed
+    expect(loadsWhileFrozen).toBe(1);
+    expect(tab.loads).toBe(2);
+  });
+
+  it('As a tab waiting to try again whose link to the worker ends, I leave the election and never try again', async () => {
+    // Given a tab whose first attempt had no certificate
+    const tab = startTab({ certificateSha256: null });
+    await flushTasks();
+
+    // When its link to the worker ends, and then its wait passes
+    tab.endLink();
+    await tab.done;
+    await tab.timers.advance(FIRST_RETRY_MS);
+
+    // Then it loaded no lender again, and holds no lock
+    expect(tab.loads).toBe(1);
     expect(tab.locks.held()).toEqual([]);
   });
 
   it('As a tab out of the election, I stop hearing my link to the worker', async () => {
-    // Given a tab whose dialer has no certificate
-    const tab = startTab({ certificateSha256: null });
+    // Given a tab that lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
 
-    // When it steps down
+    // When its link to the worker ends
+    tab.endLink();
     await tab.done;
 
     // Then it no longer listens for its link's end
@@ -110,20 +190,27 @@ describe('lendWebRtcToWorker', () => {
     expect(reports.exceptions).toEqual([]);
   });
 
-  it('As a tab whose lender chunk fails to load, I count it as expected and step down so the next tab can lend', async () => {
+  it('As a tab whose lender chunk fails to load, I count each attempt as expected and free the election lock so the next tab can lend', async () => {
     // Given a tab whose lender chunk fails to load
     const failure = new TypeError('Failed to fetch dynamically imported module');
     const metrics = bindRecordingSentry({ onFinished: onTestFinished });
     const tab = startTab({ certificateSha256: null, loadFailure: failure });
     const reports = recordReports({ onFinished: onTestFinished });
 
-    // When it is elected
-    await tab.done;
+    // When it is elected, and then elected again after its wait
+    await flushTasks();
+    await tab.timers.advance(FIRST_RETRY_MS);
 
-    // Then the failure is counted as expected under the lend's count, and the election lock is free
-    expect(reports.expected).toMatchObject([{ step: 'load_lender', error: failure }]);
+    // Then each failure is counted as expected under the lend's count, and the election lock is free
+    expect(reports.expected).toMatchObject([
+      { step: 'load_lender', error: failure },
+      { step: 'load_lender', error: failure },
+    ]);
     expect(reports.exceptions).toEqual([]);
-    expect(metrics.counted('webrtc.lend')).toEqual([{ outcome: 'error', reason: 'load_lender' }]);
+    expect(metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'error', reason: 'load_lender' },
+      { outcome: 'error', reason: 'load_lender' },
+    ]);
     expect(tab.locks.held()).toEqual([]);
   });
 
@@ -135,7 +222,7 @@ describe('lendWebRtcToWorker', () => {
     const reports = recordReports({ onFinished: onTestFinished });
 
     // When it is elected
-    await tab.done;
+    await flushTasks();
 
     // Then the failure is reported as a defect under the lend's count, and the next tab can be elected
     expect(reports.exceptions).toMatchObject([{ step: 'lend', error: failure }]);
@@ -221,7 +308,7 @@ describe('lendWebRtcToWorker', () => {
     expect(tab.lends.map(lend => lend.withdrawn)).toEqual([false]);
   });
 
-  it('As a tab whose lend the worker ended just before my page froze, I do not stand again on resume', async () => {
+  it('As a tab whose lend the worker ended just before my page froze, I stand again once my page resumes', async () => {
     // Given a tab that lends, and another tab whose election comes as the lend ends, as the page freezes
     const tab = startTab({ certificateSha256: new Uint8Array([1]) });
     await tab.posted;
@@ -235,8 +322,8 @@ describe('lendWebRtcToWorker', () => {
     tab.resume();
     await flushTasks();
 
-    // Then it loaded no new lender
-    expect(tab.loads).toBe(1);
+    // Then it loaded a new lender
+    expect(tab.loads).toBe(2);
   });
 
   it('As a tab whose link to the worker ends while my page is frozen, I do not stand again on resume', async () => {
@@ -387,8 +474,8 @@ describe('lendWebRtcToWorker', () => {
 });
 
 type StartTabParams = {
-  /** What the tab's dialer resolves its certificate with. */
-  certificateSha256: Uint8Array | null;
+  /** What the tab's dialer resolves its certificate with, or each lender's in turn, the last one for every later one. */
+  certificateSha256: Uint8Array | null | (Uint8Array | null)[];
   /** Another tab holds the election lock until the case releases it. */
   electionHeldByAnother?: boolean;
   /** What loading the lender rejects with. */
@@ -413,6 +500,7 @@ function startTab({
   abortError,
 }: StartTabParams) {
   const locks = createFakeLocks(abortError);
+  const timers = createManualTimers();
   const releaseOther = electionHeldByAnother ? locks.occupy(ELECTION_LOCK) : () => undefined;
   const page = new EventTarget();
   const posts: Posted[] = [];
@@ -426,12 +514,15 @@ function startTab({
 
   const lenderModule: LenderModule = {
     createWebRtcLender: () => {
+      const certificate = Array.isArray(certificateSha256)
+        ? (certificateSha256[Math.min(lenders, certificateSha256.length - 1)] ?? null)
+        : certificateSha256;
       lenders += 1;
       certifying.resolve(undefined);
       return {
         certificateSha256: (async () => {
           await certificateMade;
-          return certificateSha256;
+          return certificate;
         })(),
         lend: (port, { signal }) => {
           if (lendFailure !== undefined) {
@@ -503,10 +594,12 @@ function startTab({
       return lenderModule;
     },
     createLenderId: () => LENDER_ID,
+    timers,
   });
 
   return {
     locks,
+    timers,
     lends,
     /** How many listeners hear the link's end. */
     get linkWatchers() {
@@ -530,7 +623,7 @@ function startTab({
     loading: loading.promise,
     /** Settles once the tab first makes its lender, whose certificate it then waits for. */
     certifying: certifying.promise,
-    /** Settles once the tab is out of the election. */
+    /** Settles once the tab is out of the election, which only the end of its link takes it out of. */
     done,
     releaseOther,
     /** Ends the tab's lend as the worker does. */
