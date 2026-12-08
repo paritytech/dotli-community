@@ -4,7 +4,7 @@
 // The Web Worker's side of one VM: it waits for the page's ports, starts the VM when the page asks, pipes the byte
 // wire, sends the VM's output up, and lets the VM's fetch reach only the hosts the page allows.
 
-import { serializeError, toError } from '@dotli/shared';
+import { parseUrl, serializeError, toError } from '@dotli/shared';
 import { createPortProvider, createTransport, domain, err, ok, type CallError, type Sink } from '@dotli/transport';
 import type { ResultPayload } from 'scale-ts';
 
@@ -136,7 +136,7 @@ function servePorts({ control, wire, fetch, crypto, signal }: ServePortsParams):
   }
 
   async function fetchAllowed({ method, url, headers, body, signal: requestSignal }: HostFetchRequest) {
-    const target = URL.canParse(url) ? new URL(url) : null;
+    const target = parseUrl(url);
     if (target === null || (target.protocol !== 'http:' && target.protocol !== 'https:')) {
       throw new TypeError(`Only an absolute http or https URL may be fetched, not '${url}'`);
     }

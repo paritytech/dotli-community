@@ -1,6 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { parseUrl } from '@dotli/shared';
 import { getHostPlace } from './getHostPlace.js';
 import { getLocalRoot } from './getLocalRoot.js';
 
@@ -14,10 +15,11 @@ type Params = {
  * under a local root that a build of kind `dev` trusts, which then stands for `baseDomain`.
  */
 export function isSiteOrigin(origin: string, baseDomain: string, { dev = import.meta.env.DEV }: Params = {}): boolean {
-  if (!URL.canParse(origin)) {
+  const url = parseUrl(origin);
+  if (url === null) {
     return false;
   }
-  const { hostname, protocol } = new URL(origin);
+  const { hostname, protocol } = url;
   const root = getLocalRoot(hostname, { dev });
   if (root === null && protocol !== 'https:') {
     return false;
