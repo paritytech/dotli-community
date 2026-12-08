@@ -6,7 +6,12 @@ import type { WebRtcLenderModule } from '@dotli/chains';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { createDeferred } from '@dotli/shared';
 
-import { toElectionLockName, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import {
+  toElectionLockName,
+  toLenderLockName,
+  WEBRTC_LEND_ASK,
+  type WebRtcLendHandOver,
+} from '../kit/webRtcLendHandOver.js';
 import type { WorkerEnd } from './watchWorkerStatus.js';
 import { lendWebRtcToWorker } from './lendWebRtcToWorker.js';
 
@@ -300,6 +305,85 @@ describe('lendWebRtcToWorker', () => {
     // Then it reported nothing
     expect(reports.exceptions).toEqual([]);
   });
+
+  it('As a tab waiting to lend whose worker asks for a lend, I take the election lock by force and lend', async () => {
+    // Given a tab that waits while another tab holds the election lock
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
+    await flushTasks();
+
+    // When the worker asks it for a lend
+    tab.ask();
+    const { heldLocks } = await tab.posted;
+
+    // Then it lends while it holds the election lock
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([false]);
+    expect(heldLocks).toEqual([ELECTION_LOCK, toLenderLockName(LENDER_ID)]);
+  });
+
+  it('As a tab that took the election lock by force, I stop lending and free both locks once my page freezes', async () => {
+    // Given a tab that took the election lock by force and lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
+    await flushTasks();
+    tab.ask();
+    await tab.posted;
+
+    // When its page freezes
+    tab.freeze();
+    await flushTasks();
+
+    // Then its lend was withdrawn, and it holds no lock
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true]);
+    expect(tab.locks.held()).toEqual([]);
+  });
+
+  it("As a tab elected lender, I ignore the worker's ask and keep lending", async () => {
+    // Given a tab that lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+
+    // When the worker asks it for a lend
+    tab.ask();
+    await flushTasks();
+
+    // Then it lends on its first lender
+    expect(tab.loads).toBe(1);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([false]);
+  });
+
+  it("As a tab waiting to lend whose page is frozen, I ignore the worker's ask", async () => {
+    // Given a frozen tab that waited while another tab holds the election lock
+    const tab = startTab({ certificateSha256: new Uint8Array([1]), electionHeldByAnother: true });
+    await flushTasks();
+    tab.freeze();
+    await flushTasks();
+
+    // When the worker asks it for a lend
+    tab.ask();
+    await flushTasks();
+
+    // Then it loaded nothing, and only the other tab holds the election lock
+    expect(tab.loads).toBe(0);
+    expect(tab.locks.held()).toEqual([ELECTION_LOCK]);
+  });
+
+  it('As a tab elected lender whose lock another tab takes by force, I stop lending, report nothing and lend again once it is free', async () => {
+    // Given a tab that lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    const reports = recordReports({ onFinished: onTestFinished });
+
+    // When another tab takes the election lock by force, and then lets it go
+    const thief = tab.locks.steal(ELECTION_LOCK);
+    await flushTasks();
+    const heldWhileStolen = tab.locks.held();
+    thief.release();
+    await tab.postedAt(1);
+
+    // Then its first lend was withdrawn and its lender lock freed, it lends again, and it reported nothing
+    expect(heldWhileStolen).toEqual([ELECTION_LOCK]);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true, false]);
+    expect(reports.exceptions).toEqual([]);
+  });
 });
 
 type StartTabParams = {
@@ -376,6 +460,8 @@ function startTab({
     },
   };
 
+  const workerMessages = new EventTarget();
+
   const done = lendWebRtcToWorker({
     locks: locks.manager,
     workerPort: {
@@ -383,6 +469,17 @@ function startTab({
         const post = { handOver, transfer, heldLocks: locks.held() };
         waitForPost(posts.length).resolve(post);
         posts.push(post);
+      },
+      addEventListener: (type, listener, options) => {
+        workerMessages.addEventListener(
+          type,
+          event => {
+            if (event instanceof MessageEvent) {
+              listener(event);
+            }
+          },
+          options,
+        );
       },
     },
     workerStatus: {
@@ -456,6 +553,10 @@ function startTab({
     resume() {
       page.dispatchEvent(new Event('resume'));
     },
+    /** Posts the worker's ask for a lend on the tab's worker port. */
+    ask() {
+      workerMessages.dispatchEvent(new MessageEvent('message', { data: WEBRTC_LEND_ASK }));
+    },
   };
 
   function waitForPost(index: number) {
@@ -473,10 +574,12 @@ function flushTasks(): Promise<void> {
 
 /**
  * Web Locks of one origin, granted in request order, where a holder keeps its lock until its callback settles. An
- * aborted request rejects with `abortError()` when given, else with the signal's reason.
+ * aborted request rejects with `abortError()` when given, else with the signal's reason. A steal is granted at once,
+ * and rejects the holder's request with an `AbortError` while its callback runs on.
  */
 function createFakeLocks(abortError?: () => unknown) {
-  const held = new Set<string>();
+  // The holder of each held name, which a steal rejects.
+  const holders = new Map<string, { stolen: (error: unknown) => void }>();
   const waiting = new Map<string, (() => void)[]>();
 
   const request = (
@@ -488,15 +591,24 @@ function createFakeLocks(abortError?: () => unknown) {
       typeof optionsOrCallback === 'function' ? [{}, optionsOrCallback] : [optionsOrCallback, maybeCallback];
     return new Promise((resolve, reject) => {
       const grant = () => {
-        held.add(name);
+        const holder = { stolen: reject };
+        holders.set(name, holder);
         Promise.resolve()
           .then(callback)
           .finally(() => {
-            free(name);
+            // A holder whose lock was stolen no longer holds it as its callback ends.
+            if (holders.get(name) === holder) {
+              free(name);
+            }
           })
           .then(resolve, reject);
       };
-      if (!held.has(name)) {
+      if (options.steal === true) {
+        holders.get(name)?.stolen(new DOMException('The lock was stolen.', 'AbortError'));
+        grant();
+        return;
+      }
+      if (!holders.has(name)) {
         grant();
         return;
       }
@@ -518,19 +630,32 @@ function createFakeLocks(abortError?: () => unknown) {
   };
 
   function free(name: string): void {
-    held.delete(name);
+    holders.delete(name);
     waiting.get(name)?.shift()?.();
   }
 
   return {
     manager: { request: request as LockManager['request'] },
     /** The names held now, in the order they were taken. */
-    held: () => [...held],
+    held: () => [...holders.keys()],
     /** Holds `name` for another tab, and returns its release. */
     occupy(name: string): () => void {
-      held.add(name);
+      const holder = { stolen: () => undefined };
+      holders.set(name, holder);
       return () => {
-        free(name);
+        if (holders.get(name) === holder) {
+          free(name);
+        }
+      };
+    },
+    /** Takes `name` by force for another tab, which holds it until it releases it. */
+    steal(name: string): { release: () => void } {
+      const released = createDeferred<undefined>();
+      void request(name, { steal: true }, () => released.promise);
+      return {
+        release: () => {
+          released.resolve(undefined);
+        },
       };
     },
     /** Requests `name` for another tab, which holds it once granted until the case ends. */
