@@ -64,6 +64,7 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          PRODUCT_SENTRY_DSNS: ${{ secrets.PRODUCT_SENTRY_DSNS }}
 
   # The site under the new config, checked by this commit's suite.
   live:

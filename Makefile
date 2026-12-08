@@ -45,6 +45,24 @@ _sentry_hostpath := $(lastword $(subst @, ,$(SENTRY_DSN)))
 SENTRY_INGEST    := $(firstword $(subst /, ,$(_sentry_hostpath)))
 SENTRY_PROJECT   := $(lastword  $(subst /, ,$(_sentry_hostpath)))
 
+# Products whose reports the app origin tunnels at /t/<project-id>: their DSNs, space-separated, shaped like SENTRY_DSN
+# and all on one ingest host. The projects become one regex alternation, since an nginx location cannot read a variable,
+# and a map from each project to its DSN's public key, the one key the tunnel forwards with. A list that does not yield
+# one host, numeric project ids and one hex key per project stops the render (_require-product-sentry), rather than a
+# tunnel to nowhere.
+PRODUCT_SENTRY_DSNS ?=
+_product_sentry_id  = $(lastword $(subst /, ,$(lastword $(subst @, ,$(1)))))
+_product_sentry_key = $(firstword $(subst @, ,$(lastword $(subst //, ,$(1)))))
+_product_sentry_hostpaths := $(foreach dsn,$(PRODUCT_SENTRY_DSNS),$(lastword $(subst @, ,$(dsn))))
+_product_sentry_ids       := $(sort $(foreach dsn,$(PRODUCT_SENTRY_DSNS),$(call _product_sentry_id,$(dsn))))
+_product_sentry_keys      := $(sort $(foreach dsn,$(PRODUCT_SENTRY_DSNS),$(call _product_sentry_key,$(dsn))))
+_product_sentry_pairs     := $(sort $(foreach dsn,$(PRODUCT_SENTRY_DSNS),$(call _product_sentry_id,$(dsn)):$(call _product_sentry_key,$(dsn))))
+PRODUCT_SENTRY_INGEST     := $(sort $(foreach path,$(_product_sentry_hostpaths),$(firstword $(subst /, ,$(path)))))
+PRODUCT_SENTRY_PROJECTS   := $(subst $() ,|,$(_product_sentry_ids))
+PRODUCT_SENTRY_KEYS       := $(foreach pair,$(_product_sentry_pairs),$(subst :, ,$(pair));)
+_nondigits = $(subst 0,,$(subst 1,,$(subst 2,,$(subst 3,,$(subst 4,,$(subst 5,,$(subst 6,,$(subst 7,,$(subst 8,,$(subst 9,,$(1)))))))))))
+_nonhex    = $(subst a,,$(subst b,,$(subst c,,$(subst d,,$(subst e,,$(subst f,,$(call _nondigits,$(1))))))))
+
 ENV ?= paseo
 
 # Checked out as truapi/hosts/dotli, local builds use the checked-out TrUAPI packages.
@@ -55,7 +73,7 @@ TRUAPI_HOST_LOCAL_PACKAGE := $(TRUAPI_REPO)/js/packages/truapi-host/package.json
 # The brotli module is split across two packages on noble, both auto-loaded. curl and ca-certificates back certbot.
 APT_PACKAGES := nginx libnginx-mod-http-brotli-filter libnginx-mod-http-brotli-static certbot python3-certbot-dns-cloudflare rsync ufw curl ca-certificates
 
-.PHONY: build build-prod link-truapi-local provision provision-prereqs provision-firewall provision-cloudflare-creds provision-cert provision-renewal renew-cert deploy ci-deploy deploy-nginx render-nginx _require-env _require-env-name
+.PHONY: build build-prod link-truapi-local provision provision-prereqs provision-firewall provision-cloudflare-creds provision-cert provision-renewal renew-cert deploy ci-deploy deploy-nginx render-nginx _require-env _require-env-name _require-product-sentry
 
 build: link-truapi-local
 	npm run build
@@ -132,24 +150,28 @@ _nginx_render = DOMAIN='$(SITE_$(ENV))' WEBROOT='$(DEPLOY_PATH_$(ENV))' \
 	RL='$(if $(filter $(ENV),$(RATE_LIMITED_ENVS)),,$(_hash))' \
 	SENTRY='$(if $(SENTRY_DSN),,$(_hash))' \
 	SENTRY_INGEST='$(SENTRY_INGEST)' SENTRY_PROJECT='$(SENTRY_PROJECT)' \
-	envsubst '$$DOMAIN $$WEBROOT $$ZONE $$RL $$SENTRY $$SENTRY_INGEST $$SENTRY_PROJECT' < nginx/nginx.conf.template
+	PRODUCT_SENTRY='$(if $(PRODUCT_SENTRY_DSNS),,$(_hash))' \
+	PRODUCT_SENTRY_INGEST='$(PRODUCT_SENTRY_INGEST)' PRODUCT_SENTRY_PROJECTS='$(PRODUCT_SENTRY_PROJECTS)' \
+	PRODUCT_SENTRY_KEYS='$(PRODUCT_SENTRY_KEYS)' \
+	envsubst '$$DOMAIN $$WEBROOT $$ZONE $$RL $$SENTRY $$SENTRY_INGEST $$SENTRY_PROJECT $$PRODUCT_SENTRY $$PRODUCT_SENTRY_INGEST $$PRODUCT_SENTRY_PROJECTS $$PRODUCT_SENTRY_KEYS' < nginx/nginx.conf.template
 
 # Warns on stderr, since render-nginx pipes stdout. Envs without Sentry are legitimate, a silently dead tunnel is not.
 _sentry_warn = @test -n "$(SENTRY_DSN)" || \
 	echo "WARNING: SENTRY_DSN not set. Rendering with the Sentry tunnel (/t) disabled." >&2
 
 # Prints the rendered nginx config for ENV, with no remote changes.
-render-nginx: _require-env-name
+render-nginx: _require-env-name _require-product-sentry
 	@command -v envsubst >/dev/null || { echo "render-nginx needs 'envsubst' (gettext). Install: brew install gettext / apt-get install gettext-base"; exit 1; }
 	$(_sentry_warn)
 	@$(_nginx_render)
 
-deploy-nginx: _require-env
+# The render is not echoed: the product keys it carries would reach the Actions log, which masks only whole secrets.
+deploy-nginx: _require-env _require-product-sentry
 	@command -v envsubst >/dev/null || { echo "deploy-nginx needs 'envsubst' (gettext). Install: brew install gettext / apt-get install gettext-base"; exit 1; }
 	$(_sentry_warn)
 	$(eval REMOTE_TARGET := $(or $(REMOTE),$(REMOTE_FOR_$(ENV))))
 	$(eval SITE := $(SITE_$(ENV)))
-	$(_nginx_render) > /tmp/$(SITE).nginx
+	@$(_nginx_render) > /tmp/$(SITE).nginx
 	rsync -avz --delete $(if $(SENTRY_DSN),,--exclude=dotli-sentry-tunnel.conf --delete-excluded) nginx/snippets/ $(REMOTE_TARGET):/tmp/dotli-nginx-snippets/
 	scp /tmp/$(SITE).nginx $(REMOTE_TARGET):/tmp/$(SITE).nginx
 	ssh $(REMOTE_TARGET) 'sudo install -d -m 0755 /etc/nginx/snippets && sudo rsync -av /tmp/dotli-nginx-snippets/ /etc/nginx/snippets/ && sudo cp /tmp/$(SITE).nginx /etc/nginx/sites-available/$(SITE) && sudo ln -sf /etc/nginx/sites-available/$(SITE) /etc/nginx/sites-enabled/$(SITE) && sudo nginx -t && sudo systemctl reload nginx'
@@ -173,6 +195,27 @@ ci-deploy:
 _require-env-name:
 	@test -n "$(ENV)" || (echo "ENV not set. Use ENV=<$(subst $() ,|,$(VALID_ENVS))>"; exit 1)
 	@test -n "$(DEPLOY_PATH_$(ENV))" || (echo "Unknown ENV: $(ENV). Valid: $(VALID_ENVS)"; exit 1)
+
+# Only the nginx targets run it, so a PRODUCT_SENTRY_DSNS it cannot read never stops another target. The key is not
+# echoed: a legacy DSN carries a secret beside it.
+_require-product-sentry:
+ifneq ($(strip $(PRODUCT_SENTRY_DSNS)),)
+ifneq ($(words $(PRODUCT_SENTRY_INGEST)),1)
+	$(error PRODUCT_SENTRY_DSNS must all be on one ingest host, not: $(PRODUCT_SENTRY_INGEST))
+endif
+ifneq ($(findstring :,$(PRODUCT_SENTRY_INGEST))$(if $(findstring .,$(PRODUCT_SENTRY_INGEST)),,none),)
+	$(error PRODUCT_SENTRY_DSNS gives no ingest host: shape each like https://<key>@<ingest-host>/<project-id>)
+endif
+ifneq ($(strip $(foreach id,$(_product_sentry_ids),$(call _nondigits,$(id)))),)
+	$(error PRODUCT_SENTRY_DSNS gives project ids that are not numbers: $(_product_sentry_ids))
+endif
+ifneq ($(strip $(foreach key,$(_product_sentry_keys),$(call _nonhex,$(key)))),)
+	$(error PRODUCT_SENTRY_DSNS gives a key that is not a public key: shape each like https://<key>@<ingest-host>/<project-id>)
+endif
+ifneq ($(words $(_product_sentry_pairs)),$(words $(_product_sentry_ids)))
+	$(error PRODUCT_SENTRY_DSNS gives one project two keys: $(_product_sentry_ids))
+endif
+endif
 
 _require-env: _require-env-name
 	@test -n "$(or $(REMOTE),$(REMOTE_FOR_$(ENV)))" || (echo "No deploy target for ENV=$(ENV). Set REMOTE_PRD/REMOTE_STG in deploy.env (copy deploy.env.example) or pass REMOTE=user@host."; exit 1)

@@ -1,6 +1,6 @@
 # ${DOMAIN}: DO NOT EDIT THE INSTALLED COPY. Rendered per env by `make deploy-nginx` with envsubst.
-# ${RL} and ${SENTRY} are "" to enable their lines or "#" to comment them out. ${RL} is on for the production
-# domains, ${SENTRY} when SENTRY_DSN is set.
+# ${RL}, ${SENTRY} and ${PRODUCT_SENTRY} are "" to enable their lines or "#" to comment them out. ${RL} is on for the
+# production domains, ${SENTRY} when SENTRY_DSN is set, and ${PRODUCT_SENTRY} when PRODUCT_SENTRY_DSNS is set.
 #   ${DOMAIN}         host build, and the protocol build under /p/
 #   *.${DOMAIN}       host build
 #   *.app.${DOMAIN}   app build
@@ -19,6 +19,11 @@ ${RL}    default    "";
 ${RL}}
 ${RL}limit_req_zone $${ZONE}_key        zone=${ZONE}:10m        rate=15r/s;
 ${RL}limit_req_zone $${ZONE}_assets_key zone=${ZONE}_assets:10m rate=64r/s;
+
+# The public key of each product project the app origin tunnels, from PRODUCT_SENTRY_DSNS.
+${PRODUCT_SENTRY}map $product_sentry_project $${ZONE}_product_sentry_key {
+${PRODUCT_SENTRY}    ${PRODUCT_SENTRY_KEYS}
+${PRODUCT_SENTRY}}
 
 server {
     listen 80;
@@ -104,6 +109,21 @@ server {
     ${SENTRY}set $sentry_ingest  "${SENTRY_INGEST}";
     ${SENTRY}set $sentry_project "${SENTRY_PROJECT}";
     ${SENTRY}include /etc/nginx/snippets/dotli-sentry-tunnel.conf;
+
+    # The same tunnel for the products this origin serves, each to its own Sentry project, and only the listed ones.
+    # The project's own key is the only auth Sentry receives, so nothing sent here can land in another project.
+    ${PRODUCT_SENTRY}location ~ "^/t/(?<product_sentry_project>${PRODUCT_SENTRY_PROJECTS})$" {
+    ${PRODUCT_SENTRY}    limit_except POST { deny all; }
+    ${PRODUCT_SENTRY}    set $sentry_ingest  "${PRODUCT_SENTRY_INGEST}";
+    ${PRODUCT_SENTRY}    set $sentry_project $product_sentry_project;
+    ${PRODUCT_SENTRY}    proxy_set_header X-Sentry-Auth "Sentry sentry_version=7, sentry_key=$${ZONE}_product_sentry_key";
+    ${PRODUCT_SENTRY}    proxy_set_header Authorization "";
+    ${PRODUCT_SENTRY}    # A product's page can set these, so Sentry records the address of the connection, the gateway's.
+    ${PRODUCT_SENTRY}    proxy_set_header X-Forwarded-For "";
+    ${PRODUCT_SENTRY}    proxy_set_header X-Real-IP "";
+    ${PRODUCT_SENTRY}    proxy_set_header Forwarded "";
+    ${PRODUCT_SENTRY}    include /etc/nginx/snippets/dotli-sentry-proxy.conf;
+    ${PRODUCT_SENTRY}}
 
     include /etc/nginx/snippets/dotli-host-version.conf;
 
