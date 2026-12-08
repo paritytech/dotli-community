@@ -118,6 +118,10 @@ server {
     ${PRODUCT_SENTRY}    set $sentry_project $product_sentry_project;
     ${PRODUCT_SENTRY}    proxy_set_header X-Sentry-Auth "Sentry sentry_version=7, sentry_key=$${ZONE}_product_sentry_key";
     ${PRODUCT_SENTRY}    proxy_set_header Authorization "";
+    ${PRODUCT_SENTRY}    # A product's page can set these, so Sentry records the address of the connection, the gateway's.
+    ${PRODUCT_SENTRY}    proxy_set_header X-Forwarded-For "";
+    ${PRODUCT_SENTRY}    proxy_set_header X-Real-IP "";
+    ${PRODUCT_SENTRY}    proxy_set_header Forwarded "";
     ${PRODUCT_SENTRY}    include /etc/nginx/snippets/dotli-sentry-proxy.conf;
     ${PRODUCT_SENTRY}}
 
