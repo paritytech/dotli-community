@@ -254,7 +254,7 @@ function createHarness({
     held = null;
     await gate;
     const iframe = createFakeIframe();
-    iframe.allow = options.allow;
+    iframe.allow = options.allow ?? '';
     const dispose = vi.fn(() => {
       fakes.changes.notify();
     });
