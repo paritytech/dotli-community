@@ -11,7 +11,9 @@ page, or the feature handles its own load failure.
 1. Let the page-wide handler fail the page only while the page boots, before it reported ready.
 2. After ready, the handler leaves the failed import to its caller. It does not call `preventDefault`, so the loader
    rethrows the failure to the import.
-3. The optional feature catches its own import's rejection, reports it as expected and gives up its role.
+3. The optional feature catches its own import's rejection, reports it as expected and ends that attempt at its role.
+   Whether it tries the role again follows
+   [optional-role-retries-after-failure](optional-role-retries-after-failure.md).
 4. Do not have the handler tell the optional chunk apart from others, and do not move the optional load into boot just
    to make its failure a boot failure.
 
@@ -36,7 +38,7 @@ async function startExtraRole(): Promise<void> {
     runExtraRole();
   } catch (error) {
     report.expected('load', { error });
-    giveUpExtraRole();
+    endThisAttempt(); // a later attempt may load the chunk
   }
 }
 ```
@@ -46,5 +48,8 @@ async function startExtraRole(): Promise<void> {
 - A hidden frame page failed its boot on any failed lazy chunk. An optional feature that lends the frame a capability
   loads its chunk after ready, so the listener now fails the frame only before ready, and the feature reports its own
   load failure and gives up its role. (branch `dotli_leader_tab`, docs/_plans/webrtc-lender-tab-phase3-design.md)
+- The same feature later kept retrying its role after any failed attempt, a chunk load failure included, so the
+  feature ends only the failed attempt, not the role. (docs/\_plans/webrtc-lend-steal-retry-design.md, branch
+  lrubasze/webrtc-lender-tab, PR paritytech/dotli-community#546)
 
 Status: active

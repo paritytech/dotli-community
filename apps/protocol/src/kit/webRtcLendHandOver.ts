@@ -1,15 +1,18 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// How a tab's protocol iframe hands the SharedWorker its WebRTC lend. It travels on the tab's worker port beside the
-// transport's byte frames, so only its `kind` tells it apart. Both ends ship in one
-// build, so it has no version field and its reader trusts its shape.
+// How a tab's protocol iframe hands the SharedWorker its WebRTC lend, and how the worker asks a tab for one. Both travel
+// on the tab's worker port beside the transport's byte frames, so only their `kind` tells them apart. Both ends ship in
+// one build, so neither has a version field and each reader trusts its shape.
 
 import type { WebRtcLender } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
 
 /** The tag that picks the hand-over out of what else the tab's worker port carries. */
 const HAND_OVER_KIND = 'webrtc-lend';
+
+/** The tag that picks the worker's ask out of what else the tab's worker port carries. */
+const ASK_KIND = 'webrtc-lend-ask';
 
 /** Names the lock a lender holds while its page lives. */
 const LENDER_LOCK_PREFIX = 'dotli-webrtc-lender';
@@ -30,6 +33,17 @@ export type WebRtcLendHandOver = {
 /** Whether `data`, a message from a tab's worker port, is a lend's hand-over. */
 export function isWebRtcLendHandOver(data: unknown): data is WebRtcLendHandOver {
   return typeof data === 'object' && data !== null && 'kind' in data && data.kind === HAND_OVER_KIND;
+}
+
+/** The worker's ask that a tab take the election lock by force and lend, posted while the worker holds no lend. */
+export type WebRtcLendAsk = { kind: typeof ASK_KIND };
+
+/** The one ask the worker posts. It carries nothing, since the tab decides from its own state whether it acts. */
+export const WEBRTC_LEND_ASK: WebRtcLendAsk = { kind: ASK_KIND };
+
+/** Whether `data`, a message from the tab's worker port, is the worker's ask for a lend. */
+export function isWebRtcLendAsk(data: unknown): data is WebRtcLendAsk {
+  return typeof data === 'object' && data !== null && 'kind' in data && data.kind === ASK_KIND;
 }
 
 /** The name of the Web Lock the lender `lenderId` holds until its page goes away. */

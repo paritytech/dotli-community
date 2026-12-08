@@ -17,6 +17,7 @@ import { acceptWebRtcLends } from './acceptWebRtcLends.js';
 import { parseWorkerNetwork } from './parseWorkerNetwork.js';
 import { SHARED_WORKER_MODE } from '../kit/sharedWorkerMode.js';
 import { startProtocolWorker } from './startProtocolWorker.js';
+import { createIntervalTicker } from '../telemetry/createIntervalTicker.js';
 
 const report = createReporter({ flow: 'protocol' });
 
@@ -38,9 +39,15 @@ byteMeter.install();
 const stackReader = createStackOfferReader();
 
 // A worker has no `RTCPeerConnection`, so its light client dials WebRTC through a tab that lends its own. It hears lends
-// as long as the worker's global lives, so the `dispose` it returns goes unused.
+// as long as the worker's global lives, so the `dispose` it returns goes unused. A tick is long enough for a tab just
+// asked to hand over its lend before the next tick asks again.
 const webRtcRelay = createRelayWebRtcDialer();
-const webRtcLends = acceptWebRtcLends({ scope: self, relay: webRtcRelay, locks: navigator.locks });
+const webRtcLends = acceptWebRtcLends({
+  scope: self,
+  relay: webRtcRelay,
+  locks: navigator.locks,
+  startTicker: createIntervalTicker(10_000),
+});
 
 // The worker lives as long as its global, so the `dispose` it returns goes unused.
 startProtocolWorker({

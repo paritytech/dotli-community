@@ -6,11 +6,13 @@ import type { WebRtcLender } from '@dotli/chains';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { createDeferred } from '@dotli/shared';
 
-import { toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import { isWebRtcLendAsk, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import { createTestTicker } from '../telemetry/createIntervalTicker.fake.js';
 import { acceptWebRtcLends } from './acceptWebRtcLends.js';
-import type { ConnectEvent } from './createPortServer.js';
 
 type MessageListener = (event: { readonly data: unknown }) => void;
+
+type ConnectListener = Parameters<Parameters<typeof acceptWebRtcLends>[0]['scope']['addEventListener']>[1];
 
 /** What the relay was asked, in order, with a release naming its lend by the order the lends came in. */
 type RelayCall = { kind: 'lend'; certificateSha256: number[] } | { kind: 'release'; lend: number };
@@ -160,18 +162,65 @@ describe('acceptWebRtcLends', () => {
     expect(worker.calls).toEqual([]);
   });
 
-  it('As a SharedWorker that was disposed, I take no lend from a tab connected before or after', () => {
+  it('As a SharedWorker that was disposed, I take no lend from a tab connected before or after, and ask none for one', () => {
     // Given a tab connected to a worker that accepts lends
     const worker = startWorker();
-    const earlier = worker.connect();
+    const earlier = worker.connect('a');
 
-    // When the worker is disposed, and each tab then hands over its dialer
+    // When the worker is disposed, each tab then hands over its dialer, and a tick passes
     worker.dispose();
     earlier.post(handOver('a'));
-    worker.connect().post(handOver('b'));
+    worker.connect('b').post(handOver('b'));
+    worker.tick();
 
-    // Then nothing is lent
+    // Then nothing is lent, and no tab is asked
     expect(worker.calls).toEqual([]);
+    expect(worker.asks).toEqual([]);
+  });
+
+  it('As a SharedWorker with no lend, I ask the tabs I serve for one, the next in turn on each tick', () => {
+    // Given two tabs that lend nothing
+    const worker = startWorker();
+    worker.connect('a');
+    worker.connect('b');
+
+    // When three ticks pass
+    worker.tick();
+    worker.tick();
+    worker.tick();
+
+    // Then each tick asked the next tab
+    expect(worker.asks).toEqual(['a@1', 'b@2', 'a@3']);
+  });
+
+  it('As a SharedWorker, I ask for no lend on a tick while one is held or after one ended since the tick before, and ask on the tick after', async () => {
+    // Given a tab that lends
+    const worker = startWorker();
+    worker.connect('a').post(handOver('a'));
+
+    // When a tick passes with the lend held, its lender's page then goes away, and two more ticks pass
+    worker.tick();
+    await worker.locks.free(toLenderLockName('a'));
+    worker.tick();
+    worker.tick();
+
+    // Then only the tick after a full interval with no lend asked
+    expect(worker.asks).toEqual(['a@3']);
+  });
+
+  it('As a SharedWorker, I no longer ask a tab whose port I let go of', () => {
+    // Given two tabs that lend nothing, and the worker let go of the first one's port
+    const worker = startWorker();
+    const gone = worker.connect('a');
+    worker.connect('b');
+    worker.endLendOf(gone.port);
+
+    // When two ticks pass
+    worker.tick();
+    worker.tick();
+
+    // Then only the tab still served was asked
+    expect(worker.asks).toEqual(['b@1', 'b@2']);
   });
 
   it('As a dotli operator, I see a lender lock that cannot be watched reported and counted, and the lend released', async () => {
@@ -203,10 +252,14 @@ type StartWorkerParams = {
 };
 
 function startWorker({ lockFailure }: StartWorkerParams = {}) {
-  const connectListeners = new Set<(event: ConnectEvent) => void>();
+  const connectListeners = new Set<ConnectListener>();
   const calls: RelayCall[] = [];
+  /** Each ask, as the tab asked and the tick it was asked on. */
+  const asks: string[] = [];
   const locks = createFakeLocks(lockFailure);
   const metrics = bindRecordingSentry({ onFinished: onTestFinished });
+  const ticker = createTestTicker();
+  let ticks = 0;
   let lends = 0;
   let current: number | null = null;
 
@@ -240,16 +293,23 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
       },
     },
     locks: locks.manager,
+    startTicker: ticker.startTicker,
   });
 
   return {
     calls,
+    asks,
     locks,
     metrics,
     dispose,
     endLendOf,
-    /** Connects a tab, and returns its worker port and how it posts on it. */
-    connect() {
+    /** Passes one tick. */
+    tick() {
+      ticks += 1;
+      ticker.tick();
+    },
+    /** Connects the tab `name`, and returns its worker port and how it posts on it. */
+    connect(name = '') {
       const listeners = new Set<MessageListener>();
       const port = {
         addEventListener: (_type: string, listener: MessageListener, options?: { signal?: AbortSignal }) => {
@@ -259,7 +319,11 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
         removeEventListener: (_type: string, listener: MessageListener) => {
           listeners.delete(listener);
         },
-        postMessage: () => undefined,
+        postMessage: (data: unknown) => {
+          if (isWebRtcLendAsk(data)) {
+            asks.push(`${name}@${String(ticks)}`);
+          }
+        },
         start: () => undefined,
         close: () => undefined,
       };

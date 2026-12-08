@@ -57,6 +57,9 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [cap-how-often-readings-reach-state](cap-how-often-readings-reach-state.md): a page component caps how often a stream
   of input readings, from one or more sources, reaches its state, latest reading winning, and the question is where the
   cap lives when the rules ban hand-rolled timers and point at the task pool.
+- [coordinator-keeps-asking-until-a-client-takes-a-role](coordinator-keeps-asking-until-a-client-takes-a-role.md): a
+  long-lived context must keep asking its clients until one takes a role whose holder went silent, and the question is
+  whether its own ticker, another module's heartbeat or delayed event-driven checks drive the asks.
 - [author-metadata-the-rfc-does-not-name](author-metadata-the-rfc-does-not-name.md): a product page adds a piece of the
   author's metadata the product-manifest RFC does not name, and the question is whether it is read while the product
   resolves or when the author card opens, and where it is kept.
@@ -114,6 +117,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
   link on its own, and the other end holds a lock or role it must release, but a closed port fires nothing.
 - [optional-chunk-fails-after-the-page-is-ready](optional-chunk-fails-after-the-page-is-ready.md): a page-wide
   asset-failure handler fails the page's boot, and an optional feature loads its lazy chunk after the page is ready.
+- [optional-role-retries-after-failure](optional-role-retries-after-failure.md): a client's attempt at an optional,
+  best-effort role fails while another path keeps the feature working, and the question is how long it keeps trying.
 - [page-wide-behaviour-on-an-island-page](page-wide-behaviour-on-an-island-page.md): an Astro page of static markup and
   islands needs a DOM behaviour that spans the whole page, and the question is whether the entry module, an island or a
   page `<script>` starts it.
