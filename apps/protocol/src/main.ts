@@ -17,7 +17,7 @@ import {
 import { byteMeter, loadProvider, loadWebRtcLender, SMOLDOT_DB_NAME, type ChainPool } from '@dotli/chains';
 import { loadResolve } from '@dotli/resolver';
 
-import { deleteIdb, getErrorMessage, log, serializeError } from '@dotli/shared';
+import { deleteIdb, getErrorMessage, log, serializeError, setErrorName } from '@dotli/shared';
 import {
   TIMEOUTS,
   getActiveServicesConfig,
@@ -249,8 +249,9 @@ async function initSharedWorkerMode(network: Network): Promise<void> {
     workerPort: worker.port,
     locks: navigator.locks,
     onWorkerGone() {
-      log.error(`${FRAME_LOG_TAG} SharedWorker is gone, signaling fatal`);
-      boot.fail(new ProtocolFatalError('The protocol SharedWorker is gone'));
+      // Named apart so the host counts a lost worker under its own reason, not as a light client fatal.
+      report.log.event('Protocol shared worker gone');
+      boot.fail(setErrorName(new Error('The protocol SharedWorker is gone'), 'ProtocolWorkerGoneError'));
     },
   });
   const link = connectSharedWorker({

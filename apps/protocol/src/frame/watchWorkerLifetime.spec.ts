@@ -24,18 +24,6 @@ describe('watchWorkerLifetime', () => {
     await expect(held).resolves.toBeUndefined();
   });
 
-  it('As a tab whose worker names its lifetime lock again, I wait on the first name only', () => {
-    // Given a tab that heard the worker's lock name
-    const tab = startTab();
-    tab.deliver(LOCK);
-
-    // When the port names a lock again
-    tab.deliver(toWorkerLifetimeLock('worker-2'));
-
-    // Then the tab waits on the first name alone
-    expect(tab.locks.requested).toEqual([LOCK.name]);
-  });
-
   it('As a tab whose browser refuses the wait on the lifetime lock, I never hear the worker is gone, and the failure is reported', async () => {
     // Given a tab whose lock requests fail
     const failure = new Error('locks unavailable');

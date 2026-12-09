@@ -28,8 +28,8 @@ type Params = {
 };
 
 /**
- * Waits on the lifetime lock the worker names on `workerPort`, and calls `onWorkerGone` once it is granted. Only the
- * first name counts. The lock is released as soon as `onWorkerGone` returns. A wait the browser refuses is reported, and
+ * Waits on the lifetime lock the worker names on `workerPort`, and calls `onWorkerGone` once it is granted. The
+ * listener ends after the first name. The lock is released as soon as `onWorkerGone` returns. A wait the browser refuses is reported, and
  * then the tab never hears that the worker is gone. It watches as long as the page lives.
  */
 export function watchWorkerLifetime({ workerPort, locks, onWorkerGone }: Params): void {

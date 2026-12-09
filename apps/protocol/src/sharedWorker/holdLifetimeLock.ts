@@ -35,14 +35,16 @@ type Params = {
  */
 export function holdLifetimeLock({ scope, locks, createId }: Params): void {
   const lock = toWorkerLifetimeLock(createId());
-  const held = new Promise<void>(resolve => {
+  const held = new Promise<boolean>(resolve => {
     locks
       .request(lock.name, () => {
-        resolve();
+        resolve(true);
         // Never settles, so the lock frees only as the worker ends.
         return new Promise<never>(() => undefined);
       })
       .catch((error: unknown) => {
+        // Settles the wait, so each tab's reaction runs and lets go of its port.
+        resolve(false);
         report.defect(error, {
           step: 'lifetime_lock',
           metric: workerLifetimeLockMetric,
@@ -56,8 +58,10 @@ export function holdLifetimeLock({ scope, locks, createId }: Params): void {
     if (tabPort === undefined) {
       return;
     }
-    void held.then(() => {
-      tabPort.postMessage(lock);
+    void held.then(isHeld => {
+      if (isHeld) {
+        tabPort.postMessage(lock);
+      }
     });
   });
 }
