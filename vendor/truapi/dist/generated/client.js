@@ -963,6 +963,7 @@ export class ContactsClient {
             ids: W.CONTACTS_PICK_MANY,
             payload: T.VersionedHostContactsPickManyRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostContactsPickManyResponse, S.CallError(T.VersionedHostContactsPickManyError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -981,6 +982,7 @@ export class ContactsClient {
             ids: W.CONTACTS_PLACE_LABELS,
             payload: T.VersionedHostContactsPlaceLabelsRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostContactsPlaceLabelsResponse, S.CallError(T.VersionedHostContactsPlaceLabelsError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1176,6 +1178,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_DIAL,
             payload: T.VersionedHostJamPeerTransportDialRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportDialResponse, S.CallError(T.VersionedHostJamPeerTransportDialError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1188,6 +1191,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_OPEN,
             payload: T.VersionedHostJamPeerTransportOpenRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportOpenResponse, S.CallError(T.VersionedHostJamPeerTransportOpenError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1204,6 +1208,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_SEND,
             payload: T.VersionedHostJamPeerTransportSendRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportSendResponse, S.CallError(T.VersionedHostJamPeerTransportSendError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1216,6 +1221,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_RECV,
             payload: T.VersionedHostJamPeerTransportRecvRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportRecvResponse, S.CallError(T.VersionedHostJamPeerTransportRecvError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1228,6 +1234,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_RESET,
             payload: T.VersionedHostJamPeerTransportResetRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportResetResponse, S.CallError(T.VersionedHostJamPeerTransportResetError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1240,6 +1247,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_CLOSE,
             payload: T.VersionedHostJamPeerTransportCloseRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportCloseResponse, S.CallError(T.VersionedHostJamPeerTransportCloseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1252,6 +1260,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_EVENTS,
             payload: T.VersionedHostJamPeerTransportEventsRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportEventsResponse, S.CallError(T.VersionedHostJamPeerTransportEventsError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1274,6 +1283,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_LISTEN,
             payload: T.VersionedHostJamPeerTransportListenRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportListenResponse, S.CallError(T.VersionedHostJamPeerTransportListenError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1291,6 +1301,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_SEND_CHUNK,
             payload: T.VersionedHostJamPeerTransportSendChunkRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportSendChunkResponse, S.CallError(T.VersionedHostJamPeerTransportSendChunkError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1308,6 +1319,7 @@ export class JamPeerTransportClient {
             ids: W.JAM_PEER_TRANSPORT_RECV_CHUNK,
             payload: T.VersionedHostJamPeerTransportRecvChunkRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostJamPeerTransportRecvChunkResponse, S.CallError(T.VersionedHostJamPeerTransportRecvChunkError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2172,6 +2184,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_RECEIVER_STATUS,
             payload: T.VersionedHostNotificationReceiverStatusRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNotificationReceiverStatusResponse, S.CallError(T.VersionedHostNotificationReceivingError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2184,6 +2197,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_REPLACE_RECEIVER,
             payload: T.VersionedHostNotificationReplaceReceiverRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNotificationReplaceReceiverResponse, S.CallError(T.VersionedHostNotificationReceivingError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2196,6 +2210,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_DISABLE_RECEIVER,
             payload: T.VersionedHostNotificationDisableReceiverRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNotificationDisableReceiverResponse, S.CallError(T.VersionedHostNotificationReceivingError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2211,6 +2226,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_RECORD_RECEIPT,
             payload: T.VersionedHostNotificationRecordReceiptRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNotificationRecordReceiptResponse, S.CallError(T.VersionedHostNotificationReceivingError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2223,6 +2239,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_RECEIVER_EVENTS,
             payload: T.VersionedHostNotificationReceiverEventsRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNotificationReceiverEventsResponse, S.CallError(T.VersionedHostNotificationReceivingError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2235,6 +2252,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_ACKNOWLEDGE_RECEIVER_EVENT,
             payload: T.VersionedHostNotificationAcknowledgeReceiverEventRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNotificationAcknowledgeReceiverEventResponse, S.CallError(T.VersionedHostNotificationReceivingError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2251,6 +2269,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_ACTIVATION_EVENTS,
             payload: T.VersionedNotificationActivationEventsRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedNotificationActivationEventsResponse, S.CallError(T.VersionedNotificationActivationEventsError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2267,6 +2286,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_ACKNOWLEDGE_ACTIVATION,
             payload: T.VersionedNotificationActivationAcknowledgeRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedNotificationActivationAcknowledgeResponse, S.CallError(T.VersionedNotificationActivationAcknowledgeError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2491,6 +2511,7 @@ export class ProfileClient {
             ids: W.PROFILE_PRESENT,
             payload: T.VersionedHostProfilePresentRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProfilePresentResponse, S.CallError(T.VersionedHostProfilePresentError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2513,6 +2534,7 @@ export class ProfileClient {
             ids: W.PROFILE_DISCLOSE,
             payload: T.VersionedHostProfileDiscloseRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProfileDiscloseResponse, S.CallError(T.VersionedHostProfileDiscloseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2528,6 +2550,7 @@ export class ProfileClient {
             ids: W.PROFILE_RETRACT,
             payload: T.VersionedHostProfileRetractRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProfileRetractResponse, S.CallError(T.VersionedHostProfileRetractError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2550,6 +2573,7 @@ export class ProfileClient {
             ids: W.PROFILE_PRESENT_CONTACT,
             payload: T.VersionedHostProfilePresentContactRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProfilePresentContactResponse, S.CallError(T.VersionedHostProfilePresentContactError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2584,6 +2608,7 @@ export class ProfileClient {
             ids: W.PROFILE_PLACE_CONTACT_AVATARS,
             payload: T.VersionedHostProfilePlaceContactAvatarsRequest.enc({ tag: "V3", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProfilePlaceContactAvatarsResponse, S.CallError(T.VersionedHostProfilePlaceContactAvatarsError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2601,6 +2626,7 @@ export class ProfileClient {
             ids: W.PROFILE_OWN_STATUS,
             payload: T.VersionedHostProfileOwnStatusRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProfileOwnStatusResponse, S.CallError(T.VersionedHostProfileOwnStatusError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2613,6 +2639,7 @@ export class ProfileClient {
             ids: W.PROFILE_PRESENT_OWN,
             payload: T.VersionedHostProfilePresentOwnRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProfilePresentOwnResponse, S.CallError(T.VersionedHostProfilePresentOwnError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3140,6 +3167,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_OPEN,
             payload: T.VersionedHostValidatorOpenRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorOpenResponse, S.CallError(T.VersionedHostValidatorOpenError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3152,6 +3180,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_COMMIT,
             payload: T.VersionedHostValidatorCommitRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorCommitResponse, S.CallError(T.VersionedHostValidatorCommitError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3164,6 +3193,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_SIGN,
             payload: T.VersionedHostValidatorSignRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorSignResponse, S.CallError(T.VersionedHostValidatorSignError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3176,6 +3206,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_CLOSE,
             payload: T.VersionedHostValidatorCloseRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorCloseResponse, S.CallError(T.VersionedHostValidatorCloseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3188,6 +3219,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_VRF_OUTPUT,
             payload: T.VersionedHostValidatorVrfOutputRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorVrfOutputResponse, S.CallError(T.VersionedHostValidatorVrfOutputError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3200,6 +3232,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_TICKET_PROVE,
             payload: T.VersionedHostValidatorTicketProveRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorTicketProveResponse, S.CallError(T.VersionedHostValidatorTicketProveError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3212,6 +3245,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_ENTROPY_SOURCE,
             payload: T.VersionedHostValidatorEntropySourceRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorEntropySourceResponse, S.CallError(T.VersionedHostValidatorEntropySourceError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3224,6 +3258,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_SEAL,
             payload: T.VersionedHostValidatorSealRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorSealResponse, S.CallError(T.VersionedHostValidatorSealError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3236,6 +3271,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_FULL_SIGN,
             payload: T.VersionedHostValidatorFullSignRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorFullSignResponse, S.CallError(T.VersionedHostValidatorFullSignError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -3248,6 +3284,7 @@ export class ValidatorClient {
             ids: W.VALIDATOR_AUDIT_PROVE,
             payload: T.VersionedHostValidatorAuditProveRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostValidatorAuditProveResponse, S.CallError(T.VersionedHostValidatorAuditProveError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
