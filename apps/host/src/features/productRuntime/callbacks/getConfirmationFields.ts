@@ -32,7 +32,7 @@ import type { ModalField } from '@dotli/ui';
 import type { ServedReview } from './servedRequests.js';
 
 /** The fields a confirmation dialog shows. Refuses payments on a different network or asset. */
-export function getConfirmationFields(label: string, review: ServedReview): ModalField[] {
+export function getConfirmationFields(label: string, review: Exclude<ServedReview, { tag: 'Calling' }>): ModalField[] {
   switch (review.tag) {
     case 'SignPayload':
       return createSignPayloadFields(label, review.value);

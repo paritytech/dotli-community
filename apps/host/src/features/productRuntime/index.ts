@@ -9,13 +9,13 @@ export type { CoreConnection, CoreLease, PageCore, PageProduct } from './core/cr
 export type { CoreProvider } from './core/ownCoreConnection.js';
 export {
   callingPermissionSettings,
-  getMediaConsentView,
   mediaOwnsCapture,
   PROTECTED_MEDIA_ALLOW,
   PROTECTED_MEDIA_SANDBOX,
   type BrowserMediaHost,
   type CallingPermissionSetting,
 } from './media/createMediaHost.js';
+export { mediaConsentDialog as getMediaConsentView } from './media/mediaConsentDialog.js';
 export { startNativeFrameInput } from './pvm/startNativeFrameInput.js';
 export type { ContactLabelOverlay } from './contacts/label-overlay.js';
 export type { ProfilePresentation } from './profile/createProfilePresentation.js';
