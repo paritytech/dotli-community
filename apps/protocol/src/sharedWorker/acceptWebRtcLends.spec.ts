@@ -184,19 +184,20 @@ describe('acceptWebRtcLends', () => {
     expect(worker.asks).toEqual([]);
   });
 
-  it('As a SharedWorker with no lend, I ask the tabs I serve for one, the next in turn on each tick', () => {
+  it('As a SharedWorker with no lend, I ask the tabs I serve for one once a whole tick passed, the next in turn on each tick', () => {
     // Given two tabs that lend nothing
     const worker = startWorker();
     worker.connect('a');
     worker.connect('b');
 
-    // When three ticks pass
+    // When four ticks pass since the worker started
+    worker.tick();
     worker.tick();
     worker.tick();
     worker.tick();
 
-    // Then each tick asked the next tab
-    expect(worker.asks).toEqual(['a@1', 'b@2', 'a@3']);
+    // Then the first tick asked no tab, and each tick after it asked the next tab
+    expect(worker.asks).toEqual(['a@2', 'b@3', 'a@4']);
   });
 
   it('As a SharedWorker, I ask for no lend on a tick while one is held or after one ended since the tick before, and ask on the tick after', async () => {
@@ -221,12 +222,13 @@ describe('acceptWebRtcLends', () => {
     worker.connect('b');
     worker.endLendOf(gone.port);
 
-    // When two ticks pass
+    // When three ticks pass
+    worker.tick();
     worker.tick();
     worker.tick();
 
     // Then only the tab still served was asked
-    expect(worker.asks).toEqual(['b@1', 'b@2']);
+    expect(worker.asks).toEqual(['b@2', 'b@3']);
   });
 
   it('As a SharedWorker, I probe my lender on each tick and keep its lend while it answers', () => {
