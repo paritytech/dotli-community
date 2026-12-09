@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The tab that lends the SharedWorker its WebRTC dialer connects live WebRTC peers, and the next tab of the same app
-// does once it closes or freezes. Run by hand with `npm run test:webrtc`, since the peers the light client discovers
-// come and go.
+// does once it closes, freezes or stops running with no `freeze` event. Run by hand with `npm run test:webrtc`, since
+// the peers the light client discovers come and go.
 // Tabs of every name share one SharedWorker, so a name no tab opened before loads through the light client the
 // remaining tab lends to.
 
@@ -24,6 +24,11 @@ import {
 } from '../../../../tests/functional/helpers/peerConnections.js';
 import { sharedWorkerIds } from '../../../../tests/functional/helpers/sharedWorkers.js';
 import { test } from '../../../../tests/functional/helpers/sharedModeReset.js';
+
+declare global {
+  /** How many `freeze` events the frame's document heard since it loaded. */
+  var __dotliFreezes: number | undefined;
+}
 
 const APP_URL = `http://${DOMAIN}.localhost:${PORT}/`;
 
@@ -202,5 +207,64 @@ test('As a user whose tab that lends my light client its WebRTC dialer freezes, 
     expect(await sharedWorkerIds(freezable.browser)).toEqual(workers);
   } finally {
     await freezable.close();
+  }
+});
+
+test('As a user whose tab that lends my light client its WebRTC dialer stops running with no freeze event, as Safari and Firefox suspend a tab, my other tab takes the lend and connects peers in its place that keep sending data', async ({
+  playwright,
+  launchOptions,
+}) => {
+  const suspendable = await launchFreezableBrowser(playwright.chromium, launchOptions);
+  try {
+    // Given: the first tab lends its dialer and its peers send data, and a second tab of the same app has no peer yet
+    const [context] = suspendable.browser.contexts();
+    if (context === undefined) {
+      throw new Error('the browser reached over its debugging port has no default context');
+    }
+    const { page: first } = await setupTest(context, { backend: 'smoldot-shared-worker', cacheSeed: CACHES_OFF });
+    await recordPeerConnections(context);
+    await context.addInitScript(() => {
+      globalThis.__dotliFreezes = 0;
+      document.addEventListener('freeze', () => {
+        globalThis.__dotliFreezes = (globalThis.__dotliFreezes ?? 0) + 1;
+      });
+    });
+    await first.goto(APP_URL);
+    await waitForRenderedSandbox(first, TIMEOUT_MS * 3);
+    const firstProtocol = await waitForFrame(first, isProtocolFrameUrl, TIMEOUT_MS);
+    await waitForPeerData(firstProtocol, 'the lending tab');
+    const second = await context.newPage();
+    await second.goto(APP_URL);
+    await waitForRenderedSandbox(second, TIMEOUT_MS);
+    const secondProtocol = await waitForFrame(second, isProtocolFrameUrl, TIMEOUT_MS);
+    expect(await readPeerConnections(secondProtocol)).toEqual([]);
+    const workers = await sharedWorkerIds(suspendable.browser);
+    // The protocol frame shares its page's process, so the debugger stops the whole tab, as a suspended tab stops.
+    const lender = await context.newCDPSession(first);
+    await lender.send('Debugger.enable');
+    const paused = new Promise<void>(resolve => lender.once('Debugger.paused', () => resolve()));
+
+    // When: the first tab stops running its script in the debugger, which fires no `freeze`
+    await lender.send('Debugger.pause');
+    await paused;
+
+    // Then: the worker drops the silent tab after its silence limit and asks the second tab to steal the lend
+    await expect
+      .poll(async () => (await readPeerConnections(secondProtocol)).length, {
+        message: 'the second tab never dialed a WebRTC peer while the lending tab stood still',
+        timeout: TIMEOUT_MS * 3,
+      })
+      .toBeGreaterThan(0);
+    await waitForPeerData(secondProtocol, 'the tab that took the lend');
+    await waitForBytesToGrow(secondProtocol, 'the tab that took the lend');
+    expect(await sharedWorkerIds(suspendable.browser)).toEqual(workers);
+
+    // When: the first tab runs again
+    await lender.send('Debugger.resume');
+
+    // Then: it never heard a `freeze`, so only the steal ended its lend
+    expect(await firstProtocol.evaluate(() => globalThis.__dotliFreezes)).toBe(0);
+  } finally {
+    await suspendable.close();
   }
 });
