@@ -482,6 +482,24 @@ describe('lendWebRtcToWorker', () => {
     expect(tab.locks.held()).toEqual([ELECTION_LOCK]);
   });
 
+  it("As a tab waiting to try again, I ignore the worker's ask and lend only once my wait passes", async () => {
+    // Given a tab whose first attempt had no certificate, and whose next one lends
+    const tab = startTab({ certificateSha256: [null, new Uint8Array([1])] });
+    await flushTasks();
+
+    // When the worker asks it for a lend, and its wait then passes
+    tab.ask();
+    await tab.timers.advance(FIRST_RETRY_MS - 1);
+    const loadsBeforeWaitPassed = tab.loads;
+    await tab.timers.advance(1);
+    await tab.posted;
+
+    // Then it loaded no lender until its wait passed, and lends on its second lender
+    expect(loadsBeforeWaitPassed).toBe(1);
+    expect(tab.loads).toBe(2);
+    expect(tab.lends.map(lend => lend.withdrawn)).toEqual([false]);
+  });
+
   it('As a tab elected lender whose lock another tab takes by force, I stop lending, report nothing and lend again once it is free', async () => {
     // Given a tab that lends
     const tab = startTab({ certificateSha256: new Uint8Array([1]) });
