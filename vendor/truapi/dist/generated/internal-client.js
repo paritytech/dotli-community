@@ -20,6 +20,7 @@ class PermissionsClient {
             ids: W.PERMISSIONS_AUTHORIZE_REMOTE_PERMISSION,
             payload: T.VersionedRemotePermissionRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemotePermissionResponse, S.CallError(T.VersionedRemotePermissionError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -32,6 +33,7 @@ class PermissionsClient {
             ids: W.PERMISSIONS_AUTHORIZE_DEVICE_PERMISSION,
             payload: T.VersionedHostDevicePermissionRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostDevicePermissionResponse, S.CallError(T.VersionedHostDevicePermissionError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
