@@ -86,13 +86,54 @@ On success the last line is `Provisioning complete for ENV=<env>.` and the site 
 
 - `make provision` is idempotent. Re-run it to pick up nginx config or build changes.
 - For code-only redeployments (no infra changes), `make deploy ENV=<env>` is enough.
-- For nginx-only updates, `make deploy-nginx ENV=<env>`, or run the **Deploy nginx** workflow from the Actions tab: pick
-  the environment and it runs the same target against that environment's box, behind that environment's protection
-  rules. It deploys the config from the ref it was dispatched on, so `paseo.li` has to be dispatched from a release tag
-  and `paseoli.dev` from `main`. Once the config is live, the workflow runs the host-playground E2E suite against the
-  site, except on `paseo.fyi`.
+- For nginx-only updates to sites offered in the **Deploy nginx** workflow, dispatch it from the ref the site uses,
+  behind that environment's approval. It never deploys `paseo.fyi` or `paseoli.dev`. Their frontend rollout must install
+  nginx from the same revision so it includes the identity proxy, Media TURN, and receiving policy.
 - To renew a certificate by hand, `make renew-cert ENV=<env>`, or run the **Renew certificate** workflow the same way.
   certbot renews only when the cert is within 30 days of expiry, and nginx reloads so it serves the new one.
+
+## Media TURN credentials
+
+Host Media calls support direct connectivity with optional TURN fallback for networks that need a relay. NGINX serves
+`GET /__dotli-media/turn` on the apex and shell (`*.<site>`) servers only (`nginx/snippets/dotli-media-turn.conf`). App
+subdomains answer 404. This is not a protocol-frame RPC. Each request mints 12-hour Cloudflare TURN credentials: NGINX
+adds the API token and a fixed `{"ttl":43200}` body and posts to
+`https://rtc.live.cloudflare.com/v1/turn/keys/<key id>/credentials/generate`. The shell reuses them for two thirds of
+that lifetime. Nothing is baked into the frontend build, so credentials never go stale and no periodic redeploy is
+needed.
+
+- The route accepts same-origin browser requests only (no or matching `Origin`, `Sec-Fetch-Site` empty, `same-origin` or
+  `none`), `GET` without a query. Responses are `Cache-Control: no-store` and
+  `Cross-Origin-Resource-Policy: same-origin`. Each client IP gets 6 requests per minute (burst 10). Excess gets 429.
+  Non-browser clients can still mint relay credentials. The per-IP limit bounds that.
+- `make deploy-nginx` reads `DOTLI_TURN_CLOUDFLARE_KEY_ID` and `DOTLI_TURN_CLOUDFLARE_API_TOKEN` from `deploy.env` or
+  the environment, and the CI config rollout passes the environment secrets of the same names. It pipes them over SSH
+  into `/etc/nginx/dotli-private/<site>-media-turn.conf` (`root:root`, `0600`). The token is not in the rendered site
+  config, `/tmp`, rsync uploads, the frontend build or the make log, and the route has access and error logging off.
+- Set both secrets or neither. Unset, `deploy-nginx` warns and writes the file empty. The route answers 503 and calls
+  continue setup without TURN. Removing the secrets and redeploying disables the route, not direct connectivity.
+- The token is the Cloudflare Realtime TURN key's API token (`Authorization: Bearer`), paired with that key's id. Rotate
+  it by updating both secrets and rerunning the config rollout.
+
+## Media advertisement lookups over trusted RPC (temporary)
+
+On the light client backends, Media sends its advertisement lookups (requests whose id starts with
+`truapi:media-advertisement-lookup:`, statement subscribe/unsubscribe only) to the People chain's trusted RPC node,
+because smoldot returns no stored statements in a subscription snapshot. No server configuration is involved: the
+browser dials the same People RPC endpoint the Trusted Providers backend uses. That operator learns which callee
+advertisement topics a caller looks up and when, and can withhold advertisements (calls then fail `NotConnected`, as
+they do on the light client today). It cannot forge an endpoint. Mention this in release notes for any deploy carrying
+it, and remove `apps/host/src/features/productRuntime/callbacks/media-advertisement-lookup.ts` with its one use in
+`createChainConnect.ts` once the light client serves stored statements. See
+[README.md](README.md#protected-browser-media).
+
+The full `deploy.yml` rollout for the integration PR can install the site config when the `paseo.fyi` environment sets
+`DEPLOY_NGINX=true`. It validates `DEPLOY_PATH=/var/www/paseofyi`, keeps snippets in `/etc/nginx/snippets/paseo.fyi/`,
+and checks the public TURN route when the relay secrets are set. Don't use the separate manual nginx workflow for
+`paseo.fyi`.
+
+The protocol frame and session pages use `paseo.fyi`, as on other sites. On the first visit after the upgrade, import
+your account or set it up again with your phone. Private Chat data saved on `host.paseo.fyi` does not move.
 
 ## Qualify and deploy Chat on paseo.fyi
 

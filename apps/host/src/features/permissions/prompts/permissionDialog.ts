@@ -25,6 +25,8 @@ type GetGrantButtonsParams = {
   allowOnce: boolean;
   /** The allow button's label when no one-time grant is offered. */
   allowLabel?: string;
+  /** The lasting grant's label when there is also a one-use grant. */
+  alwaysLabel?: string;
   /** The deny button's label. */
   denyLabel?: string;
 };
@@ -67,6 +69,7 @@ export function hostAccessDialog(request: HostAccessRequest): ModalView<GrantAns
 export function getGrantButtons({
   allowOnce,
   allowLabel = 'Allow',
+  alwaysLabel = 'Always allow',
   denyLabel = 'Deny',
 }: GetGrantButtonsParams): ModalButton<GrantAnswer>[] {
   // Every deny refuses the request, so it is drawn destructive.
@@ -76,7 +79,7 @@ export function getGrantButtons({
   }
   return [
     deny,
-    { label: 'Always allow', variant: 'secondary', result: 'granted' },
+    { label: alwaysLabel, variant: 'secondary', result: 'granted' },
     { label: 'Allow once', variant: 'primary', result: 'granted-once' },
   ];
 }

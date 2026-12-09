@@ -4,7 +4,13 @@
 // The Rust core owns and persists permission authorization. This side routes each product's reads and writes to the
 // newest open connection of that product, and maps its device permissions to the iframe `allow` attribute.
 
-import type { PermissionAuthorizationStatus, TrUApiProductProvider } from '@parity/truapi-host';
+import { bytesToHex, hexToBytes } from '@parity/truapi/scale';
+import type { ProductId } from '@parity/truapi';
+import type {
+  PermissionAuthorizationRequest,
+  PermissionAuthorizationStatus,
+  TrUApiProductProvider,
+} from '@parity/truapi-host';
 import {
   getAuthorizationRequest,
   getFrameDirective,
@@ -17,11 +23,17 @@ import {
 
 type PermissionAuthorizationProvider = Pick<
   TrUApiProductProvider,
-  'getPermissionAuthorizationStatuses' | 'setPermissionAuthorizationStatus'
->;
+  'getPermissionAuthorizationStatuses' | 'setPermissionAuthorizationStatus' | 'trustedRemotePermissions'
+> & { productId?: ProductId };
 
 /** Where a product's permissions are read and written: the core, through an open connection of that product. */
 export type PermissionAuthorizations = ReturnType<typeof createPermissionAuthorizations>;
+
+/** Scope stays tied to the connection and active root account used for the read. */
+export type AutomaticUploadSetting = {
+  status: PermissionAuthorizationStatus;
+  set: (status: PermissionAuthorizationStatus) => Promise<void>;
+};
 
 type SetStatusParams = {
   label: string;
@@ -96,6 +108,33 @@ export function createPermissionAuthorizations() {
     await provider.setPermissionAuthorizationStatus(getAuthorizationRequest(permission), toAuthorizationStatus(status));
   }
 
+  async function getAutomaticUploads(
+    label: string,
+    rootPublicKey: string,
+  ): Promise<AutomaticUploadSetting | undefined> {
+    const provider = getProvider(label);
+    if (provider === null) {
+      return;
+    }
+    const request: PermissionAuthorizationRequest = {
+      tag: 'AutomaticPreimageSubmit',
+      value: { rootPublicKey: bytesToHex(hexToBytes(rootPublicKey)) },
+    };
+    const [status] = await provider.getPermissionAuthorizationStatuses([request]);
+    if (provider !== getProvider(label) || status === undefined) {
+      return;
+    }
+    return {
+      status,
+      async set(status) {
+        if (provider !== getProvider(label)) {
+          throw new Error('The app connection changed');
+        }
+        await provider.setPermissionAuthorizationStatus(request, status);
+      },
+    };
+  }
+
   async function getFramePermissions(label: string): Promise<EnforceablePermissionName[]> {
     // A gate with nothing to read lets no device in, although an unread status shows as `ask`.
     if (getProvider(label) === null) {
@@ -106,11 +145,10 @@ export function createPermissionAuthorizations() {
     return names.filter((name, index) => isFrameDirectiveOn(name, answered[index] ?? 'ask'));
   }
 
-  async function getAllowAttribute(label: string): Promise<string> {
-    // TrUAPI has no screen capture or wake lock permission. The browser's picker asks on every capture anyway, and a
-    // wake lock asks for nothing and ends when the page hides.
+  async function getAllowAttribute(label: string, allowedOrigin: string): Promise<string> {
+    // The browser's picker owns screen consent, delegated only to the frame's verified origin.
     const directives = (await getFramePermissions(label)).flatMap(name => getFrameDirective(name) ?? []);
-    return ['clipboard-write', 'display-capture', 'screen-wake-lock', ...directives].join('; ');
+    return ['clipboard-write', `display-capture ${allowedOrigin}`, 'screen-wake-lock', ...directives].join('; ');
   }
 
   return {
@@ -127,6 +165,11 @@ export function createPermissionAuthorizations() {
     /** `label`'s status of `permission`, `ask` while no connection of `label` is open. */
     getStatus,
     getMediatedCameraStatus,
+    getAutomaticUploads,
+    hasTrustedRemotePermissions(label: string, productId: ProductId): boolean {
+      const provider = getProvider(label);
+      return provider?.productId === productId && provider.trustedRemotePermissions === true;
+    },
     /** Sets `label`'s status of `permission`. A no-op while no connection of `label` is open. */
     setStatus,
     /**

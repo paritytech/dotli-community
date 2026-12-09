@@ -12,6 +12,13 @@ paths = [
 ]
 
 [[allowlists]]
+description = "Seity contacts test vector (produced by Seity profile-core): a throwaway registry lookup key and seed used only by unit tests, not a secret."
+targetRules = ["generic-api-key"]
+paths = [
+  '''^packages/ui/tests/fixtures/seity-contacts-v1\.json$''',
+]
+
+[[allowlists]]
 description = "TRUAPI_WIRE_SCHEMA_HASH is the public TrUAPI wire-schema fingerprint (published in @parity/truapi) that vendored truapi builds embed; it trips generic-api-key but is not a secret."
 targetRules = ["generic-api-key"]
 regexTarget = "line"
@@ -27,13 +34,25 @@ paths = [
 ]
 
 [[allowlists]]
-description = "Resolver ABI tests use the placeholder 32-byte slot key 0x1234567890abcdef repeated four times. On one line with `key =` it trips generic-api-key, but it is not a secret."
+description = "The resolver mapping-slot test uses a repeating public hexadecimal pattern, not a credential. Scope this exception to that exact value and test file."
 condition = "AND"
-paths = [
-  '''^packages/resolver/src/storageSlots\.spec\.ts$''',
-]
 targetRules = ["generic-api-key"]
-regexTarget = "line"
+paths = [
+  '''^packages/resolver/tests/abi\.test\.ts$''',
+]
+regexTarget = "secret"
 regexes = [
-  '''0x(?:1234567890abcdef){4}''',
+  '''^0x(?:1234567890abcdef){4}$''',
+]
+
+[[allowlists]]
+description = "A removed TURN minting test used this synthetic descending-hex credential as a response-shape fixture. Scope the historical exception to that exact value and path."
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^scripts/mint-media-turn\.test\.ts$''',
+]
+regexTarget = "secret"
+regexes = [
+  '''^e9f8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8$''',
 ]

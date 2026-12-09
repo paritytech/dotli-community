@@ -13,7 +13,7 @@ import type { ReadableAtom } from 'nanostores';
 import { pageRole } from './pageRole.js';
 import { createLocalCoreSlots, decodeStoredBytes } from './createLocalCoreSlots.js';
 import { sessionPresence } from './createPagePresence.js';
-import { createPageSignInFlag, type SignInFlag, type StoredSignIn } from './signInFlag.js';
+import { createOwnerSignInFlag, createPageSignInFlag, type SignInFlag, type StoredSignIn } from './signInFlag.js';
 import { recordPresenceWalletReadFailure, siteWallet } from './siteWallet.js';
 import { sharedSessionUiCacheMetric } from './sharedSessionUiCacheMetric.js';
 
@@ -41,6 +41,7 @@ export type SharedSessionStore = {
    * the store refuses it.
    */
   clearIf(key: string, expected: string): Promise<boolean>;
+  compareExchange(key: string, expected: string | null, replacement: string): Promise<boolean>;
   /** Hears the keys other tabs change. Returns the unsubscribe. */
   subscribe(listener: (key: string) => void): () => void;
   /** The store's status, reached when called, so building the store reaches no protocol client. Never throws. */
@@ -58,6 +59,7 @@ type CreateAdaptersParams = {
   sessionInMemory?: boolean | undefined;
   /** Observes a durable permission commit. Must not await another call into the core. */
   onPermissionCommitted?: ((scope: string) => void) | undefined;
+  onStorageChanged?: ((key: Parameters<CoreStorage['readCoreStorage']>[0]) => void) | undefined;
 };
 
 /** The page's core storage, as its factory builds it. */
@@ -189,6 +191,27 @@ export function createCoreStorage({ shared, flag }: Params) {
           throw error;
         }
       },
+      async compareExchange(expected: Uint8Array | undefined, replacement: Uint8Array): Promise<boolean> {
+        const next = toHex(replacement);
+        try {
+          if (
+            !(await shared.compareExchange(
+              SHARED_CORE_SESSION_KEY,
+              expected === undefined ? null : toHex(expected),
+              next,
+            ))
+          ) {
+            return false;
+          }
+        } catch (error) {
+          sessionWriteFailures.emit(error);
+          throw error;
+        }
+        held = next;
+        flag.renew();
+        localChangeListeners.emit(undefined);
+        return true;
+      },
       async clear(): Promise<void> {
         const blob = held;
         held = null;
@@ -229,7 +252,11 @@ export function createCoreStorage({ shared, flag }: Params) {
   return {
     preparePermissions: slots.preparePermissions,
     /** Builds the slots one core reads and writes. Its clear drops only the session it last read or wrote. */
-    createAdapters({ sessionInMemory = false, onPermissionCommitted }: CreateAdaptersParams = {}): CoreStorage {
+    createAdapters({
+      sessionInMemory = false,
+      onPermissionCommitted,
+      onStorageChanged,
+    }: CreateAdaptersParams = {}): CoreStorage {
       const session = sessionInMemory ? null : createSessionSlot();
       return {
         async readCoreStorage(key) {
@@ -257,6 +284,24 @@ export function createCoreStorage({ shared, flag }: Params) {
           if (key.tag === 'PermissionAuthorization') {
             onPermissionCommitted?.(key.value.scope);
           }
+        },
+        async compareExchangeCoreStorage(
+          ...[key, expected, replacement, notifyOnSuccess]: Parameters<CoreStorage['compareExchangeCoreStorage']>
+        ) {
+          const changed =
+            key.tag === 'AuthSession'
+              ? await (session?.compareExchange(expected, replacement) ?? expected === undefined)
+              : await slots.compareExchange(key, expected, replacement);
+          if (changed && notifyOnSuccess) {
+            onStorageChanged?.(key);
+            if (key.tag === 'PermissionAuthorization') {
+              onPermissionCommitted?.(key.value.scope);
+            }
+          }
+          return changed;
+        },
+        coreStorageChanged: key => {
+          onStorageChanged?.(key);
         },
       };
     },
@@ -302,6 +347,17 @@ export const signInFlag: SignInFlag = createPageSignInFlag({
   readStoredSignIn,
 });
 
+// Creating an account writes the site's shared wallet directly, rather than via the phrase window.
+const accountCreationFlag = createOwnerSignInFlag({ presence: sessionPresence, readStoredSignIn });
+
+export async function saveCreatedAccount(entropy: Uint8Array): Promise<boolean> {
+  const outcome = { created: false };
+  await accountCreationFlag.store(async () => {
+    outcome.created = await siteWallet.saveNew(entropy);
+  });
+  return outcome.created;
+}
+
 /** The page's one core storage, so a write by one core reaches every other core's listener. */
 export const coreStorage: HostCoreStorage = createCoreStorage({
   shared: createSiteSharedSessionStore(),
@@ -315,6 +371,8 @@ function createSiteSharedSessionStore(): SharedSessionStore {
     write: (key, value) => getProtocolClient().sharedAuth.write({ siteId: SITE_ID, key, value }),
     clear: key => getProtocolClient().sharedAuth.clear(SITE_ID, key),
     clearIf: (key, expected) => getProtocolClient().sharedAuth.clearIf({ siteId: SITE_ID, key, expected }),
+    compareExchange: (key, expected, replacement) =>
+      getProtocolClient().sharedAuth.compareExchange({ siteId: SITE_ID, key, expected, replacement }),
     subscribe: listener =>
       getProtocolClient().sharedAuth.subscribe(change => {
         if (change.tag === 'session' && change.value.siteId === SITE_ID) {

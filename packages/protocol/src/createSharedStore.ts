@@ -141,6 +141,12 @@ export function createSharedStore({ frame, rpc, timers = realTimers }: Params) {
        */
       clearIf: ({ siteId, key, expected }: ClearIfParams): Promise<boolean> =>
         rpc.request(storage.authClearIf, { siteId, key, value: expected }),
+      compareExchange: (params: {
+        siteId: SiteId;
+        key: string;
+        expected: string | null;
+        replacement: string;
+      }): Promise<boolean> => rpc.request(storage.authCompareExchange, params),
       /**
        * Hears other tabs' session and local wallet changes on the same root domain, relayed by the protocol frame over
        * `BroadcastChannel`. A tab's own writes do not arrive here. The first listener boots a frame that is down.
@@ -236,6 +242,11 @@ export function createSharedStore({ frame, rpc, timers = realTimers }: Params) {
        */
       forgetIf: (siteId: SiteId, version: Uint8Array): Promise<boolean> =>
         rpc.request(walletMethods.forgetIf, { siteId, version }),
+      takeOwnership: (siteId: SiteId) => rpc.request(walletMethods.take, { siteId }),
+      releaseOwnership: (siteId: SiteId, lease: string) => rpc.request(walletMethods.release, { siteId, lease }),
+      saveNew: (params: SaveParams) => rpc.request(walletMethods.saveNew, params),
+      updateIdentityIf: (siteId: SiteId, version: Uint8Array, identity: LocalWalletIdentity) =>
+        rpc.request(walletMethods.identityIf, { siteId, version, identity }),
     },
   };
 }

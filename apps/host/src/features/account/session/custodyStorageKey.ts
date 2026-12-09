@@ -52,8 +52,5 @@ export function custodyStorageKey(key: CustodyStorageKey, walletId: string, peop
   if (key.tag !== 'PermissionAuthorization') {
     return deployedCustodyKey(key);
   }
-  const encoded = encodeCoreStorageKey(key);
-  // The deployed ChatAuthority selector is a single discriminant after the product id.
-  encoded[encoded.length - 1] = 4;
-  return walletId + peopleGenesis.slice(2) + bytesToHex(encoded).slice(2);
+  return walletId + peopleGenesis.slice(2) + bytesToHex(encodeCoreStorageKey(key)).slice(2);
 }

@@ -19,6 +19,7 @@ ${RL}    default    "";
 ${RL}}
 ${RL}limit_req_zone $${ZONE}_key        zone=${ZONE}:10m        rate=15r/s;
 ${RL}limit_req_zone $${ZONE}_assets_key zone=${ZONE}_assets:10m rate=64r/s;
+limit_req_zone $binary_remote_addr zone=${ZONE}_media_turn:1m rate=6r/m;
 
 server {
     listen 80;
@@ -29,6 +30,16 @@ server {
 server {
     listen 443 ssl http2;
     server_name ${DOMAIN};
+
+    resolver 127.0.0.53 valid=300s ipv6=off;
+    resolver_timeout 5s;
+    include /etc/nginx/snippets/dotli-identity-proxy.conf;
+    location = /__dotli-media/turn {
+        limit_req zone=${ZONE}_media_turn burst=10 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/dotli-private/${DOMAIN}-media-turn.conf;
+        include /etc/nginx/snippets/dotli-media-turn.conf;
+    }
 
     ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
@@ -84,6 +95,9 @@ server {
     listen 443 ssl http2;
     server_name *.app.${DOMAIN};
 
+    location ^~ /__dotli-identity { return 404; }
+    location ^~ /__dotli-media { return 404; }
+
     ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
     include /etc/nginx/snippets/dotli-ssl.conf;
@@ -115,6 +129,16 @@ server {
 server {
     listen 443 ssl http2;
     server_name *.${DOMAIN};
+
+    resolver 127.0.0.53 valid=300s ipv6=off;
+    resolver_timeout 5s;
+    include /etc/nginx/snippets/dotli-identity-proxy.conf;
+    location = /__dotli-media/turn {
+        limit_req zone=${ZONE}_media_turn burst=10 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/dotli-private/${DOMAIN}-media-turn.conf;
+        include /etc/nginx/snippets/dotli-media-turn.conf;
+    }
 
     ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;

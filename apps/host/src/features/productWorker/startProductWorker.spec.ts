@@ -209,6 +209,7 @@ function createFakeVm(changes: Changes) {
 function createFakeProvider(changes: Changes) {
   const state = { disposed: false };
   const provider: CoreProvider = {
+    productId: PRODUCT_ID,
     postMessage: noop,
     subscribe: () => noop,
     subscribeClose: () => noop,

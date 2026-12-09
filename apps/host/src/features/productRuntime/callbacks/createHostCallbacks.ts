@@ -7,6 +7,7 @@
 import type { ProductId } from '@parity/truapi';
 import {
   localizeTimestamps,
+  type CoreStorageKey,
   type Permissions,
   type RequiredHostCallbacks,
   type UserConfirmation,
@@ -38,6 +39,8 @@ export type CoreCallbacksParams = {
    * the session in memory for a core on the local wallet, so it wins over `core.sessionInMemory`.
    */
   sessionInMemory: boolean;
+  onStorageChanged?: ((key: CoreStorageKey) => void) | undefined;
+  localSigner?: boolean;
 };
 
 /**
@@ -64,6 +67,8 @@ export function createHostCallbacks({
   getProductId,
   sessionInMemory,
   onPermissionCommitted,
+  onStorageChanged,
+  localSigner = false,
   notifications,
   createAsks,
 }: Params): RequiredHostCallbacks {
@@ -83,7 +88,7 @@ export function createHostCallbacks({
     extrinsicVersion: { transactionExtensionVersions: () => Promise.resolve({ chains: [] }) },
     productStorage: localStorageCallbacks,
     productOperations: createProductOperations({ core }),
-    coreStorage: coreStorage.createAdapters({ sessionInMemory, onPermissionCommitted }),
+    coreStorage: coreStorage.createAdapters({ sessionInMemory, onPermissionCommitted, onStorageChanged }),
     auth: {
       authStateChanged: createAuthStateChanged(pairing?.label ?? label, {
         dotSuffix: pairing?.dotSuffix,
@@ -95,7 +100,7 @@ export function createHostCallbacks({
     theme: { subscribeTheme: createThemeSubscribe() },
     locale: { subscribeLocale: createLocaleSubscribe(), localizeTimestamps },
     preimage: createPreimageAdapters(label),
-    chain: { connect: createChainConnect() },
+    chain: { connect: createChainConnect({ localSigner, lifetime: core.ended }) },
     hop: createHopProvider(),
     // Always served, since the core serves game calls to the game product alone.
     game: createGameAdapters({ label, scheduler: notifications }),

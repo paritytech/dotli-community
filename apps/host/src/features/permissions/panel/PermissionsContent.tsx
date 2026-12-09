@@ -1,7 +1,10 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createEffect, createMemo, createSignal, For, Show, type Accessor } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Accessor } from 'solid-js';
+import { callingPermissionSettings, type CallingPermissionSetting } from '../../productRuntime/index.js';
+import { MediaPermissions } from './MediaPermissions.js';
+import { AutomaticUploadPermissions } from './AutomaticUploadPermissions.js';
 import type { JSX } from '@solidjs/web';
 import { getKeys } from '@dotli/shared';
 import { CircleAlertIcon, ReloadIcon } from '@dotli/ui/icons';
@@ -60,6 +63,8 @@ export type PermissionsContentProps = {
   pending: Accessor<boolean>;
   /** The permissions the browser itself blocks, as last read, which their rows say. */
   browserBlocked: Accessor<readonly EnforceablePermissionName[]>;
+  mediaProduct?: Accessor<{ label: string; mediaCapture?: 'host' | 'app' } | undefined>;
+  productLabel?: Accessor<string | undefined>;
   /** The panel opened. Another tab of the same app may have changed them since the last read. */
   onOpen: () => void;
   /** Writes `targets` for the app. Resolves with the permissions that still failed, and never rejects. */
@@ -70,6 +75,43 @@ export type PermissionsContentProps = {
 export function PermissionsContent(props: PermissionsContentProps): JSX.Element {
   const popover = usePopover();
   const [advanced, setAdvanced] = createSignal(false);
+  const [media, setMedia] = createSignal<{ label: string; calling: CallingPermissionSetting[] } | 'unavailable'>();
+  const [mediaChange, setMediaChange] = createSignal(0);
+  createEffect(
+    () => ({ product: popover.open() ? props.mediaProduct?.() : undefined, change: mediaChange() }),
+    ({ product }) => {
+      setMedia(undefined);
+      if (product === undefined) {
+        return;
+      }
+      const { label } = product;
+      let current = true;
+      const changed = (): void => {
+        setMediaChange(value => value + 1);
+      };
+      window.addEventListener('dotli:permission-changed', changed);
+      onCleanup(() => {
+        current = false;
+        window.removeEventListener('dotli:permission-changed', changed);
+      });
+      void callingPermissionSettings(label).then(
+        calling => {
+          if (current) {
+            setMedia({ label, calling });
+          }
+        },
+        () => {
+          if (current) {
+            setMedia('unavailable');
+          }
+        },
+      );
+    },
+  );
+  const mediaForProduct = () => {
+    const value = media();
+    return typeof value === 'object' && value.label === props.mediaProduct?.()?.label ? value : undefined;
+  };
   const [failed, setFailed] = createSignal<readonly EnforceablePermissionName[]>([]);
   // Moved on by every change and by every opening and closing, so an outcome shows only for the latest change of this
   // opening.
@@ -215,6 +257,32 @@ export function PermissionsContent(props: PermissionsContentProps): JSX.Element 
                   </For>
                 </div>
               </Accordion>
+              <Show when={popover.open() ? props.productLabel?.() : undefined} keyed>
+                {label => <AutomaticUploadPermissions label={label} />}
+              </Show>
+              <Show when={mediaForProduct()}>
+                {read => (
+                  <MediaPermissions
+                    protectedMedia={props.mediaProduct?.()?.mediaCapture === 'host'}
+                    calling={read().calling}
+                    onSwitchContainer={() => {
+                      const { label } = read();
+                      popover.close();
+                      window.dispatchEvent(
+                        new CustomEvent('dotli:capture-container-changed', {
+                          detail: { label, legacyCapture: props.mediaProduct?.()?.mediaCapture === 'host' },
+                        }),
+                      );
+                    }}
+                  />
+                )}
+              </Show>
+              <Show when={media() === 'unavailable'}>
+                <Callout>Calling permissions could not be read.</Callout>
+                <Button size="sm" onClick={() => setMediaChange(value => value + 1)}>
+                  Try again
+                </Button>
+              </Show>
             </>
           )}
         </Show>

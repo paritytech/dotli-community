@@ -31,6 +31,7 @@ export const wasmnotificationreceiver_receivingValidateActivation: (a: number, b
 export const wasmpairinghostruntime_acquireWorker: (a: number, b: number, c: number) => void;
 export const wasmpairinghostruntime_activateExternalSession: (a: number, b: number, c: number) => number;
 export const wasmpairinghostruntime_activateStoredSession: (a: number) => number;
+export const wasmpairinghostruntime_callingPermissionAuthorizationRequest: (a: number, b: number, c: number) => number;
 export const wasmpairinghostruntime_cancelPairing: (a: number) => void;
 export const wasmpairinghostruntime_clearProductState: (a: number, b: number, c: number) => number;
 export const wasmpairinghostruntime_create: (a: number, b: number) => number;
@@ -55,6 +56,7 @@ export const wasmpairinghostruntime_receivingPrepareDisplay: (a: number, b: numb
 export const wasmpairinghostruntime_receivingRevoke: (a: number, b: number, c: number) => number;
 export const wasmpairinghostruntime_receivingSynchronized: (a: number, b: number, c: number, d: bigint) => number;
 export const wasmpairinghostruntime_receivingValidateActivation: (a: number, b: number, c: number, d: bigint, e: number, f: number) => number;
+export const wasmpairinghostruntime_refreshPermissionAuthorization: (a: number, b: number, c: number, d: number, e: number) => number;
 export const wasmpairinghostruntime_refreshStack: (a: number) => void;
 export const wasmpairinghostruntime_releaseWorker: (a: number, b: number, c: number) => void;
 export const wasmpairinghostruntime_resetSessionState: (a: number) => number;
@@ -63,6 +65,7 @@ export const wasmpairinghostruntime_setPermissionAuthorizationStatus: (a: number
 export const wasmpairinghostruntime_setSubmitPreimagesLocally: (a: number, b: number) => void;
 export const wasmpairinghostruntime_stackStatus: (a: number) => number;
 export const wasmpairinghostruntime_workerExited: (a: number, b: number, c: number) => void;
+export const wasmproductruntime_callingPermissionAuthorizationRequest: (a: number) => number;
 export const wasmproductruntime_create: (a: number, b: number) => number;
 export const wasmproductruntime_disconnectSession: (a: number) => number;
 export const wasmproductruntime_dispose: (a: number, b: number) => void;
@@ -72,12 +75,15 @@ export const wasmproductruntime_permissionAuthorizationStatuses: (a: number, b: 
 export const wasmproductruntime_publishChatAction: (a: number, b: number, c: number, d: number) => void;
 export const wasmproductruntime_publishRendererAction: (a: number, b: number, c: number, d: number) => void;
 export const wasmproductruntime_receiveFrame: (a: number, b: number, c: number) => number;
+export const wasmproductruntime_refreshPermissionAuthorization: (a: number, b: number, c: number) => number;
 export const wasmproductruntime_render: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const wasmproductruntime_runtimeId: (a: number) => bigint;
 export const wasmproductruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
 export const wasmrenderersubscription_cancel: (a: number) => void;
 export const wasmsigninghostruntime_acquireWorker: (a: number, b: number, c: number) => void;
 export const wasmsigninghostruntime_activateLocalSession: (a: number, b: number, c: number) => number;
 export const wasmsigninghostruntime_activateLocalSessionWithIdentity: (a: number, b: number, c: number, d: number, e: number) => number;
+export const wasmsigninghostruntime_callingPermissionAuthorizationRequest: (a: number, b: number, c: number) => number;
 export const wasmsigninghostruntime_clearProductState: (a: number, b: number, c: number) => number;
 export const wasmsigninghostruntime_create: (a: number, b: number) => number;
 export const wasmsigninghostruntime_deviceEncryptionKey: (a: number) => number;
@@ -105,6 +111,7 @@ export const wasmsigninghostruntime_receivingRevoke: (a: number, b: number, c: n
 export const wasmsigninghostruntime_receivingSynchronized: (a: number, b: number, c: number, d: bigint) => number;
 export const wasmsigninghostruntime_receivingValidateActivation: (a: number, b: number, c: number, d: bigint, e: number, f: number) => number;
 export const wasmsigninghostruntime_refreshLocalIdentity: (a: number, b: number, c: number) => number;
+export const wasmsigninghostruntime_refreshPermissionAuthorization: (a: number, b: number, c: number, d: number, e: number) => number;
 export const wasmsigninghostruntime_refreshStack: (a: number) => void;
 export const wasmsigninghostruntime_releaseWorker: (a: number, b: number, c: number) => void;
 export const wasmsigninghostruntime_sessionChatIdentityKey: (a: number, b: number) => void;
@@ -115,12 +122,12 @@ export const wasmsigninghostruntime_setWithheldResources: (a: number, b: number,
 export const wasmsigninghostruntime_stackStatus: (a: number) => number;
 export const wasmsigninghostruntime_workerExited: (a: number, b: number, c: number) => void;
 export const wireSchemaHash: (a: number) => void;
-export const __wasm_bindgen_func_elem_15314: (a: number, b: number, c: number, d: number) => void;
-export const __wasm_bindgen_func_elem_15371: (a: number, b: number, c: number, d: number) => void;
-export const __wasm_bindgen_func_elem_6783: (a: number, b: number, c: number) => void;
-export const __wasm_bindgen_func_elem_6777: (a: number, b: number, c: number) => void;
-export const __wasm_bindgen_func_elem_15194: (a: number, b: number) => void;
-export const __wasm_bindgen_func_elem_6780: (a: number, b: number) => void;
+export const __wasm_bindgen_func_elem_16902: (a: number, b: number, c: number, d: number) => void;
+export const __wasm_bindgen_func_elem_16958: (a: number, b: number, c: number, d: number) => void;
+export const __wasm_bindgen_func_elem_7294: (a: number, b: number, c: number) => void;
+export const __wasm_bindgen_func_elem_7288: (a: number, b: number, c: number) => void;
+export const __wasm_bindgen_func_elem_16770: (a: number, b: number) => void;
+export const __wasm_bindgen_func_elem_7291: (a: number, b: number) => void;
 export const __wbindgen_export: (a: number, b: number) => number;
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
 export const __wbindgen_export3: (a: number) => void;

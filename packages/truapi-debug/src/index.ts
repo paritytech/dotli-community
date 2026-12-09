@@ -11,3 +11,14 @@ export type {
   PolkaVmDebugSnapshot,
   TruapiDebugMessageEvent,
 } from './dotliDebugTypes.js';
+export {
+  formatAuthorization,
+  formatChainTime,
+  formatInteger,
+  formatTokenBalance,
+  type AllowanceObservation,
+  type AllowanceResult,
+  type BulletinQuota,
+  type PgasBalanceSnapshot,
+  type WalletAllowanceSnapshot,
+} from './wallet-allowances.js';

@@ -64,12 +64,17 @@ const POLICIES = {
   'storage.modeWrite': definePolicy('modeStorageWrite', { ...STORE_OPTIONS, budgetMs: 5_000 }),
   'storage.modeClear': definePolicy('modeStorageClear', STORE_OPTIONS),
   'storage.authClearIf': definePolicy('authStorageClearIf', STORE_OPTIONS),
+  'storage.authCompareExchange': definePolicy('authStorageCompareExchange', STORE_OPTIONS),
   // Boot waits on it, so a protocol frame that does not load or answer must not hold the page for the default budget.
   'wallet.read': definePolicy('localWalletRead', { ...STORE_OPTIONS, budgetMs: 5_000 }),
   'wallet.save': definePolicy('localWalletSave', STORE_OPTIONS),
   'wallet.identity': definePolicy('localWalletIdentity', STORE_OPTIONS),
   'wallet.forget': definePolicy('localWalletForget', STORE_OPTIONS),
   'wallet.forgetIf': definePolicy('localWalletForgetIf', STORE_OPTIONS),
+  'wallet.take': definePolicy('localWalletOwnerTake', STORE_OPTIONS),
+  'wallet.release': definePolicy('localWalletOwnerRelease', STORE_OPTIONS),
+  'wallet.saveNew': definePolicy('localWalletSaveNew', STORE_OPTIONS),
+  'wallet.identityIf': definePolicy('localWalletIdentityIf', STORE_OPTIONS),
   'chain.send': definePolicy('chainSend', { timed: false }),
   'chain.connect': definePolicy('chainConnect', { trailed: true }),
 } satisfies Record<Path, Policy<string>>;

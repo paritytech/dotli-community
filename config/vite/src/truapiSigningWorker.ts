@@ -11,6 +11,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import type { Plugin, Rolldown } from 'vite';
 
 export const SIGNING_WORKER_RUNTIME_ID = 'dotli:truapi-signing-worker-runtime';
+const TRUAPI_VERIFIABLE_ID = 'dotli:truapi-verifiable';
 
 const PUBLISHED_PACKAGE = '@parity/truapi-host';
 const RUNTIME_EXPORT = './worker-runtime';
@@ -18,6 +19,7 @@ const MARK = 'truapi-signing';
 const WEB_GLUE = './wasm/web/truapi_server.js';
 const TESTING_GLUE = './wasm/testing/truapi_server.js';
 const TESTING_WASM = '/wasm/testing/truapi_server_bg.wasm';
+const VERIFIABLE_GLUE = 'wasm/web/truapi_verifiable.js';
 
 /**
  * Returns the plugin that resolves the signing worker's runtime id to the marked runtime and names its worker assets.
@@ -44,6 +46,9 @@ export function truapiSigningWorker(): Plugin {
       assetsDir = config.build.assetsDir;
     },
     resolveId(source) {
+      if (source === TRUAPI_VERIFIABLE_ID) {
+        return join(dirname(findPublishedRuntime(root)), VERIFIABLE_GLUE);
+      }
       if (source !== SIGNING_WORKER_RUNTIME_ID) {
         return null;
       }

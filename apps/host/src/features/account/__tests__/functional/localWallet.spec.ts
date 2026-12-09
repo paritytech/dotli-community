@@ -73,3 +73,33 @@ test('As a developer, I switch every app to a local wallet through the sign-in w
     await context.close();
   }
 });
+
+test('As a developer, I back up a new account before saving it and move it between tabs', async ({ browser }) => {
+  const { context, page } = await setupTest(browser, { backend: 'smoldot-shared-worker' });
+  try {
+    await page.goto(APP_URL);
+    await openWalletTab(page);
+    await page.getByTestId('td-wallet-create').click();
+    const phrase = await page.getByTestId('td-wallet-generated-phrase').textContent();
+    expect(phrase?.split(' ').length).toBe(24);
+    const second = await context.newPage();
+    await second.goto(APP_URL);
+    await expect(second.getByTestId('user-badge')).toHaveCount(0);
+
+    await Promise.all([page.waitForEvent('load'), page.getByTestId('td-wallet-confirm-backup').click()]);
+    await expect(page.getByTestId('user-badge')).toHaveAttribute('data-wallet', 'local');
+    await getProductFrame(page, TIMEOUT_MS);
+    await second.reload();
+    await expect(second.getByTestId('user-badge')).toHaveAttribute('data-wallet', 'local');
+    await getProductFrame(second, TIMEOUT_MS);
+    await expect(page.getByTestId('wallet-paused-banner')).toContainText('Your account is active in another tab.');
+
+    await page.bringToFront();
+    await Promise.all([page.waitForEvent('load'), page.mouse.click(5, 300)]);
+    await expect(page.getByTestId('user-badge')).toHaveAttribute('data-wallet', 'local');
+    await expect(page.getByTestId('wallet-paused-banner')).toHaveCount(0);
+    await expect(second.getByTestId('wallet-paused-banner')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

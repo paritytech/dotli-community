@@ -6,6 +6,7 @@ import { withActiveTld } from '@dotli/config';
 import { createDeferred } from '@dotli/shared';
 import { ERRORS } from '../../../kit/errors.js';
 import type { HoldSlot } from '../../../kit/createBlockingModalCoordinator.js';
+import { toBlockingModalAbortError } from '../../../kit/throwIfModalAborted.js';
 import type { ModalHandoff, ModalView } from '@dotli/ui';
 import { ChatIcon } from '@dotli/ui/icons';
 import { SignIcon, UploadIcon } from '../../permissions/index.js';
@@ -22,6 +23,7 @@ import { PHONE_METHODS } from '../../signing/index.js';
 import { reportPhoneEnd } from '../../signing/index.js';
 import type { CoreContext } from '../core/createPageCore.js';
 import { matchPhoneReview } from '../../signing/index.js';
+import { mediaConsentDialog } from '../media/mediaConsentDialog.js';
 import { getConfirmationFields } from './getConfirmationFields.js';
 import { servedRequests, type ServedReview } from './servedRequests.js';
 
@@ -33,7 +35,7 @@ type Params = {
 };
 
 type ConfirmParams = {
-  review: ServedReview;
+  review: Exclude<ServedReview, { tag: 'Calling' }>;
   signal: AbortSignal;
   /** Whether the review offers "Allow once" beside "Always allow". */
   allowOnce: boolean;
@@ -41,7 +43,7 @@ type ConfirmParams = {
 };
 
 const CONFIRMATION_COPY: Record<
-  ServedReview['tag'],
+  ConfirmParams['review']['tag'],
   { title: string; action: string; cancelAction: string; icon?: ModalView<string>['icon'] }
 > = {
   SignPayload: { title: 'Sign transaction', action: 'Sign', cancelAction: 'Cancel', icon: SignIcon },
@@ -57,7 +59,7 @@ const CONFIRMATION_COPY: Record<
   ProfileDisclosure: { title: 'Let this app share its profile?', action: 'Allow', cancelAction: 'Don’t allow' },
   MainPurseChatPayment: { title: 'Send payment?', action: 'Send payment', cancelAction: 'Cancel' },
   ProductSubtree: { title: 'Product account', action: 'Allow', cancelAction: 'Deny' },
-  PreimageSubmit: { title: 'Upload data', action: 'Allow', cancelAction: 'Cancel', icon: UploadIcon },
+  PreimageSubmit: { title: 'Upload data', action: 'Allow once', cancelAction: 'Cancel', icon: UploadIcon },
   ResourceAllocation: { title: 'Approve an allowance', action: 'Allow', cancelAction: 'Cancel' },
 };
 
@@ -71,13 +73,27 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
 
   async function confirm({ review, signal, allowOnce, hold }: ConfirmParams): Promise<GrantAnswer> {
     const copy = CONFIRMATION_COPY[review.tag];
+    const fields = getConfirmationFields(label, review);
+    if (review.tag === 'PreimageSubmit' && allowOnce) {
+      const { automaticMaxBytes, automaticMaxUploads, automaticWindowSeconds } = review.value;
+      const size =
+        automaticMaxBytes % 1024n === 0n
+          ? `${String(automaticMaxBytes / 1024n)} KiB`
+          : `${String(automaticMaxBytes)} bytes`;
+      const window = automaticWindowSeconds === 3600 ? 'hour' : `${String(automaticWindowSeconds)} seconds`;
+      fields.push({
+        label: 'Automatic uploads',
+        value: `Up to ${String(automaticMaxUploads)} per ${window}, each up to ${size}. Larger uploads or uploads that exceed this limit still ask. You can turn off automatic uploads in Permissions.`,
+      });
+    }
     const answer = await prompts.confirmReview<GrantAnswer>({
       dialog: {
         ...(copy.icon === undefined ? {} : { icon: copy.icon }),
         title: copy.title,
-        fields: getConfirmationFields(label, review),
+        fields,
         buttons: getGrantButtons({
-          allowOnce: allowOnce && review.tag !== 'PreimageSubmit',
+          allowOnce,
+          ...(review.tag === 'PreimageSubmit' ? { alwaysLabel: 'Allow automatic uploads' } : {}),
           allowLabel: copy.action,
           denyLabel: copy.cancelAction,
         }),
@@ -137,21 +153,32 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
   return {
     // Per-action reviews confirm a single operation, so there is no lifetime
     // to choose and the modal keeps two buttons.
-    confirmUserAction: review =>
-      !servedRequests.isServed(review)
-        ? Promise.resolve(false)
-        : core.blockingModalScope.enqueue(async (signal, hold) =>
-            isGranted(await confirm({ review, signal, allowOnce: false, hold })),
-          ),
+    confirmUserAction(review) {
+      if (!servedRequests.isServed(review)) {
+        return Promise.resolve(false);
+      }
+      return core.blockingModalScope.enqueue(async (signal, hold) => {
+        if (review.tag === 'Calling') {
+          // The core owns the product/network/account grant. Dismissal must
+          // reject rather than returning false, which records a scoped denial.
+          const answer = await prompts.confirmReview({ dialog: mediaConsentDialog(label, review.tag), signal });
+          if (answer === 'dismissed') {
+            throw toBlockingModalAbortError();
+          }
+          return answer === 'granted';
+        }
+        return isGranted(await confirm({ review, signal, allowOnce: false, hold }));
+      });
+    },
     // The core stores AllowAlways and Deny and decides how long AllowOnce lasts. A drain review is refused by a
     // rejection, since a Deny would be stored.
     confirmPermission: review =>
-      !servedRequests.isServed(review) || review.tag === 'MainPurseChatPayment'
+      !servedRequests.isServed(review) || review.tag === 'MainPurseChatPayment' || review.tag === 'Calling'
         ? Promise.reject(new Error(ERRORS.UNSERVED_REQUEST))
         : core.blockingModalScope.enqueue(async (signal, hold) => {
             const answer = await confirm({ review, signal, allowOnce: true, hold });
-            if (review.tag === 'PreimageSubmit') {
-              return isGranted(answer) ? 'AllowOnce' : 'Deny';
+            if (review.tag === 'PreimageSubmit' && isDismissed(answer)) {
+              return 'Deny';
             }
             return toPermissionDecision(answer);
           }),

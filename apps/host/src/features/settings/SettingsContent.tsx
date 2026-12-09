@@ -30,6 +30,8 @@ import { isResetRunning, type ApplySettings, type SavedSettings, type SettingsRe
 import { readPolkaVmAppsEnabled, writePolkaVmAppsEnabled } from './polkaVmApps.js';
 import { ReceivingContent } from './ReceivingContent.js';
 import { isReceivingOrigin } from '../receiving/index.js';
+import { useStore } from '@dotli/stores-solid';
+import { setTestAccountEnabled, testAccountEnabled } from '../account/index.js';
 import s from './SettingsContent.module.css';
 
 type Category = 'general' | 'network' | 'advanced';
@@ -73,6 +75,7 @@ export type SettingsContentProps = {
  * apply, and closing drops the draft. The theme applies at once.
  */
 function SettingsPanel(props: SettingsContentProps & { saved: SavedSettings }): JSX.Element {
+  const testAccount = useStore(testAccountEnabled);
   const popover = usePopover();
   const saved = untrack(() => props.saved);
   const persisted: Settings = { backend: saved.backend, network: saved.network, cache: saved.cache };
@@ -204,6 +207,14 @@ function SettingsPanel(props: SettingsContentProps & { saved: SavedSettings }): 
                 Clear all caches
               </Button>
             </div>
+          </Stack>
+          <Stack>
+            <SectionLabel text="Experimental" />
+            <Well layout="controls" testId="mode-experimental">
+              <Row label="Test account creation">
+                <Switch label="Test account creation" checked={testAccount()} onChange={setTestAccountEnabled} />
+              </Row>
+            </Well>
           </Stack>
           <Show when={!props.debugMode()}>
             <Stack>

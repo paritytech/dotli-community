@@ -833,7 +833,9 @@ function getPermissionName(request: PermissionAuthorizationRequest): string {
     case 'ChatAuthority':
     case 'ProfileDisclosure':
     case 'StatementStoreAllowance':
+    case 'Calling':
     case 'CrossProductSignature':
+    case 'AutomaticPreimageSubmit':
       return request.tag;
   }
 }

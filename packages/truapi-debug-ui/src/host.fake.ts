@@ -39,6 +39,16 @@ export function fakeDebugPanelHost(parts: Partial<DebugPanelHost> = {}): FakeDeb
     auth,
     walletMode,
     walletSwitch: { importPhrase: () => undefined, usePolkadotApp: () => undefined },
+    testAccountEnabled: atom(false),
+    localAccount: {
+      createPhrase: () => '',
+      saveNew: () => Promise.resolve('reloading'),
+      identityAvailable: () => false,
+      readUsername: () => Promise.resolve(null),
+      checkUsername: () => Promise.resolve({ status: 'unavailable', reason: 'Not available' }),
+      claimUsername: () => Promise.reject(new Error('Username registration is not available')),
+      readAllowances: () => Promise.reject(new Error('Allowances are not available')),
+    },
     diagnostics: {
       snapshot: () => ({
         rows: ROWS.map((row): DiagnosticsRow => [...row]),

@@ -3,7 +3,7 @@
 
 import type { ArchiveFiles } from '@dotli/content';
 import { createReporter } from '@dotli/metrics';
-import { isRecord } from '@dotli/shared';
+import { createDeferred, isRecord } from '@dotli/shared';
 import type { PolkaVmDebugMessage, PolkaVmDebugSnapshot } from '@dotli/truapi-debug';
 import {
   createJamPeerTransportSession,
@@ -819,7 +819,7 @@ export function waitForTruapiPort({
 }: TruapiPortOptions): Promise<MessagePort> {
   // The PVM owns no web SDK state. Each execution negotiates its own port.
   const connectionId = crypto.randomUUID();
-  const { promise, resolve, reject } = Promise.withResolvers<MessagePort>();
+  const { promise, resolve, reject } = createDeferred<MessagePort>();
   const cleanup = (): void => {
     clearTimeout(timer);
     clearInterval(retry);
@@ -1087,7 +1087,7 @@ function runtimeBytes(): Promise<ArrayBuffer> {
 }
 
 function openSaveDb(): Promise<IDBDatabase> {
-  const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
+  const { promise, resolve, reject } = createDeferred<IDBDatabase>();
   const request = indexedDB.open(SAVE_DB_NAME, SAVE_DB_VERSION);
   request.onerror = () => {
     reject(request.error ?? new Error('save DB failed'));
@@ -1111,7 +1111,7 @@ async function loadSave(key: string): Promise<Uint8Array | null> {
   try {
     const transaction = db.transaction(SAVE_STORE, 'readonly');
     const request = transaction.objectStore(SAVE_STORE).get(key);
-    const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+    const { promise, resolve, reject } = createDeferred<unknown>();
     request.onsuccess = () => {
       resolve(request.result);
     };
@@ -1133,7 +1133,7 @@ async function storeSave(key: string, bytes: Uint8Array): Promise<void> {
   try {
     const transaction = db.transaction(SAVE_STORE, 'readwrite');
     transaction.objectStore(SAVE_STORE).put(bytes.slice().buffer, key);
-    const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+    const { promise, resolve, reject } = createDeferred<undefined>();
     transaction.oncomplete = () => {
       resolve(undefined);
     };
@@ -1151,7 +1151,7 @@ async function loadTranslation(key: string): Promise<Uint8Array<ArrayBuffer> | n
   try {
     const transaction = db.transaction(TRANSLATION_STORE, 'readonly');
     const request = transaction.objectStore(TRANSLATION_STORE).get(key);
-    const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+    const { promise, resolve, reject } = createDeferred<unknown>();
     request.onsuccess = () => {
       resolve(request.result);
     };
@@ -1175,7 +1175,7 @@ async function storeTranslation(key: string, bytes: Uint8Array): Promise<void> {
   try {
     const transaction = db.transaction(TRANSLATION_STORE, 'readwrite');
     transaction.objectStore(TRANSLATION_STORE).put(ownedBytes(bytes).buffer, key);
-    const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+    const { promise, resolve, reject } = createDeferred<undefined>();
     transaction.oncomplete = () => {
       resolve(undefined);
     };
@@ -2718,7 +2718,7 @@ export function installWorkerShutdown(
   worker: Pick<Worker, 'postMessage' | 'terminate' | 'addEventListener' | 'removeEventListener'>,
   report: (message: string) => void,
 ): () => Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const { promise, resolve } = createDeferred<undefined>();
   let finished = false;
   let stopping = false;
   let cancelTimer = (): void => undefined;
@@ -3000,11 +3000,7 @@ async function startPolkaVmApplication({
   const compiledBytes = !forceInterpreter && compiledProgram === undefined ? await loadTranslation(cacheKey) : null;
   const { saveKey, assets } = await loadLaunchAssets({ files, cid, descriptor, fileRelaunch });
 
-  const {
-    promise: startedPromise,
-    resolve: resolveStarted,
-    reject: rejectStarted,
-  } = Promise.withResolvers<undefined>();
+  const { promise: startedPromise, resolve: resolveStarted, reject: rejectStarted } = createDeferred<undefined>();
   const hostFramePort = await waitForTruapiPort({ scope: window, target: window.parent, parentOrigin });
   // Every application may dial a JAM network, but only after the host grants
   // `RemotePermission::JamPeers { genesis }` for this product. The request

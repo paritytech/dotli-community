@@ -89,6 +89,7 @@ Only **endpoints** are overridable, per network:
 | Field | Overridable | Notes |
 |---|---|---|
 | `label`, `rpcs`, `ipfsGateways` | yes | which node you talk to, and what it is called |
+| `identityBackendBaseUrl` | yes | HTTPS identity service or a root-relative proxy path. HTTP is allowed only on loopback. |
 | `genesis`, `dotns` | **no** | the trust root for name resolution, fixed at build time |
 
 Fixing `genesis` and `dotns` is what keeps this small and safe. An override cannot
@@ -98,6 +99,9 @@ compiled-in genesis anyway. It also means only documents need the config: the
 protocol SharedWorker reads solely `genesis` and `dotns`, so nothing is plumbed to
 it. A zombie-bite fork preserves both, so endpoints are the only axis that has to
 move.
+
+Paseo and Previewnet default to the same-origin `/__dotli-identity/paseo` and `/__dotli-identity/testnet` routes.
+The container and tarball proxy those paths on the host, not on product sandbox origins.
 
 Two more rules:
 

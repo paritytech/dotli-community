@@ -737,7 +737,7 @@ export function createTransport(provider, options = {}) {
          * Send one request frame and resolve with the typed Ok/Err outcome
          * decoded from the response payload's `ResultPayload` envelope.
          */
-        request({ ids, payload, decodeResponse, signal, }) {
+        request({ ids, payload, decodeResponse, signal, timeoutMs: timeoutOverride, }) {
             const promise = new Promise((resolve, reject) => {
                 if (closedError) {
                     reject(closedError);
@@ -749,6 +749,11 @@ export function createTransport(provider, options = {}) {
                     reject(toError(signal.reason));
                     return;
                 }
+                if (timeoutOverride !== undefined &&
+                    (!Number.isFinite(timeoutOverride) || timeoutOverride <= 0)) {
+                    reject(new RangeError("timeoutMs must be a positive finite number"));
+                    return;
+                }
                 const requestId = `${requestIdPrefix}${++idCounter}`;
                 // Every call is bounded, so a dead host can never strand one. The
                 // handshake takes a shorter window than the rest: it needs no
@@ -757,7 +762,9 @@ export function createTransport(provider, options = {}) {
                 // wait out the general deadline for an answer that is never coming.
                 const isHandshake = ids.trait === W.SYSTEM_HANDSHAKE.trait &&
                     ids.method === W.SYSTEM_HANDSHAKE.method;
-                const timeoutMs = isHandshake ? HANDSHAKE_TIMEOUT_MS : requestTimeoutMs;
+                const timeoutMs = isHandshake
+                    ? HANDSHAKE_TIMEOUT_MS
+                    : (timeoutOverride ?? requestTimeoutMs);
                 const deadline = setTimeout(() => {
                     const entry = takePending(requestId);
                     if (!entry)

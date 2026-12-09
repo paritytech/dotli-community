@@ -51,7 +51,7 @@ type Stage =
   | { kind: 'off' }
   | { kind: 'staged' }
   /** The box still animates until `morphing` runs no transition, so a later change lands at once. */
-  | { kind: 'leaving'; morphing: HTMLIFrameElement; stopListening: () => void };
+  | { kind: 'leaving'; morphing: HTMLElement; stopListening: () => void };
 
 type LeavingStage = Extract<Stage, { kind: 'leaving' }>;
 
@@ -73,7 +73,7 @@ export type ProductFrameLayout = ReturnType<typeof createProductFrameLayout>;
 
 type Params = {
   /** Writes a box onto the attached frame. Must not throw. */
-  apply: (frame: HTMLIFrameElement, box: FrameBox) => void;
+  apply: (frame: HTMLElement, box: FrameBox) => void;
   /** Marks the page as staged or not. Must not throw. The page's own unless given. */
   applyStage?: (staged: boolean) => void;
   /** Whether the page has the host's topbar, the page's own unless given. */
@@ -92,7 +92,8 @@ export function createProductFrameLayout({
   isPhone = isPhoneViewport,
   watchPhone = watchPhoneViewport,
 }: Params) {
-  let frame: HTMLIFrameElement | null = null;
+  let frame: HTMLElement | null = null;
+  let focusFrame: HTMLIFrameElement | null = null;
   let topbarOffset = true;
   let docks: Partial<Record<DockSource, DockInset>> = {};
   let panel: Panel = { kind: 'undocked' };
@@ -171,6 +172,7 @@ export function createProductFrameLayout({
     }
     stage.update({ kind: 'reset' });
     frame = null;
+    focusFrame = null;
     topbarOffset = true;
     docks = {};
     panel = { kind: 'undocked' };
@@ -198,13 +200,14 @@ export function createProductFrameLayout({
     return topbarOffset && topbar.get().present ? 'belowBar' : 'full';
   }
 
-  function attach(next: HTMLIFrameElement): void {
+  function attach(next: HTMLIFrameElement, compositor?: HTMLElement): void {
     stage.update({ kind: 'frameAttached' });
-    frame = next;
+    focusFrame = next;
+    frame = compositor ?? next;
     write();
   }
 
-  function getFrame(): HTMLIFrameElement | null {
+  function getFrame(): HTMLElement | null {
     return frame?.isConnected === true ? frame : null;
   }
 
@@ -245,7 +248,7 @@ export function createProductFrameLayout({
      */
     getFrame,
     /** Returns where a dialog hands focus back when the element it came from is gone: the frame, else undefined. */
-    getFocusFallback: (): HTMLIFrameElement | undefined => getFrame() ?? undefined,
+    getFocusFallback: (): HTMLIFrameElement | undefined => (focusFrame?.isConnected === true ? focusFrame : undefined),
     /** Records whether the frame keeps clear of the bar, and writes the box. */
     setTopbarLayout,
     /** Records the inset the dock `source` takes, replacing its last one, and writes the box. */
@@ -267,7 +270,7 @@ export const productFrameLayout = createProductFrameLayout({ apply: applyFrameSt
  * can apply before the token stylesheet. The morph itself is left to a stylesheet, so it follows the reduced-motion
  * setting.
  */
-function applyFrameStyle(frame: HTMLIFrameElement, box: FrameBox): void {
+function applyFrameStyle(frame: HTMLElement, box: FrameBox): void {
   const edges = getFrameEdges(box.placement);
   Object.assign(frame.style, {
     position: 'fixed',

@@ -132,6 +132,7 @@ export function matchPhoneReview(
     case 'ProfileDisclosure':
     case 'MainPurseChatPayment':
     case 'PreimageSubmit':
+    case 'Calling':
     case 'StatementStoreProductSign':
       return undefined;
   }

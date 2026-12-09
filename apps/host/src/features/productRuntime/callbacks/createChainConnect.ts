@@ -10,14 +10,21 @@
 import type { JsonRpcRequest } from '@polkadot-api/json-rpc-provider';
 import type { ChainProvider } from '@parity/truapi-host';
 import type { PlatformJsonRpcConnection } from '@parity/truapi-host';
-import type { ChainPool } from '@dotli/chains';
+import { createChainPool, createCoreRpcChainTransport, type ChainPool } from '@dotli/chains';
+import { getActiveServicesConfig, getBackend, hasLightClient } from '@dotli/config';
 import { isRecord, toHex } from '@dotli/shared';
 import { ERRORS } from '../../../kit/errors.js';
 import { hostChainPool } from '../../chains/index.js';
+import { withTrustedSubmitFallback } from './light-client-submit-fallback.js';
+import { createMediaAdvertisementLookupRoute } from './media-advertisement-lookup.js';
+
+let trustedSubmitPool: ChainPool | undefined;
 
 type Params = {
   /** The pool the connections lease. The page's host chain pool by default. */
   pool?: ChainPool;
+  localSigner?: boolean;
+  lifetime?: AbortSignal;
 };
 
 /**
@@ -25,19 +32,48 @@ type Params = {
  * Rejects with `CHAIN_PROVIDER_UNAVAILABLE` when the pool has no transport for the chain, as for one the backend in
  * force does not serve.
  */
-export function createChainConnect({ pool = hostChainPool }: Params = {}): ChainProvider['connect'] {
+export function createChainConnect({
+  pool = hostChainPool,
+  localSigner = false,
+  lifetime,
+}: Params = {}): ChainProvider['connect'] {
   // No list of product chains is checked here, since core-owned Bulletin operations come through this callback too.
   // The pool refuses a chain the backend in force does not serve.
   // eslint-disable-next-line @typescript-eslint/require-await -- async so a refusal rejects the promise, not throws at the call
   async function connect(genesisHash: Uint8Array): Promise<PlatformJsonRpcConnection> {
-    const provider = pool.getLocalProvider(toHex(genesisHash), { holder: 'truapi-core' });
+    const genesis = toHex(genesisHash);
+    const provider = pool.getLocalProvider(genesis, { holder: 'truapi-core' });
     if (!provider) {
       throw new Error(ERRORS.CHAIN_PROVIDER_UNAVAILABLE);
     }
     const queue: string[] = [];
     let wake: (() => void) | null = null;
     let closed = false;
-    const lease = provider(deliver);
+    const useLightClient = hasLightClient(getBackend());
+    const source =
+      localSigner && useLightClient
+        ? withTrustedSubmitFallback(
+            provider,
+            () => {
+              trustedSubmitPool ??= createChainPool({
+                createTransport: (chain, hooks) => createCoreRpcChainTransport(chain, { hooks }),
+                destroyDelay: 0,
+              });
+              return trustedSubmitPool.getLocalProvider(genesis, { holder: 'submit-fallback' });
+            },
+            genesis,
+          )
+        : provider;
+    const lease = source(deliver);
+    const lookup =
+      useLightClient && genesis === getActiveServicesConfig().people.genesis
+        ? createMediaAdvertisementLookupRoute(genesis, deliver)
+        : undefined;
+    if (lifetime?.aborted === true) {
+      close();
+    } else {
+      lifetime?.addEventListener('abort', close, { once: true });
+    }
 
     function deliver(message: unknown): void {
       if (closed) {
@@ -58,7 +94,9 @@ export function createChainConnect({ pool = hostChainPool }: Params = {}): Chain
         return;
       }
       closed = true;
+      lifetime?.removeEventListener('abort', close);
       lease.disconnect();
+      lookup?.close();
       wake?.();
       wake = null;
     }
@@ -74,10 +112,9 @@ export function createChainConnect({ pool = hostChainPool }: Params = {}): Chain
         if (!isJsonRpcRequest(parsed)) {
           throw new Error(ERRORS.INVALID_JSON_RPC_REQUEST);
         }
-        if (closed) {
-          return;
+        if (!closed && lookup?.send(parsed) !== true) {
+          lease.send(parsed);
         }
-        lease.send(parsed);
       },
       async *responses(): AsyncIterable<string> {
         try {

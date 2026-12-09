@@ -37,7 +37,9 @@ export function createNotificationExecution({ productId, label, archiveCid, life
   let scope: NotificationScope | undefined;
 
   function observeAuth(state: AuthState): void {
-    const account = notificationIdentity(state.tag === 'Connected' ? state.value.identityAccountId : undefined);
+    const account = notificationIdentity(
+      state.tag === 'Connected' ? (state.value.identityAccountId ?? state.value.publicKey) : undefined,
+    );
     const network = getNetwork();
     if (account === scope?.account && (scope === undefined || scope.network === network)) {
       return;

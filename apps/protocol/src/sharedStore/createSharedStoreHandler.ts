@@ -13,6 +13,7 @@ import {
   isValidSharedAuthKey,
   isValidSharedModeKey,
   protocolSchema,
+  SHARED_CORE_SESSION_KEY,
   type SharedAuthChange,
   type ProtocolServing,
   type SubscriptionEnd,
@@ -64,7 +65,7 @@ type AnswerKeyedParams<T> = {
   /** The call, naming its site and key. */
   payload: { siteId: string; key: string };
   /** Answers with the call's stored key. What it throws fails the call. */
-  use: (key: string) => T;
+  use: (key: string) => T | Promise<T>;
 };
 
 /** A shared auth key a tab wrote or cleared, as the other tabs hear it. */
@@ -130,15 +131,41 @@ export function createSharedStoreHandler({ serving, readStorage, channel = openS
       answerKeyed({
         store: AUTH_STORE,
         payload,
-        use(key) {
-          const store = readStorage();
-          if (store.getItem(key) !== payload.value) {
-            return false;
-          }
-          store.removeItem(key);
-          broadcastSession({ siteId: payload.siteId, key: payload.key, value: null });
-          return true;
-        },
+        use: key =>
+          withAuthSlot(key, () => {
+            const store = readStorage();
+            if (store.getItem(key) !== payload.value) {
+              return false;
+            }
+            store.removeItem(key);
+            broadcastSession({ siteId: payload.siteId, key: payload.key, value: null });
+            return true;
+          }),
+      }),
+    ),
+    serving.handleRequest(storageMethods.authCompareExchange, payload =>
+      answerKeyed({
+        store: AUTH_STORE,
+        payload,
+        use: key =>
+          withAuthSlot(
+            key,
+            () => {
+              if (payload.key !== SHARED_CORE_SESSION_KEY) {
+                throw new InvalidInputError('Invalid shared core storage compare-exchange key');
+              }
+              const storage = readStorage();
+              if (storage.getItem(key) !== payload.expected) {
+                return false;
+              }
+              if (payload.expected !== payload.replacement) {
+                storage.setItem(key, payload.replacement);
+                broadcastSession({ siteId: payload.siteId, key: payload.key, value: payload.replacement });
+              }
+              return true;
+            },
+            true,
+          ),
       }),
     ),
     ...serveStore(MODE_STORE),
@@ -156,6 +183,11 @@ export function createSharedStoreHandler({ serving, readStorage, channel = openS
      * Never throws: a failed broadcast is reported.
      */
     broadcastWalletChange,
+    notifyWalletOwnerRevoked(lease: string): void {
+      for (const sink of subscribers) {
+        sink.send({ tag: 'walletOwnerRevoked', value: { siteId: SITE_ID, lease } });
+      }
+    },
     /** Stops serving the stores and hearing other tabs. Never throws. */
     dispose,
   };
@@ -192,6 +224,17 @@ export function createSharedStoreHandler({ serving, readStorage, channel = openS
     }
   }
 
+  function withAuthSlot<T>(key: string, operate: () => T, required = false): T | Promise<T> {
+    const locks = navigator.locks as LockManager | undefined;
+    if (locks !== undefined) {
+      return locks.request(`dotli:core-slot:${key}`, operate);
+    }
+    if (required) {
+      throw new Error('Atomic shared auth storage needs Web Locks');
+    }
+    return operate();
+  }
+
   /** Serves `store`'s read, write and clear. */
   function serveStore(store: Store, { onChange = (): void => undefined }: ServeStoreParams = {}): (() => void)[] {
     return [
@@ -203,14 +246,16 @@ export function createSharedStoreHandler({ serving, readStorage, channel = openS
           store,
           payload,
           use(key) {
-            const store = readStorage();
-            // An equal value is left alone and tells no other tab.
-            if (store.getItem(key) === payload.value) {
-              return false;
-            }
-            store.setItem(key, payload.value);
-            onChange({ siteId: payload.siteId, key: payload.key, value: payload.value });
-            return true;
+            const write = (): boolean => {
+              const storage = readStorage();
+              if (storage.getItem(key) === payload.value) {
+                return false;
+              }
+              storage.setItem(key, payload.value);
+              onChange({ siteId: payload.siteId, key: payload.key, value: payload.value });
+              return true;
+            };
+            return store === AUTH_STORE ? withAuthSlot(key, write) : write();
           },
         }),
       ),
@@ -218,9 +263,13 @@ export function createSharedStoreHandler({ serving, readStorage, channel = openS
         answerKeyed({
           store,
           payload,
-          use(key): undefined {
-            readStorage().removeItem(key);
-            onChange({ siteId: payload.siteId, key: payload.key, value: null });
+          use(key) {
+            const clear = (): undefined => {
+              readStorage().removeItem(key);
+              onChange({ siteId: payload.siteId, key: payload.key, value: null });
+              return undefined;
+            };
+            return store === AUTH_STORE ? withAuthSlot(key, clear) : clear();
           },
         }),
       ),

@@ -24,6 +24,8 @@ import { ALL_PERMISSIONS, PERMISSION_NAMES, type PermissionStatus } from '../per
 import { getDotliVersion } from '../../kit/getDotliVersion.js';
 import { getOperatingSystem } from '../../kit/getOperatingSystem.js';
 import { productState, type ProductState } from '../page/index.js';
+import { authState } from '../account/index.js';
+import type { PermissionAuthorizationStatus } from '@parity/truapi-host';
 
 // Defined in the host's Astro config, so undefined in tests and other bundles.
 declare const __LIGHT_CLIENT_VERSION__: string | undefined;
@@ -42,6 +44,7 @@ export type PageDiagnosticsParams = {
   page: () => DiagnosticsPage;
   /** The product's permission statuses, for the report. Its rejection rejects the report. */
   permissionStatuses: PermissionAuthorizations['getStatuses'];
+  automaticUploadStatus?: (label: string) => Promise<PermissionAuthorizationStatus | undefined>;
 };
 
 /** What the browser says about the page the report is from. */
@@ -59,6 +62,7 @@ type FormatDiagnosticsReportParams = {
   cache: CacheSettings;
   /** The loaded product's status of each permission, in menu order, or null while no product is loaded. */
   statuses: readonly PermissionStatus[] | null;
+  automaticUploads: PermissionAuthorizationStatus | undefined;
   lightClientVersion: string;
   polkadotApi: readonly PackageVersion[];
   parityTruapi: readonly PackageVersion[];
@@ -73,6 +77,7 @@ export function createPageDiagnostics({
   openIssue,
   page,
   permissionStatuses,
+  automaticUploadStatus,
 }: PageDiagnosticsParams): DiagnosticsSource {
   return {
     snapshot(): DiagnosticsSnapshot {
@@ -85,14 +90,16 @@ export function createPageDiagnostics({
       };
     },
     async report({ rows, productLabel, lightClientVersion, polkadotApi, parityTruapi }): Promise<string> {
-      const [blocks, statuses] = await Promise.all([
+      const [blocks, statuses, automaticUploads] = await Promise.all([
         readFinalizedBlocks(finalizedBlock),
         productLabel === null ? null : permissionStatuses(productLabel, PERMISSION_NAMES),
+        productLabel === null ? undefined : automaticUploadStatus?.(productLabel),
       ]);
       return formatDiagnosticsReport({
         base: rows,
         cache: getCacheSettings(),
         statuses,
+        automaticUploads,
         lightClientVersion,
         polkadotApi,
         parityTruapi,
@@ -112,6 +119,14 @@ export const pageDiagnostics: DiagnosticsSource = createPageDiagnostics({
   },
   page: readBrowserPage,
   permissionStatuses: pagePermissions.getStatuses,
+  async automaticUploadStatus(label) {
+    const account = authState.store.get();
+    if (account.tag !== 'Connected' || account.session.publicKey === undefined) {
+      return;
+    }
+    const setting = await pagePermissions.getAutomaticUploads(label, account.session.publicKey);
+    return authState.store.get() === account ? setting?.status : undefined;
+  },
 });
 
 /** Plain text that reads cleanly in a GitHub issue code block and in a Slack message. */
@@ -119,6 +134,7 @@ function formatDiagnosticsReport({
   base,
   cache,
   statuses,
+  automaticUploads,
   lightClientVersion,
   polkadotApi,
   parityTruapi,
@@ -141,6 +157,9 @@ function formatDiagnosticsReport({
     lines.push('', 'Permissions:');
     for (const [index, permission] of ALL_PERMISSIONS.entries()) {
       lines.push(`  ${permission.label}: ${statuses[index] === 'granted' ? 'on' : 'off'}`);
+    }
+    if (automaticUploads !== undefined) {
+      lines.push(`  Automatic uploads: ${automaticUploads === 'Authorized' ? 'on' : 'off'}`);
     }
   }
 

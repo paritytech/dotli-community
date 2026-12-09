@@ -88,9 +88,11 @@ iframe. A fresh TrUAPI port gets its own execution without replacing the iframe 
 **Return to launcher** reopens the original archive. Imported files and app bytes are not attached to error reports.
 
 `scripts/polkavm-runtime.lock.json` records the pinned distribution and checksums. Runtime files served under
-`/polkavm-runtime/` match `@parity/polkavm-browser-runtime` 0.3.2-rc.9, including the distribution's license and
+`/polkavm-runtime/` match `@parity/polkavm-browser-runtime` 0.3.2-rc.11, including the distribution's license and
 notices. Worker and Wasm URLs carry the asset hashes, and translation cache keys include the translator revision. The
-TrUAPI client and host are pinned separately in `vendor/truapi-host.lock.json`.
+TrUAPI client and host are pinned separately in `vendor/truapi-host.lock.json`. The compiler can run a translated
+`host_validation` v2 child with its own memory and bounded host calls. The interpreter does not start apps that need
+this child.
 
 ### JAM peer access
 
@@ -199,6 +201,24 @@ Profile uses prototype trait 69. The 0.33 Contacts wire keeps `pick` (0) and `us
 and `place_labels` (3). Rebuild Seity and echat before switching to this host. See [MIGRATION.md](MIGRATION.md) for how
 existing profile records are kept.
 
+### Protected browser Media
+
+The browser handles calls and keeps capture out of protected app frames. Apps can ask to use the camera or microphone,
+but cannot read host video planes or the call's connection details. Changing capture ownership ends active calls and
+reloads the app. In legacy capture mode the browser still asks which screen to share.
+
+The host uses direct connectivity with optional TURN fallback. Its credentials come from the same-origin
+`/__dotli-media/turn` endpoint. See [deployment](DEPLOYMENT.md#media-turn-credentials) for the relay and the temporary
+[trusted RPC route](DEPLOYMENT.md#media-advertisement-lookups-over-trusted-rpc-temporary) for call advertisements. App
+presence uses the selected backend without special routing.
+
+### Automatic uploads
+
+An app's permission to upload never makes uploads automatic by itself. You can allow one upload or allow this app to
+upload automatically for the current account. Automatic uploads are limited to four per rolling hour and 256 KiB each.
+Larger uploads and uploads above the limit still ask. Turn off automatic uploads in **Permissions**. Turning them back
+on does not reset the limit.
+
 ## Development
 
 ### Prerequisites
@@ -289,6 +309,10 @@ With `E2E_ORIGIN` set, `npm run test:e2e` from `apps/host` needs no build and st
 - **Debug panel:** auto-mounts collapsed on `paseoli.dev` and `npm run preview:debug`. The choice lasts for the tab.
   `?debug=off` ends it. See [the panel's README](packages/truapi-debug-ui/README.md). The **Runtime** tab appears while
   a PolkaVM app reports startup, frame timing and audio diagnostics.
+- **Test accounts:** enable **Test account creation** in Advanced Settings, then open **Wallet** in the debug panel.
+  Back up the recovery phrase before saving. The most recent tab to open the account can use it. Interact with an
+  earlier tab to move the account back. On supported test networks, the panel can check or claim a username and show the
+  open app’s usage and allowances.
 - **Sandbox checker:** logs network, worker, storage, iframe and wallet API calls, and lets them through. It is not in
   production builds.
 

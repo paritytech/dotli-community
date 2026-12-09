@@ -68,6 +68,7 @@ export type FixedServicesConfig = {
 export type ServicesConfig = {
   readonly label: string;
   readonly description: string;
+  readonly identityBackendBaseUrl?: string;
   /** Whether the network's tokens have no real value. */
   readonly testnet: boolean;
   readonly relay: ChainService;

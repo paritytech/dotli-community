@@ -26,8 +26,10 @@ export type SiteWallet = {
    * when the protocol frame cannot store it.
    */
   save(entropy: Uint8Array, identity: LocalWalletIdentity | null): Promise<void>;
+  saveNew(entropy: Uint8Array): Promise<boolean>;
   /** Replaces the identity stored with the wallet and leaves its entropy as it is. Rejects as `save` does. */
   updateIdentity(identity: LocalWalletIdentity): Promise<void>;
+  updateIdentityIf(identity: LocalWalletIdentity, version: Uint8Array): Promise<boolean>;
   /** Forgets the wallet whatever version the store holds. Rejects when the protocol frame cannot forget it. */
   forget(): Promise<void>;
   /** Forgets the wallet only while the store holds `version`. Resolves whether it went. Rejects as `forget` does. */
@@ -38,7 +40,10 @@ export type SiteWallet = {
 export const siteWallet: SiteWallet = {
   read: () => getProtocolClient().sharedWallet.read(SITE_ID),
   save: (entropy, identity) => getProtocolClient().sharedWallet.save({ siteId: SITE_ID, entropy, identity }),
+  saveNew: entropy => getProtocolClient().sharedWallet.saveNew({ siteId: SITE_ID, entropy, identity: null }),
   updateIdentity: identity => getProtocolClient().sharedWallet.updateIdentity(SITE_ID, identity),
+  updateIdentityIf: (identity, version) =>
+    getProtocolClient().sharedWallet.updateIdentityIf(SITE_ID, version, identity),
   forget: () => getProtocolClient().sharedWallet.forget(SITE_ID),
   forgetIf: version => getProtocolClient().sharedWallet.forgetIf(SITE_ID, version),
 };

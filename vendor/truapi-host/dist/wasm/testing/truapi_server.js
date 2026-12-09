@@ -282,6 +282,18 @@ export class WasmPairingHostRuntime {
         return takeObject(ret);
     }
     /**
+     * Resolve the current Calling slot as a SCALE-encoded
+     * `PermissionAuthorizationRequest`, without prompting or opening Media.
+     * @param {string} product_id
+     * @returns {Promise<Uint8Array>}
+     */
+    callingPermissionAuthorizationRequest(product_id) {
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmpairinghostruntime_callingPermissionAuthorizationRequest(this.__wbg_ptr, ptr0, len0);
+        return takeObject(ret);
+    }
+    /**
      * Cancel an in-flight pairing flow.
      */
     cancelPairing() {
@@ -607,6 +619,20 @@ export class WasmPairingHostRuntime {
         return takeObject(ret);
     }
     /**
+     * Re-read a product's stored authorization after another core changes it.
+     * @param {string} product_id
+     * @param {Uint8Array} payload
+     * @returns {Promise<void>}
+     */
+    refreshPermissionAuthorization(product_id, payload) {
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(payload, wasm.__wbindgen_export);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmpairinghostruntime_refreshPermissionAuthorization(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return takeObject(ret);
+    }
+    /**
      * Fetch the stack's descriptor now instead of when the copy is an hour
      * old. Returns at once. A status the fetch changes arrives through
      * `stackChanged`, and `stackStatus()` reads it at any time. Does nothing
@@ -729,6 +755,15 @@ export class WasmProductRuntime {
     free() {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_wasmproductruntime_free(ptr, 0);
+    }
+    /**
+     * Resolve this connection's current Calling slot as a SCALE-encoded
+     * `PermissionAuthorizationRequest`, without prompting or opening Media.
+     * @returns {Promise<Uint8Array>}
+     */
+    callingPermissionAuthorizationRequest() {
+        const ret = wasm.wasmproductruntime_callingPermissionAuthorizationRequest(this.__wbg_ptr);
+        return takeObject(ret);
     }
     /**
      * Build the core from a JS callbacks object. The object must define
@@ -870,6 +905,17 @@ export class WasmProductRuntime {
         return takeObject(ret);
     }
     /**
+     * Re-read stored authorization without prompting, OS queries or writes.
+     * @param {Uint8Array} payload
+     * @returns {Promise<void>}
+     */
+    refreshPermissionAuthorization(payload) {
+        const ptr0 = passArray8ToWasm0(payload, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmproductruntime_refreshPermissionAuthorization(this.__wbg_ptr, ptr0, len0);
+        return takeObject(ret);
+    }
+    /**
      * Start the host-initiated render subscription for one body. `request` is
      * a SCALE-encoded `ProductRendererRenderRequest`. `onUpdate` receives each
      * replacement tree as a SCALE-encoded `RendererNode`. Exactly one terminal
@@ -900,8 +946,16 @@ export class WasmProductRuntime {
         }
     }
     /**
+     * Trusted connection identity; bind host adapters before dispatching frames.
+     * @returns {bigint}
+     */
+    get runtimeId() {
+        const ret = wasm.wasmproductruntime_runtimeId(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
      * Update a stored permission authorization status. Passing
-     * `"NotDetermined"` clears the stored value so the next product request
+     * `"NotDetermined"` resets the decision so the next product request
      * prompts again.
      * @param {Uint8Array} payload
      * @param {string} status
@@ -1003,6 +1057,18 @@ export class WasmSigningHostRuntime {
         var ptr1 = isLikeNone(lite_username) ? 0 : passStringToWasm0(lite_username, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         var len1 = WASM_VECTOR_LEN;
         const ret = wasm.wasmsigninghostruntime_activateLocalSessionWithIdentity(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return takeObject(ret);
+    }
+    /**
+     * Resolve the current Calling slot as a SCALE-encoded
+     * `PermissionAuthorizationRequest`, without prompting or opening Media.
+     * @param {string} product_id
+     * @returns {Promise<Uint8Array>}
+     */
+    callingPermissionAuthorizationRequest(product_id) {
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmsigninghostruntime_callingPermissionAuthorizationRequest(this.__wbg_ptr, ptr0, len0);
         return takeObject(ret);
     }
     /**
@@ -1425,6 +1491,20 @@ export class WasmSigningHostRuntime {
         return takeObject(ret);
     }
     /**
+     * Re-read a product's stored authorization after another core changes it.
+     * @param {string} product_id
+     * @param {Uint8Array} payload
+     * @returns {Promise<void>}
+     */
+    refreshPermissionAuthorization(product_id, payload) {
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(payload, wasm.__wbindgen_export);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmsigninghostruntime_refreshPermissionAuthorization(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return takeObject(ret);
+    }
+    /**
      * Fetch the stack's descriptor now instead of when the copy is an hour
      * old. Returns at once. A status the fetch changes arrives through
      * `stackChanged`, and `stackStatus()` reads it at any time. Does nothing
@@ -1641,12 +1721,11 @@ export function describeCoreStorageKey(encoded) {
 }
 
 /**
- * Whether `productId` is a first-party product the host grants every
- * `RemotePermission` without prompting.
+ * Whether `productId` is a first-party product with host-provided default
+ * remote grants. Device permissions still need the OS grant, and protected
+ * validator custody still requires explicit consent.
  *
- * Trusted products bypass recorded permissions and permission prompts. Device
- * permissions still need the OS grant. Hosts mediating product network access
- * can use this check before storage.
+ * Hosts mediating product network access can use this check before storage.
  *
  * Normalizes before matching, and answers `false` for an id that does not
  * normalize, so an unknown spelling is never read as trusted.
@@ -2015,7 +2094,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_15371(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_16958(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -2164,28 +2243,28 @@ function __wbg_get_imports() {
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 148, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_6783);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 150, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_7294);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 556, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_15314);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 560, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_16902);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 146, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_6777);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 148, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: false }) -> Externref`.
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_7288);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 226, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_15194);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 219, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_16770);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 3, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_6780);
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_7291);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000006: function(arg0) {
@@ -2229,22 +2308,22 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_15194(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_15194(arg0, arg1);
+function __wasm_bindgen_func_elem_16770(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_16770(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_6780(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_6780(arg0, arg1);
+function __wasm_bindgen_func_elem_7291(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_7291(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_6783(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_6783(arg0, arg1, addHeapObject(arg2));
+function __wasm_bindgen_func_elem_7294(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_7294(arg0, arg1, addHeapObject(arg2));
 }
 
-function __wasm_bindgen_func_elem_6777(arg0, arg1) {
+function __wasm_bindgen_func_elem_7288(arg0, arg1) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_6777(retptr, arg0, arg1);
+        wasm.__wasm_bindgen_func_elem_7288(retptr, arg0, arg1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -2255,10 +2334,10 @@ function __wasm_bindgen_func_elem_6777(arg0, arg1) {
     }
 }
 
-function __wasm_bindgen_func_elem_15314(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_16902(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_15314(retptr, arg0, arg1, addHeapObject(arg2));
+        wasm.__wasm_bindgen_func_elem_16902(retptr, arg0, arg1, addHeapObject(arg2));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -2269,8 +2348,8 @@ function __wasm_bindgen_func_elem_15314(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_15371(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_15371(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
+function __wasm_bindgen_func_elem_16958(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_16958(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
 }
 
 const WasmNotificationReceiverFinalization = (typeof FinalizationRegistry === 'undefined')

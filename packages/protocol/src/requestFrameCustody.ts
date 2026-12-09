@@ -8,7 +8,7 @@ import type { CoreCustodyOperation } from './core-custody.js';
 export const CUSTODY_REQUEST = 'dotli:native-custody';
 export const CUSTODY_TIMEOUT_MS = 15_000;
 
-export type CustodyResult = string | Uint8Array | Blob | undefined;
+export type CustodyResult = string | Uint8Array | Blob | boolean | undefined;
 
 export type CustodyRequest = {
   kind: typeof CUSTODY_REQUEST;
@@ -63,6 +63,8 @@ function isCustodyResult(action: CoreCustodyOperation['action'], value: unknown)
   switch (action) {
     case 'acquire':
       return typeof value === 'string';
+    case 'compareExchange':
+      return typeof value === 'boolean';
     case 'read':
       return value === undefined || value instanceof Uint8Array;
     case 'readSource':

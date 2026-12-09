@@ -49,7 +49,7 @@ export type LocalWalletChat = {
 
 type UseCustody = (
   operation: (lease: string) => CoreCustodyOperation,
-) => Promise<string | Uint8Array | Blob | undefined>;
+) => Promise<string | Uint8Array | Blob | boolean | undefined>;
 
 /** Acquisition starts now, so booting never waits on it; only native Chat's own operations do. */
 export function createLocalWalletChat(
@@ -237,6 +237,37 @@ function createCustodyStorage({ storage, custody, walletId, genesis, slots }: Cu
         },
         { pool: slot },
       );
+    },
+    async compareExchangeCoreStorage(
+      ...[key, expected, replacement, notifyOnSuccess]: Parameters<CoreStorage['compareExchangeCoreStorage']>
+    ) {
+      if (!isCustodyStorageKey(key)) {
+        return storage.compareExchangeCoreStorage(key, expected, replacement, notifyOnSuccess);
+      }
+      const slot = custodyStorageKey(key, await walletId, genesis);
+      const changed = await slots.call(
+        async () => {
+          const result = await custody(token => ({
+            action: 'compareExchange',
+            lease: token,
+            key: slot,
+            expected: expected ?? null,
+            replacement,
+          }));
+          if (typeof result !== 'boolean') {
+            throw new Error('Invalid private custody compare-exchange response');
+          }
+          if (result && isLegacyProfileKey(key)) {
+            await retireLegacy(key, slot);
+          }
+          return result;
+        },
+        { pool: slot },
+      );
+      if (changed && notifyOnSuccess) {
+        storage.coreStorageChanged(key);
+      }
+      return changed;
     },
   };
 }

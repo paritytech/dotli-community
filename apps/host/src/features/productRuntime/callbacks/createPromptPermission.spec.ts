@@ -20,6 +20,9 @@ import { SUBMIT_MAX_PER_WINDOW } from './createSubmitRateLimiter.js';
 import type { GrantAnswer } from '../../permissions/index.js';
 import { createFakePrompts, type FakePrompt, type FakePrompts } from '../../permissions/prompts/hostPrompts.fake.js';
 
+const capture = vi.hoisted(() => ({ protected: false }));
+vi.mock('../media/createMediaHost.js', () => ({ mediaOwnsCapture: () => capture.protected }));
+
 type Params = {
   /** The product the prompts speak for, `myapp` by default. */
   label?: string;
@@ -54,6 +57,7 @@ let store: ProductPermissions;
 let unregisterMyapp: (() => void) | null = null;
 
 beforeEach(() => {
+  capture.protected = false;
   registry = createPermissionAuthorizations();
   store = createProductPermissions({ registry, product: productState.store });
   page = createFakePrompts();
@@ -67,6 +71,26 @@ afterEach(() => {
 });
 
 describe('device permission prompts', () => {
+  it('skips the notification sheet for a core-verified trusted app but honors a saved refusal', async () => {
+    onTestFinished(registerTestProvider('myapp', true));
+    const permissions = createPrompts();
+    await expect(permissions.devicePermission(PRODUCT, 'Notifications')).resolves.toBe('AllowOnce');
+    await registry.setStatus({ label: 'myapp', permission: 'Notifications', status: 'denied' });
+    await expect(permissions.devicePermission(PRODUCT, 'Notifications')).resolves.toBe('Deny');
+    expect(page.listPending()).toEqual([]);
+  });
+
+  it.each(['Camera', 'Microphone'] as const)(
+    'As an app user, raw %s access cannot set a lasting denial in protected Media',
+    async device => {
+      capture.protected = true;
+      const changes = recordChanges();
+      const browser = createFakeBrowser({ read: () => Promise.resolve('unknown') });
+      await expect(createPrompts({ browser }).devicePermission(PRODUCT, device)).rejects.toThrow('owned by the host');
+      expect(browser.read).not.toHaveBeenCalled();
+      expect(changes).toEqual([]);
+    },
+  );
   it('As a product developer, I ask for OpenUrl and it is granted once without a prompt', async () => {
     // Given a product with no stored permissions and no prompt on show
 
@@ -382,9 +406,11 @@ function recordChanges(): PermissionsChange[] {
 }
 
 /** A core provider for `label` that keeps every status set on it, keyed by its request. */
-function registerTestProvider(label: string): () => void {
+function registerTestProvider(label: string, trustedRemotePermissions = false): () => void {
   const statuses = new Map<string, PermissionAuthorizationStatus>();
   return registry.register(label, {
+    productId: PRODUCT.productId,
+    trustedRemotePermissions,
     getPermissionAuthorizationStatuses(requests) {
       return Promise.resolve(requests.map(request => statuses.get(JSON.stringify(request)) ?? 'NotDetermined'));
     },

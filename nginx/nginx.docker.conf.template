@@ -1,5 +1,6 @@
 # Docker profile, rendered by docker/entrypoint.sh with envsubst. Keep in sync with nginx.conf.template by hand.
-# Differs only in plain HTTP on one port, no rate limiting, no Sentry tunnel, and serving the runtime network config.
+# Differs only in plain HTTP on one port, no rate limiting, no Sentry tunnel, serving the runtime network config, and
+# resolving the identity backend through the container's nameservers.
 #   ${DOMAIN}         host build, and the protocol build under /p/
 #   *.${DOMAIN}       host build
 #   *.app.${DOMAIN}   app build
@@ -13,6 +14,10 @@ server {
     # Reaches only the locations with no add_header of their own, such as the landing page and the shell.
     include /etc/nginx/snippets/dotli-headers-host.conf;
     include /etc/nginx/snippets/dotli-precompressed.conf;
+
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=300s ipv6=off;
+    resolver_timeout 5s;
+    include /etc/nginx/snippets/dotli-identity-proxy.conf;
 
     set $csp_ancestors "${CSP}";
     set $protocol_root "${WEBROOT}/protocol";
@@ -62,6 +67,8 @@ server {
     include /etc/nginx/snippets/dotli-assets-iframeable.conf;
     include /etc/nginx/snippets/dotli-sw-app.conf;
 
+    location ^~ /__dotli-identity { return 404; }
+
     include /etc/nginx/snippets/dotli-runtime-network.conf;
 
     include /etc/nginx/snippets/dotli-host-version.conf;
@@ -83,6 +90,10 @@ server {
     include /etc/nginx/snippets/dotli-assets-host.conf;
     include /etc/nginx/snippets/dotli-sw-host.conf;
     include /etc/nginx/snippets/dotli-session-file.conf;
+
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=300s ipv6=off;
+    resolver_timeout 5s;
+    include /etc/nginx/snippets/dotli-identity-proxy.conf;
 
     include /etc/nginx/snippets/dotli-runtime-network.conf;
 

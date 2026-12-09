@@ -32,7 +32,7 @@ import type { ModalField } from '@dotli/ui';
 import type { ServedReview } from './servedRequests.js';
 
 /** The fields a confirmation dialog shows. Refuses payments on a different network or asset. */
-export function getConfirmationFields(label: string, review: ServedReview): ModalField[] {
+export function getConfirmationFields(label: string, review: Exclude<ServedReview, { tag: 'Calling' }>): ModalField[] {
   switch (review.tag) {
     case 'SignPayload':
       return createSignPayloadFields(label, review.value);
@@ -70,7 +70,10 @@ export function getConfirmationFields(label: string, review: ServedReview): Moda
     case 'MainPurseChatPayment':
       return createChatPaymentFields(review.value);
     case 'PreimageSubmit':
-      return [{ label: 'Data size', value: formatSize(Number(review.value.size)) }];
+      return [
+        { label: 'App', value: review.value.productId },
+        { label: 'Data size', value: formatSize(Number(review.value.size)) },
+      ];
     case 'ResourceAllocation':
       return createResourceAllocationFields(review.value);
   }

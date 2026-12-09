@@ -3,7 +3,7 @@
 
 import { createEffect, createMemo, createSignal, For, Show, untrack } from 'solid-js';
 import { dynamic, type JSX } from '@solidjs/web';
-import { AlertTriangleIcon, ReloadIcon } from '../../icons.js';
+import { AlertTriangleIcon, InfoIcon } from '../../icons.js';
 import { Button, type ButtonVariant } from '../../components/primitives/Button.js';
 import { Callout, Well } from '../../components/primitives/Well.js';
 import { Field } from '../../components/primitives/Field.js';
@@ -142,8 +142,7 @@ export function PromptDialog(props: { entry: ModalEntry }): JSX.Element {
         </Show>
         <Show when={view().notice}>
           {notice => (
-            // The one notice says the app reloads, hence the board's reload arrow.
-            <Callout icon={ReloadIcon} class={s['well']} testId={`${root}-notice`}>
+            <Callout icon={InfoIcon} class={s['well']} testId={`${root}-notice`}>
               {notice()}
             </Callout>
           )}

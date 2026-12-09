@@ -55,6 +55,7 @@ import { registerWorkerRelay } from './frame/registerWorkerRelay.js';
 import { serveEngineScope } from './engine/serveEngineMethods.js';
 import { serveCoreCustody } from './sharedStore/serveCoreCustody.js';
 import { serveLocalWallet } from './sharedStore/serveLocalWallet.js';
+import { serveWalletOwner } from './sharedStore/serveWalletOwner.js';
 import { servePoolControl } from './engine/servePoolControl.js';
 import { shareNetBytes } from './telemetry/shareNetBytes.js';
 import { SHARED_WORKER_MODE } from './kit/sharedWorkerMode.js';
@@ -136,6 +137,7 @@ serveLocalWallet({
   },
 });
 serveCoreCustody(serving);
+serveWalletOwner(served, lease => sharedStores.notifyWalletOwnerRevoked(lease));
 
 /**
  * Logs `message` and fails the boot for good, so this frame never serves the chains. The frame keeps serving the shared

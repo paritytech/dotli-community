@@ -62,6 +62,11 @@ export function usePermissionsPanel(binding: PermissionsBinding): PermissionsIte
   };
 
   return {
+    productLabel: () => shownRead()?.label,
+    mediaProduct: () => {
+      const current = product();
+      return current.status === 'loaded' && current.mediaCapture !== undefined ? current : undefined;
+    },
     notice,
     statuses: () => {
       const read = shownRead();

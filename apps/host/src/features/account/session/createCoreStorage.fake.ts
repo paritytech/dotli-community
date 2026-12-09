@@ -116,6 +116,11 @@ export function createFakeSharedSessionStore({
       }
       return store.clear(key).then(() => true);
     },
+    compareExchange(key, expected, replacement) {
+      return (entries.get(key) ?? null) === expected
+        ? store.write(key, replacement).then(() => true)
+        : Promise.resolve(false);
+    },
     nextWrite(key) {
       if (store.writeError !== null) {
         return Promise.reject(store.writeError);

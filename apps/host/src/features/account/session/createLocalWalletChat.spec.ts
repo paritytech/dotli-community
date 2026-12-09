@@ -42,6 +42,19 @@ function requestCustody(operation: CoreCustodyOperation) {
       return Promise.resolve(undefined);
     case 'read':
       return Promise.resolve(custody.records.get(operation.key));
+    case 'compareExchange': {
+      const current = custody.records.get(operation.key);
+      const expected = operation.expected;
+      if (
+        current === undefined || expected === null
+          ? (current === undefined) !== (expected === null)
+          : current.length !== expected.length || current.some((byte, index) => byte !== expected[index])
+      ) {
+        return Promise.resolve(false);
+      }
+      custody.records.set(operation.key, operation.replacement);
+      return Promise.resolve(true);
+    }
     case 'clear':
       custody.records.delete(operation.key);
       return Promise.resolve(undefined);
@@ -89,6 +102,8 @@ function memoryStorage(): CoreStorage & { values: Map<string, Uint8Array> } {
   const values = new Map<string, Uint8Array>();
   return {
     values,
+    compareExchangeCoreStorage: () => Promise.reject(new Error('Unexpected local storage compare-exchange')),
+    coreStorageChanged: vi.fn(),
     readCoreStorage: key => Promise.resolve(values.get(memoryKey(key))),
     writeCoreStorage: (key, value) => {
       values.set(memoryKey(key), value);

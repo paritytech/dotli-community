@@ -57,14 +57,33 @@ export function createLocalWalletStore({ idb = walletIdb }: Params = {}) {
     });
   }
 
-  async function save(entropy: Uint8Array, identity: LocalWalletIdentity | null): Promise<void> {
+  async function encrypt(entropy: Uint8Array, identity: LocalWalletIdentity | null): Promise<LocalWalletRecord> {
     const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, Uint8Array.from(entropy));
-    const record: LocalWalletRecord = { id: RECORD_ID, key, iv, ciphertext, identity };
+    return { id: RECORD_ID, key, iv, ciphertext, identity };
+  }
+
+  async function save(entropy: Uint8Array, identity: LocalWalletIdentity | null): Promise<void> {
+    const record = await encrypt(entropy, identity);
     await write(store => {
       store.put(record);
     });
+  }
+
+  async function saveNew(entropy: Uint8Array, identity: LocalWalletIdentity | null): Promise<boolean> {
+    const record = await encrypt(entropy, identity);
+    let created = false;
+    await write(store => {
+      const request = store.get(RECORD_ID);
+      request.onsuccess = () => {
+        if (request.result === undefined) {
+          store.put(record);
+          created = true;
+        }
+      };
+    });
+    return created;
   }
 
   async function load(): Promise<LocalWallet | null> {
@@ -79,16 +98,19 @@ export function createLocalWalletStore({ idb = walletIdb }: Params = {}) {
   }
 
   // Reads and writes in one transaction, so a forget that commits meanwhile cannot be undone by a put.
-  async function updateIdentity(identity: LocalWalletIdentity): Promise<void> {
+  async function writeIdentity(identity: LocalWalletIdentity, version?: Uint8Array): Promise<boolean> {
+    let updated = false;
     await write(store => {
       const request = store.get(RECORD_ID);
       request.onsuccess = () => {
         const record = unsafe_readStoredRecord<LocalWalletRecord | undefined>(request.result);
-        if (record !== undefined) {
+        if (record !== undefined && (version === undefined || areBytesEqual(record.iv, version))) {
           store.put({ ...record, identity });
+          updated = true;
         }
       };
     });
+    return updated;
   }
 
   async function forget(): Promise<void> {
@@ -116,6 +138,8 @@ export function createLocalWalletStore({ idb = walletIdb }: Params = {}) {
   return {
     /** Encrypts `entropy` under a fresh key and IV and stores it with `identity`. Resolves on commit. */
     save,
+    /** Creates an account only if no local record exists. */
+    saveNew,
     /**
      * Resolves the wallet, or null when none is stored. Rejects with `LocalWalletUnreadableError`, carrying the record's
      * version, when the record cannot be decrypted.
@@ -125,7 +149,12 @@ export function createLocalWalletStore({ idb = walletIdb }: Params = {}) {
      * Sets the stored identity and keeps the version. Without a record, as after a switch back in another tab, there is
      * nothing to update.
      */
-    updateIdentity,
+    async updateIdentity(identity: LocalWalletIdentity): Promise<void> {
+      await writeIdentity(identity);
+    },
+    /** Stores an observed name only for the same wallet that was read. */
+    updateIdentityIf: (identity: LocalWalletIdentity, version: Uint8Array): Promise<boolean> =>
+      writeIdentity(identity, version),
     /** Removes the wallet, and does nothing when none is stored. */
     forget,
     /**

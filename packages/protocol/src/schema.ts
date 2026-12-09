@@ -85,7 +85,7 @@ const localWalletRead = Enum({
 export type LocalWalletRead = CodecType<typeof localWalletRead>;
 
 export const protocolSchema = defineSchema({
-  version: 9,
+  version: 11,
   hello: resolutionHello,
   sections: {
     frame: {
@@ -141,6 +141,7 @@ export const protocolSchema = defineSchema({
         receive: Enum({
           session: Struct({ siteId: str, key: str, value: nullable(str) }),
           wallet: Struct({ siteId: str }),
+          walletOwnerRevoked: Struct({ siteId: str, lease: str }),
         }),
         interrupt: Result(_void, callError(_void)),
       }),
@@ -149,6 +150,10 @@ export const protocolSchema = defineSchema({
       modeClear: request({ request: siteKey, response: _void }),
       // Clears the key only while it holds `value`, in one step on the frame's store, and answers whether it did.
       authClearIf: request({ request: siteKeyValue, response: bool }),
+      authCompareExchange: request({
+        request: Struct({ siteId: str, key: str, expected: nullableString, replacement: str }),
+        response: bool,
+      }),
     },
     wallet: {
       read: request({ request: siteOnly, response: localWalletRead }),
@@ -163,6 +168,16 @@ export const protocolSchema = defineSchema({
       forget: request({ request: siteOnly, response: _void }),
       // Forgets the wallet only while it is still the record of `version`, and answers whether it did.
       forgetIf: request({ request: Struct({ siteId: str, version: Bytes() }), response: bool }),
+      take: request({ request: siteOnly, response: str }),
+      release: request({ request: Struct({ siteId: str, lease: str }), response: _void }),
+      saveNew: request({
+        request: Struct({ siteId: str, entropy: Bytes(), identity: nullable(localWalletIdentity) }),
+        response: bool,
+      }),
+      identityIf: request({
+        request: Struct({ siteId: str, version: Bytes(), identity: localWalletIdentity }),
+        response: bool,
+      }),
     },
     chain: {
       send: request({ request: Struct({ connectionId: str, message: str }), response: _void }),

@@ -1,7 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { isRecord } from '@dotli/shared';
+import { createDeferred, isRecord } from '@dotli/shared';
 import { polkaVmRuntimeAssetUrl } from './polkavm-runtime-assets.js';
 
 const GPU_READY_TIMEOUT_MS = 30_000;
@@ -85,7 +85,7 @@ export class WebGpuBridge {
     }
     const worker = new Worker(polkaVmRuntimeAssetUrl('polkavm-gpu-worker.js'));
     const offscreen = canvas.transferControlToOffscreen();
-    const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
+    const { promise, resolve, reject } = createDeferred<Uint8Array>();
     this.#capabilityTimer = window.setTimeout(() => {
       this.#capabilityTimer = undefined;
       reject(new Error('WebGPU capability negotiation timed out'));

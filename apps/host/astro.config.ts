@@ -16,6 +16,7 @@ import { spaFallback } from '@config/vite/spa-fallback';
 import { truapiSigningWorker } from '@config/vite/truapi-signing-worker';
 import { receivingWorker } from './receiving-build.js';
 import { notificationWorker } from './notification-build.js';
+import { handleNodeIdentityProxy, IDENTITY_PROXY_PREFIX } from '../../scripts/identity-proxy.js';
 
 const app = createDotliApp({ appDir: import.meta.dirname, site: 'host', roots: LOCAL_ROOTS });
 
@@ -78,7 +79,22 @@ export default defineConfig({
     }),
   ],
   vite: app.createViteConfig({
-    plugins: [spaFallback({ landing: '/landing', session: '/session' }, app.serving), truapiSigningWorker()],
+    plugins: [
+      spaFallback({ landing: '/landing', session: '/session' }, app.serving),
+      truapiSigningWorker(),
+      {
+        name: 'dotli-identity-proxy',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url?.startsWith(IDENTITY_PROXY_PREFIX) === true) {
+              void handleNodeIdentityProxy(req, res);
+            } else {
+              next();
+            }
+          });
+        },
+      },
+    ],
     worker: {
       plugins: () => [truapiSigningWorker()],
     },

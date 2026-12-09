@@ -89,6 +89,15 @@ const DRAIN_REVIEW: UserConfirmationReview = {
   },
 };
 
+const CALLING_REVIEW: UserConfirmationReview = {
+  tag: 'Calling',
+  value: {
+    productId: asProductId('vox.paseo'),
+    network: new Uint8Array(32).fill(1),
+    account: new Uint8Array(32).fill(2),
+  },
+};
+
 let page = createFakePrompts();
 
 afterEach(() => {
@@ -97,6 +106,34 @@ afterEach(() => {
 });
 
 describe('user confirmation modal', () => {
+  it.each([
+    ['Allow', true],
+    ['Don’t allow', false],
+  ] as const)('shows the Calling consent and returns %s to the core', async (label, expected) => {
+    const adapters = createPageAdapters();
+    const decision = adapters.confirmUserAction(CALLING_REVIEW);
+    await waitForModal();
+    const dialog = getShownDialog();
+    expect(dialog.title).toBe('Allow calls from this app?');
+    expect(getModalFields()).toEqual({ App: 'localhost:3000' });
+    const button = dialog.buttons.find(button => button.label === label);
+    if (button === undefined) {
+      throw new Error(`expected the ${label} button`);
+    }
+    page.settleReview(button.result);
+    await expect(decision).resolves.toBe(expected);
+  });
+
+  it('leaves Calling undecided on dismissal and refuses the generic permission review', async () => {
+    const adapters = createPageAdapters();
+    await expect(adapters.confirmPermission(CALLING_REVIEW)).rejects.toThrow();
+    const decision = adapters.confirmUserAction(CALLING_REVIEW);
+    await waitForModal();
+    const settled = expect(decision).rejects.toMatchObject({ name: 'AbortError' });
+    dismissModal();
+    await settled;
+  });
+
   it('shows each Chat payment separately, with exact cents, and refuses a different network or asset', async () => {
     const network = getNetwork();
     onTestFinished(() => setActiveNetwork(network));
@@ -687,15 +724,35 @@ describe('user confirmation modal', () => {
     expect(getFooterVariants()).toEqual(footer);
   });
 
-  it('As a user, I review the upload size and allow this upload without approving later uploads', async () => {
-    const decision = createPageAdapters().confirmPermission({ tag: 'PreimageSubmit', value: { size: 2048n } });
+  it.each([
+    ['sign', 'AllowOnce'],
+    ['secondary', 'AllowAlways'],
+    ['cancel', 'Deny'],
+  ] as const)('separates one-use and bounded automatic upload consent: %s answers %s', async (button, result) => {
+    const decision = createPageAdapters().confirmPermission({
+      tag: 'PreimageSubmit',
+      value: {
+        productId: asProductId('myapp.paseo'),
+        size: 2048n,
+        rootPublicKey: `0x${'11'.repeat(32)}`,
+        genesisHash: `0x${'22'.repeat(32)}`,
+        automaticMaxBytes: 262144n,
+        automaticMaxUploads: 4,
+        automaticWindowSeconds: 3600,
+      },
+    });
     await waitForModal();
 
-    expect(getModalFields()).toEqual({ 'Data size': '2 kB' });
-    expect(getFooterVariants().map(([label]) => label)).toEqual(['Cancel', 'Allow']);
-    press('sign');
+    const fields = getModalFields();
+    expect(fields).toMatchObject({
+      App: 'myapp.paseo',
+      'Data size': '2 kB',
+    });
+    expect(fields['Automatic uploads']).toContain('4 per hour, each up to 256 KiB');
+    expect(getFooterVariants().map(([label]) => label)).toEqual(['Cancel', 'Allow automatic uploads', 'Allow once']);
+    press(button);
 
-    await expect(decision).resolves.toBe('AllowOnce');
+    await expect(decision).resolves.toBe(result);
   });
 
   it.each<{ label: string; kind: ButtonKind; answer: string }>([

@@ -8,6 +8,7 @@
 // decision, prompts when it is undetermined and persists the answer per
 // product and genesis.
 
+import { createDeferred } from '@dotli/shared';
 import {
   decodeWireMessage,
   encodeWireMessage,
@@ -148,7 +149,7 @@ export class JamPeersPermissionRequester {
     if (encoded.isErr()) {
       return Promise.reject(encoded.error);
     }
-    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const { promise, resolve } = createDeferred<boolean>();
     this.pending.set(requestId, granted => {
       if (granted) {
         this.grantedGenesis.add(genesis);
