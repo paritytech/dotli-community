@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
   "upstreamRepository": "https://github.com/paritytech/trinity-user-agents",
-  "upstreamBranch": "port/033/chat-v2-product-authority",
-  "upstreamRevision": "d15106eb557b8cdfae9f368c128fd4fe6210c8f0",
+  "upstreamBranch": "port/033/media-sessions",
+  "upstreamRevision": "f1da0c6841cb7fe65db350221c06d8321680cdce",
   "packages": {
     "vendor/truapi": {
       "name": "@parity/truapi",
       "version": "0.33.0",
-      "sourceArchiveSha256": "ac1d6ffeff4212bda6e488245c6efb1fea3b39f7f690b9c0d03b4fbc8d446814",
-      "clientSha256": "ea7d2ece97d713ed3c8865099feae7bf76ceb9a31cd7f562bcd96f77ccdef43d"
+      "sourceArchiveSha256": "513107e6652b027434565f15a808b5aab455e1c31f4846693f1f1f47fe4204fa",
+      "clientSha256": "bd7f70a0ac58a1c224235e8feaeb5454df3aac555a4f810fba6765924166208a"
     },
     "vendor/truapi-host": {
       "name": "@parity/truapi-host",
       "version": "0.33.0",
-      "sourceArchiveSha256": "76ef0384f1fc3925c848375c91e77122cd45570edd902d6adbf3b6da10806298",
+      "sourceArchiveSha256": "f7f4c0c565cb5c5d1953bed312222d773128a6fea519fb76ed8115a82a37ebbd",
       "dependencyOverride": "@parity/truapi=file:../truapi",
       "wasm": {
         "web": {
-          "sha256": "f02b394c67ac7a8762229d0be214ef39ea5060e4d6a781012d4380cb0bc4a311",
+          "sha256": "7da2463b6ee9b3a4328ce0956f399c31f1f63c1d15432084d6ec226526106db9",
           "features": ["runtime"]
         },
         "testing": {
-          "sha256": "4270cb66629bea16cd11627cd898984bac829277b5c2a663d1739243d49673ee",
+          "sha256": "87989c11e2e7ce0d3daca9686a04ee02dff15b38c53dc3592f4aed31aab7c78e",
           "features": ["wasm-signing-host", "test-host"]
         }
       }
     }
   },
-  "wasmUpstreamRevision": "d15106eb557b8cdfae9f368c128fd4fe6210c8f0",
-  "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/709"
+  "wasmUpstreamRevision": "f1da0c6841cb7fe65db350221c06d8321680cdce",
+  "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/2574"
 }

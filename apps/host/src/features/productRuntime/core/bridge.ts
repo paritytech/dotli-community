@@ -21,6 +21,7 @@ import { createBridge } from './createBridge.js';
 import type { AuthCommands } from '../../account/index.js';
 import { createCoreAuthCommands } from '../../account/index.js';
 import { createCoreRuntimeBoot } from './createCoreRuntimeBoot.js';
+import { createMediaHost } from '../media/createMediaHost.js';
 import { getHostAssetHubProvider, getHostChainProvider } from '../../chains/index.js';
 import { hostChainPool } from '../../chains/index.js';
 import { hostBitswapClient } from '../../chains/index.js';
@@ -107,9 +108,16 @@ const signOuts = createAsyncTaskPool({ poolSize: 1 });
 
 const bridge = createBridge({
   bootRuntime,
+  createMedia: createMediaHost,
   subscribeStoredSession: coreStorage.subscribeStoredSession,
-  createIframeHost: async params =>
-    (await hostRuntime()).web.createIframeHost({ ...params, container: getProductFrameContainer() }),
+  async createIframeHost({ container, ...params }) {
+    const { web } = await hostRuntime();
+    const mount = getProductFrameContainer();
+    if (container !== undefined) {
+      mount.append(container);
+    }
+    return web.createIframeHost({ ...params, container: container ?? mount });
+  },
   subscribePermissionChanges: productPermissions.subscribeChanges,
   permissions: pagePermissions,
   frameView: productFrameView,

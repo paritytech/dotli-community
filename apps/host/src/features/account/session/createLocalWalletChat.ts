@@ -79,7 +79,7 @@ export function createLocalWalletChat(
   });
   const custody = async (
     operation: (lease: string) => CoreCustodyOperation,
-  ): Promise<string | Uint8Array | Blob | undefined> => {
+  ): Promise<string | Uint8Array | Blob | boolean | undefined> => {
     const token = await lease;
     if (lifetime.aborted || genesis !== getActiveServicesConfig().people.genesis) {
       throw new Error('Native Chat custody was released');
@@ -138,6 +138,7 @@ export function createLocalWalletChat(
   return {
     coreStorage(storage) {
       return directory.observeStorage({
+        ...storage,
         async readCoreStorage(key) {
           if (!isCustodySlot(key)) {
             return storage.readCoreStorage(key);
@@ -161,6 +162,27 @@ export function createLocalWalletChat(
             return;
           }
           await custody(token => ({ action: 'clear', lease: token, key: custodyKey(key) }));
+        },
+        async compareExchangeCoreStorage(
+          ...[key, expected, replacement, notifyOnSuccess]: Parameters<CoreStorage['compareExchangeCoreStorage']>
+        ) {
+          if (!isCustodySlot(key)) {
+            return storage.compareExchangeCoreStorage(key, expected, replacement, notifyOnSuccess);
+          }
+          const changed = await custody(token => ({
+            action: 'compareExchange',
+            lease: token,
+            key: custodyKey(key),
+            expected: expected ?? null,
+            replacement,
+          }));
+          if (typeof changed !== 'boolean') {
+            throw new Error('Invalid private custody compare-exchange response');
+          }
+          if (changed && notifyOnSuccess) {
+            storage.coreStorageChanged(key);
+          }
+          return changed;
         },
       });
     },

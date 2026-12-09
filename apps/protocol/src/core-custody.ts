@@ -104,7 +104,7 @@ function transaction<T>(
 export async function handleCoreCustody(
   operation: CoreCustodyOperation,
   deadlineMs?: number,
-): Promise<string | Uint8Array | Blob | undefined> {
+): Promise<string | Uint8Array | Blob | boolean | undefined> {
   if (operation.action === 'acquire') {
     return acquireCustody(operation.wallet, deadlineMs);
   }
@@ -228,14 +228,14 @@ async function handleRecord(
   db: IDBDatabase,
   operation: RecordOperation,
   owner: Lease,
-): Promise<Uint8Array | undefined> {
+): Promise<Uint8Array | boolean | undefined> {
   const storageKey = `core:${operation.key}`;
   if (operation.action === 'clear') {
     await transaction(db, 'readwrite', store => store.delete(storageKey));
     return;
   }
   const additionalData = new TextEncoder().encode(storageKey);
-  if (operation.action === 'read') {
+  async function read(): Promise<Uint8Array | undefined> {
     const record: unknown = await transaction(db, 'readonly', store => store.get(storageKey));
     if (record === undefined) {
       return;
@@ -253,17 +253,32 @@ async function handleRecord(
       ),
     );
   }
+  if (operation.action === 'read') {
+    return read();
+  }
+  if (operation.action === 'compareExchange') {
+    const current = await read();
+    const { expected } = operation;
+    if (
+      current === undefined || expected === null
+        ? (current === undefined) !== (expected === null)
+        : current.length !== expected.length || current.some((byte, index) => byte !== expected[index])
+    ) {
+      return false;
+    }
+  }
+  const value = operation.action === 'write' ? operation.value : operation.replacement;
   const key = await loadEncryptionKey(db, true);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, new Uint8Array(operation.value)),
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, new Uint8Array(value)),
   );
   const record = new Uint8Array(iv.length + ciphertext.length);
   record.set(iv);
   record.set(ciphertext, iv.length);
   assertLease(operation.lease, owner);
   await transaction(db, 'readwrite', store => store.put(record, storageKey));
-  return undefined;
+  return operation.action === 'compareExchange' ? true : undefined;
 }
 
 async function loadEncryptionKey(db: IDBDatabase, create: boolean): Promise<CryptoKey> {

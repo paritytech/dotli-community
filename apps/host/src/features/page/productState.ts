@@ -12,6 +12,7 @@ export type ProductDetails = {
   cid?: string;
   /** What its manifests publish. None by default. */
   facts?: ProductFacts;
+  mediaCapture?: 'host' | 'app';
 };
 
 /** `loadId` moves on every load, so a reload of the product already on show still notifies subscribers. */

@@ -25,6 +25,7 @@ import type { BlockingModalCoordinator, BlockingModalScope } from '../../../kit/
 import type { BootCoreRuntime, BootedCoreRuntime } from './createCoreRuntimeBoot.js';
 import { CoreRedialError } from '../../../kit/coreRedialError.js';
 import { connectCore } from './connectCore.js';
+import type { BrowserMediaHost } from '../media/createMediaHost.js';
 import { ownCoreConnection } from './ownCoreConnection.js';
 import { createPhoneRequestTracker, type PhoneRequestTracker } from '../../signing/index.js';
 import { getAskedProductId } from '../../../kit/getAskedProductId.js';
@@ -78,6 +79,9 @@ export type CoreContext = {
 export type CoreConnection = {
   provider: TrUApiProductProvider;
   productId: ProductId;
+  waitForPermissionRefresh?: (
+    request: Parameters<TrUApiProductProvider['setPermissionAuthorizationStatus']>[0],
+  ) => Promise<void>;
   /** Closes the connection without taking the core down. Throws when the provider's own dispose throws. */
   close(): void;
 };
@@ -138,6 +142,7 @@ type Params = {
 type ConnectParams = {
   /** What the product runs as. An app by default. */
   executionKind?: ExecutableKind | undefined;
+  media?: BrowserMediaHost | undefined;
 };
 
 export type PageCore = ReturnType<typeof createPageCore>;
@@ -655,11 +660,12 @@ export function createPageCore({
     return {
       runtime: core.booted.runtime,
       productId: core.booted.productId,
-      connect: ({ executionKind = 'App' } = {}) =>
+      connect: ({ executionKind = 'App', media } = {}) =>
         connectCore({
           booted: core.booted,
           phoneRequests: core.phoneRequests,
           executionKind,
+          media,
           createScope: () => coordinator.createScope(),
           onDown: reason => {
             machine.update({ kind: 'wentDown', coreId: core.id, reason });

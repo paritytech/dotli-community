@@ -95,6 +95,7 @@ export interface WorkerPairingHostRuntime {
     getPermissionAuthorizationStatus(productId: ProductId, request: PermissionAuthorizationRequest): Promise<PermissionAuthorizationStatus>;
     getPermissionAuthorizationStatuses(productId: ProductId, requests: PermissionAuthorizationRequest[]): Promise<PermissionAuthorizationStatus[]>;
     setPermissionAuthorizationStatus(productId: ProductId, request: PermissionAuthorizationRequest, status: PermissionAuthorizationStatus): Promise<void>;
+    refreshPermissionAuthorization(productId: ProductId, request: PermissionAuthorizationRequest): Promise<void>;
     getSessionChatIdentityKey(): Promise<Uint8Array | undefined>;
     getDeviceStatementKey(): Promise<Uint8Array | undefined>;
     getDeviceEncryptionKey(): Promise<Uint8Array | undefined>;

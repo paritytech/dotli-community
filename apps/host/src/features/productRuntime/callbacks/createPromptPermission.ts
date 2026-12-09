@@ -17,6 +17,7 @@ import type { CoreContext } from '../core/createPageCore.js';
 import { ERRORS } from '../../../kit/errors.js';
 import type { ProductPermissions } from '../../permissions/index.js';
 import { servedRequests, type ServeRule } from './servedRequests.js';
+import { mediaOwnsCapture } from '../media/createMediaHost.js';
 import { getLastingStatus, isGranted, toPermissionDecision, type HostPrompts } from '../../permissions/index.js';
 import { isRemotePermission, isRestricted, resolveBrowserBlock } from '../../permissions/index.js';
 
@@ -65,6 +66,10 @@ export function createPromptPermission({ core, prompts, permissions, browser }: 
     _product: ProductContext,
     tag: HostDevicePermissionRequest,
   ): Promise<PermissionDecision> {
+    // A persisted denial would also block the host's operation-scoped capture consent.
+    if ((tag === 'Camera' || tag === 'Microphone') && mediaOwnsCapture(label)) {
+      throw new Error(ERRORS.MEDIA_RAW_CAPTURE_REFUSED);
+    }
     return answerFromRule(servedRequests.getDeviceRule(tag));
   }
 

@@ -56,6 +56,18 @@ export class WasmPairingHostRuntime {
         return takeObject(ret);
     }
     /**
+     * Resolve the current Calling slot as a SCALE-encoded
+     * `PermissionAuthorizationRequest`, without prompting or opening Media.
+     * @param {string} product_id
+     * @returns {Promise<Uint8Array>}
+     */
+    callingPermissionAuthorizationRequest(product_id) {
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmpairinghostruntime_callingPermissionAuthorizationRequest(this.__wbg_ptr, ptr0, len0);
+        return takeObject(ret);
+    }
+    /**
      * Cancel an in-flight pairing flow.
      */
     cancelPairing() {
@@ -216,6 +228,20 @@ export class WasmPairingHostRuntime {
         return takeObject(ret);
     }
     /**
+     * Re-read a product's stored authorization after another core changes it.
+     * @param {string} product_id
+     * @param {Uint8Array} payload
+     * @returns {Promise<void>}
+     */
+    refreshPermissionAuthorization(product_id, payload) {
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(payload, wasm.__wbindgen_export);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmpairinghostruntime_refreshPermissionAuthorization(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return takeObject(ret);
+    }
+    /**
      * Fetch the stack's descriptor now instead of when the copy is an hour
      * old. Returns at once. A status the fetch changes arrives through
      * `stackChanged`, and `stackStatus()` reads it at any time. Does nothing
@@ -325,6 +351,15 @@ export class WasmProductRuntime {
     free() {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_wasmproductruntime_free(ptr, 0);
+    }
+    /**
+     * Resolve this connection's current Calling slot as a SCALE-encoded
+     * `PermissionAuthorizationRequest`, without prompting or opening Media.
+     * @returns {Promise<Uint8Array>}
+     */
+    callingPermissionAuthorizationRequest() {
+        const ret = wasm.wasmproductruntime_callingPermissionAuthorizationRequest(this.__wbg_ptr);
+        return takeObject(ret);
     }
     /**
      * Build the core from a JS callbacks object. The object must define
@@ -466,6 +501,17 @@ export class WasmProductRuntime {
         return takeObject(ret);
     }
     /**
+     * Re-read stored authorization without prompting, OS queries or writes.
+     * @param {Uint8Array} payload
+     * @returns {Promise<void>}
+     */
+    refreshPermissionAuthorization(payload) {
+        const ptr0 = passArray8ToWasm0(payload, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmproductruntime_refreshPermissionAuthorization(this.__wbg_ptr, ptr0, len0);
+        return takeObject(ret);
+    }
+    /**
      * Start the host-initiated render subscription for one body. `request` is
      * a SCALE-encoded `ProductRendererRenderRequest`. `onUpdate` receives each
      * replacement tree as a SCALE-encoded `RendererNode`. Exactly one terminal
@@ -496,8 +542,16 @@ export class WasmProductRuntime {
         }
     }
     /**
+     * Trusted connection identity; bind host adapters before dispatching frames.
+     * @returns {bigint}
+     */
+    get runtimeId() {
+        const ret = wasm.wasmproductruntime_runtimeId(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
      * Update a stored permission authorization status. Passing
-     * `"NotDetermined"` clears the stored value so the next product request
+     * `"NotDetermined"` resets the decision so the next product request
      * prompts again.
      * @param {Uint8Array} payload
      * @param {string} status
@@ -989,7 +1043,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_9350(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_10417(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -1130,28 +1184,28 @@ function __wbg_get_imports() {
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 116, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_4160);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 117, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_4585);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 454, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_9293);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 456, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_10362);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 112, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4153);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 113, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: false }) -> Externref`.
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4578);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 114, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4157);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 115, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4582);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 160, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_9172);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 162, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_10230);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000006: function(arg0) {
@@ -1195,22 +1249,22 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_4157(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_4157(arg0, arg1);
+function __wasm_bindgen_func_elem_4582(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_4582(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_9172(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_9172(arg0, arg1);
+function __wasm_bindgen_func_elem_10230(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_10230(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_4160(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_4160(arg0, arg1, addHeapObject(arg2));
+function __wasm_bindgen_func_elem_4585(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_4585(arg0, arg1, addHeapObject(arg2));
 }
 
-function __wasm_bindgen_func_elem_4153(arg0, arg1) {
+function __wasm_bindgen_func_elem_4578(arg0, arg1) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_4153(retptr, arg0, arg1);
+        wasm.__wasm_bindgen_func_elem_4578(retptr, arg0, arg1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1221,10 +1275,10 @@ function __wasm_bindgen_func_elem_4153(arg0, arg1) {
     }
 }
 
-function __wasm_bindgen_func_elem_9293(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_10362(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_9293(retptr, arg0, arg1, addHeapObject(arg2));
+        wasm.__wasm_bindgen_func_elem_10362(retptr, arg0, arg1, addHeapObject(arg2));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1235,8 +1289,8 @@ function __wasm_bindgen_func_elem_9293(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_9350(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_9350(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
+function __wasm_bindgen_func_elem_10417(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_10417(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
 }
 
 const WasmPairingHostRuntimeFinalization = (typeof FinalizationRegistry === 'undefined')

@@ -85,7 +85,7 @@ const localWalletRead = Enum({
 export type LocalWalletRead = CodecType<typeof localWalletRead>;
 
 export const protocolSchema = defineSchema({
-  version: 8,
+  version: 10,
   hello: resolutionHello,
   sections: {
     frame: {
@@ -144,6 +144,10 @@ export const protocolSchema = defineSchema({
       modeClear: request({ request: siteKey, response: _void }),
       // Clears the key only while it holds `value`, in one step on the frame's store, and answers whether it did.
       authClearIf: request({ request: siteKeyValue, response: bool }),
+      authCompareExchange: request({
+        request: Struct({ siteId: str, key: str, expected: nullableString, replacement: str }),
+        response: bool,
+      }),
     },
     wallet: {
       read: request({ request: siteOnly, response: localWalletRead }),

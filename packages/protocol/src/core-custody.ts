@@ -32,6 +32,8 @@ export type CoreCustodyOperation =
   | { action: 'read'; lease: string; key: string }
   | { action: 'clear'; lease: string; key: string }
   | { action: 'write'; lease: string; key: string; value: Uint8Array }
+  /** Atomic replace of exactly `expected` (`null` = absent); resolves whether it changed. */
+  | { action: 'compareExchange'; lease: string; key: string; expected: Uint8Array | null; replacement: Uint8Array }
   | { action: 'readSource'; lease: string; sourceId: string }
   | { action: 'releaseSource'; lease: string; sourceId: string }
   | {
@@ -92,12 +94,28 @@ function isRecordOperation(value: object & { action: unknown }): boolean {
   ) {
     return false;
   }
+  switch (value.action) {
+    case 'read':
+    case 'clear':
+      return true;
+    case 'write':
+      return 'value' in value && isCustodyBytes(value.value);
+    case 'compareExchange':
+      return isReplacement(value);
+    default:
+      return false;
+  }
+}
+
+function isReplacement(value: object): boolean {
   return (
-    value.action === 'read' ||
-    value.action === 'clear' ||
-    (value.action === 'write' &&
-      'value' in value &&
-      value.value instanceof Uint8Array &&
-      value.value.byteLength <= 32 * 1024 * 1024)
+    'expected' in value &&
+    (value.expected === null || isCustodyBytes(value.expected)) &&
+    'replacement' in value &&
+    isCustodyBytes(value.replacement)
   );
+}
+
+function isCustodyBytes(value: unknown): boolean {
+  return value instanceof Uint8Array && value.byteLength <= 32 * 1024 * 1024;
 }

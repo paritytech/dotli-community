@@ -41,6 +41,7 @@ export type SharedSessionStore = {
    * the store refuses it.
    */
   clearIf(key: string, expected: string): Promise<boolean>;
+  compareExchange(key: string, expected: string | null, replacement: string): Promise<boolean>;
   /** Hears the keys other tabs change. Returns the unsubscribe. */
   subscribe(listener: (key: string) => void): () => void;
   /** The store's status, reached when called, so building the store reaches no protocol client. Never throws. */
@@ -56,6 +57,7 @@ type CreateAdaptersParams = {
    * session or the signed-in flag. For a core that must never write either.
    */
   sessionInMemory?: boolean | undefined;
+  onStorageChanged?: ((key: Parameters<CoreStorage['readCoreStorage']>[0]) => void) | undefined;
 };
 
 /** The page's core storage, as its factory builds it. */
@@ -187,6 +189,27 @@ export function createCoreStorage({ shared, flag }: Params) {
           throw error;
         }
       },
+      async compareExchange(expected: Uint8Array | undefined, replacement: Uint8Array): Promise<boolean> {
+        const next = toHex(replacement);
+        try {
+          if (
+            !(await shared.compareExchange(
+              SHARED_CORE_SESSION_KEY,
+              expected === undefined ? null : toHex(expected),
+              next,
+            ))
+          ) {
+            return false;
+          }
+        } catch (error) {
+          sessionWriteFailures.emit(error);
+          throw error;
+        }
+        held = next;
+        flag.renew();
+        localChangeListeners.emit(undefined);
+        return true;
+      },
       async clear(): Promise<void> {
         const blob = held;
         held = null;
@@ -227,7 +250,7 @@ export function createCoreStorage({ shared, flag }: Params) {
   return {
     preparePermissions: slots.preparePermissions,
     /** Builds the slots one core reads and writes. Its clear drops only the session it last read or wrote. */
-    createAdapters({ sessionInMemory = false }: CreateAdaptersParams = {}): CoreStorage {
+    createAdapters({ sessionInMemory = false, onStorageChanged }: CreateAdaptersParams = {}): CoreStorage {
       const session = sessionInMemory ? null : createSessionSlot();
       return {
         async readCoreStorage(key) {
@@ -249,6 +272,21 @@ export function createCoreStorage({ shared, flag }: Params) {
             return;
           }
           await slots.clear(key);
+        },
+        async compareExchangeCoreStorage(
+          ...[key, expected, replacement, notifyOnSuccess]: Parameters<CoreStorage['compareExchangeCoreStorage']>
+        ) {
+          const changed =
+            key.tag === 'AuthSession'
+              ? await (session?.compareExchange(expected, replacement) ?? expected === undefined)
+              : await slots.compareExchange(key, expected, replacement);
+          if (changed && notifyOnSuccess) {
+            onStorageChanged?.(key);
+          }
+          return changed;
+        },
+        coreStorageChanged: key => {
+          onStorageChanged?.(key);
         },
       };
     },
@@ -307,6 +345,8 @@ function createSiteSharedSessionStore(): SharedSessionStore {
     write: (key, value) => getProtocolClient().sharedAuth.write({ siteId: SITE_ID, key, value }),
     clear: key => getProtocolClient().sharedAuth.clear(SITE_ID, key),
     clearIf: (key, expected) => getProtocolClient().sharedAuth.clearIf({ siteId: SITE_ID, key, expected }),
+    compareExchange: (key, expected, replacement) =>
+      getProtocolClient().sharedAuth.compareExchange({ siteId: SITE_ID, key, expected, replacement }),
     subscribe: listener =>
       getProtocolClient().sharedAuth.subscribe(change => {
         if (change.tag === 'session' && change.value.siteId === SITE_ID) {

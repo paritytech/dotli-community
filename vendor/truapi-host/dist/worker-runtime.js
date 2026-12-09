@@ -11,7 +11,7 @@
 import { COINAGE_WALLET_CALLBACKS, MAX_JSON_RPC_CONNECTIONS, } from "./worker-protocol.js";
 import { coreWireSchemaHash, createDebuggerLink, } from "./worker-debugger-link.js";
 import { createWorkerRawCallbacks, } from "./generated/worker-callbacks.js";
-import { handleGetPermissionAuthorizationStatus, handleGetPermissionAuthorizationStatuses, handleSetPermissionAuthorizationStatus, } from "./worker-permission-authorization.js";
+import { handleGetPermissionAuthorizationStatus, handleGetPermissionAuthorizationStatuses, handleSetPermissionAuthorizationStatus, handleRefreshPermissionAuthorization, } from "./worker-permission-authorization.js";
 import { errorMessage } from "./error.js";
 import { resolveLocalIdentity } from "./worker-local-identity.js";
 import { validateAllowanceProductIds, validateWalletAllowanceSnapshot, } from "./wallet-allowances.js";
@@ -63,7 +63,7 @@ function callbackRequest(name, args, coreId) {
         }
     });
 }
-function startSubscription(name, payload, sendItem, sendError, coreId) {
+function startSubscription(name, args, sendItem, sendError, coreId) {
     if (connectionsDisposed) {
         sendError({ reason: "Host runtime is unavailable" });
         return () => { };
@@ -72,13 +72,14 @@ function startSubscription(name, payload, sendItem, sendError, coreId) {
     subscriptionListeners.set(subId, {
         sendItem: sendItem,
         sendError: (error) => sendError({ reason: error }),
+        privateMedia: name === "mediaBackendEvents",
     });
     try {
         postToMain({
             kind: "subscriptionStart",
             subId,
             name,
-            payload,
+            args,
             ...(coreId === undefined ? {} : { coreId }),
         });
     }
@@ -198,7 +199,7 @@ function buildRawCallbacks(capabilities, coreId) {
     return {
         ...createWorkerRawCallbacks({
             callbackRequest: (name, args) => callbackRequest(name, args, COINAGE_WALLET_CALLBACKS[name] ? undefined : coreId),
-            startSubscription: (name, payload, sendItem, sendError) => startSubscription(name, payload, sendItem, sendError, coreId),
+            startSubscription: (name, args, sendItem, sendError) => startSubscription(name, args, sendItem, sendError, coreId),
             chainConnect,
             hopConnect,
         }, capabilities),
@@ -566,6 +567,9 @@ ctx.addEventListener("message", (ev) => {
             break;
         case "setPermissionAuthorizationStatus":
             void handleSetPermissionAuthorizationStatus(host?.runtime ?? null, postToMain, msg.productId, msg.requestId, msg.request, msg.status);
+            break;
+        case "refreshPermissionAuthorization":
+            void handleRefreshPermissionAuthorization(host?.runtime ?? null, postToMain, msg.productId, msg.requestId, msg.request);
             break;
         case "callbackResponse": {
             const cb = pendingCallbacks.get(msg.requestId);

@@ -89,6 +89,15 @@ const DRAIN_REVIEW: UserConfirmationReview = {
   },
 };
 
+const CALLING_REVIEW: UserConfirmationReview = {
+  tag: 'Calling',
+  value: {
+    productId: asProductId('vox.paseo'),
+    network: new Uint8Array(32).fill(1),
+    account: new Uint8Array(32).fill(2),
+  },
+};
+
 let page = createFakePrompts();
 
 afterEach(() => {
@@ -97,6 +106,34 @@ afterEach(() => {
 });
 
 describe('user confirmation modal', () => {
+  it.each([
+    ['Allow', true],
+    ['Don’t allow', false],
+  ] as const)('shows the Calling consent and returns %s to the core', async (label, expected) => {
+    const adapters = createPageAdapters();
+    const decision = adapters.confirmUserAction(CALLING_REVIEW);
+    await waitForModal();
+    const dialog = getShownDialog();
+    expect(dialog.title).toBe('Allow calls from this app?');
+    expect(getModalFields()).toEqual({ App: 'localhost:3000' });
+    const button = dialog.buttons.find(button => button.label === label);
+    if (button === undefined) {
+      throw new Error(`expected the ${label} button`);
+    }
+    page.settleReview(button.result);
+    await expect(decision).resolves.toBe(expected);
+  });
+
+  it('leaves Calling undecided on dismissal and refuses the generic permission review', async () => {
+    const adapters = createPageAdapters();
+    await expect(adapters.confirmPermission(CALLING_REVIEW)).rejects.toThrow();
+    const decision = adapters.confirmUserAction(CALLING_REVIEW);
+    await waitForModal();
+    const settled = expect(decision).rejects.toMatchObject({ name: 'AbortError' });
+    dismissModal();
+    await settled;
+  });
+
   it('shows each Chat payment separately, with exact cents, and refuses a different network or asset', async () => {
     const network = getNetwork();
     onTestFinished(() => setActiveNetwork(network));

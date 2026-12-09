@@ -7,7 +7,7 @@ import * as W from './wire-table.js';
 export { ResultAsync, SubscriptionError };
 export const TRUAPI_VERSION = 2;
 export const TRUAPI_CODEC_VERSION = 3;
-export const TRUAPI_WIRE_SCHEMA_HASH = "3d3b878e11631a58";
+export const TRUAPI_WIRE_SCHEMA_HASH = "3993ea75c455a8ca";
 function toSubscriptionError(error) {
     if (error instanceof SubscriptionError)
         return error;
@@ -162,6 +162,7 @@ export class AccountClient {
             ids: W.ACCOUNT_GET_ACCOUNT,
             payload: T.VersionedHostAccountGetRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostAccountGetResponse, S.CallError(T.VersionedHostAccountGetError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -174,6 +175,7 @@ export class AccountClient {
             ids: W.ACCOUNT_GET_ACCOUNT_ALIAS,
             payload: T.VersionedHostAccountGetAliasRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostAccountGetAliasResponse, S.CallError(T.VersionedHostAccountGetAliasError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -186,6 +188,7 @@ export class AccountClient {
             ids: W.ACCOUNT_CREATE_ACCOUNT_PROOF,
             payload: T.VersionedHostAccountCreateProofRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostAccountCreateProofResponse, S.CallError(T.VersionedHostAccountCreateProofError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -205,6 +208,7 @@ export class AccountClient {
             ids: W.ACCOUNT_SIGN_VRF,
             payload: T.VersionedHostAccountSignVrfRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostAccountSignVrfResponse, S.CallError(T.VersionedHostAccountSignVrfError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -217,6 +221,7 @@ export class AccountClient {
             ids: W.ACCOUNT_REGISTER_RING_VRF_KEY,
             payload: T.VersionedHostAccountRegisterRingVrfKeyRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostAccountRegisterRingVrfKeyResponse, S.CallError(T.VersionedHostAccountRegisterRingVrfKeyError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -229,6 +234,7 @@ export class AccountClient {
             ids: W.ACCOUNT_LIST_RING_VRF_KEYS,
             payload: T.VersionedHostAccountListRingVrfKeysRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostAccountListRingVrfKeysResponse, S.CallError(T.VersionedHostAccountListRingVrfKeysError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -241,6 +247,7 @@ export class AccountClient {
             ids: W.ACCOUNT_RING_VRF_SIGN,
             payload: T.VersionedHostAccountRingVrfSignRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostAccountRingVrfSignResponse, S.CallError(T.VersionedHostAccountRingVrfSignError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -274,6 +281,7 @@ export class AccountClient {
             ids: W.ACCOUNT_PRODUCT_DEVICE_CHAT,
             payload: T.VersionedHostProductDeviceChatRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostProductDeviceChatResponse, S.CallError(T.VersionedHostProductDeviceChatError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -290,6 +298,7 @@ export class AccountClient {
             ids: W.ACCOUNT_GET_LEGACY_ACCOUNTS,
             payload: T.VersionedHostGetLegacyAccountsRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostGetLegacyAccountsResponse, S.CallError(T.VersionedHostGetLegacyAccountsError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -302,6 +311,7 @@ export class AccountClient {
             ids: W.ACCOUNT_GET_USER_ID,
             payload: T.VersionedHostGetUserIdRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostGetUserIdResponse, S.CallError(T.VersionedHostGetUserIdError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -319,6 +329,7 @@ export class AccountClient {
             ids: W.ACCOUNT_REQUEST_LOGIN,
             payload: T.VersionedHostRequestLoginRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostRequestLoginResponse, S.CallError(T.VersionedHostRequestLoginError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -348,6 +359,7 @@ export class ChainClient {
             ids: W.CHAIN_GET_HEAD_HEADER,
             payload: T.VersionedRemoteChainHeadHeaderRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainHeadHeaderResponse, S.CallError(T.VersionedRemoteChainHeadHeaderError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -360,6 +372,7 @@ export class ChainClient {
             ids: W.CHAIN_GET_HEAD_BODY,
             payload: T.VersionedRemoteChainHeadBodyRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainHeadBodyResponse, S.CallError(T.VersionedRemoteChainHeadBodyError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -372,6 +385,7 @@ export class ChainClient {
             ids: W.CHAIN_GET_HEAD_STORAGE,
             payload: T.VersionedRemoteChainHeadStorageRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainHeadStorageResponse, S.CallError(T.VersionedRemoteChainHeadStorageError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -384,6 +398,7 @@ export class ChainClient {
             ids: W.CHAIN_CALL_HEAD,
             payload: T.VersionedRemoteChainHeadCallRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainHeadCallResponse, S.CallError(T.VersionedRemoteChainHeadCallError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -396,6 +411,7 @@ export class ChainClient {
             ids: W.CHAIN_UNPIN_HEAD,
             payload: T.VersionedRemoteChainHeadUnpinRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainHeadUnpinResponse, S.CallError(T.VersionedRemoteChainHeadUnpinError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -408,6 +424,7 @@ export class ChainClient {
             ids: W.CHAIN_CONTINUE_HEAD,
             payload: T.VersionedRemoteChainHeadContinueRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainHeadContinueResponse, S.CallError(T.VersionedRemoteChainHeadContinueError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -420,6 +437,7 @@ export class ChainClient {
             ids: W.CHAIN_STOP_HEAD_OPERATION,
             payload: T.VersionedRemoteChainHeadStopOperationRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainHeadStopOperationResponse, S.CallError(T.VersionedRemoteChainHeadStopOperationError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -432,6 +450,7 @@ export class ChainClient {
             ids: W.CHAIN_GET_SPEC_GENESIS_HASH,
             payload: T.VersionedRemoteChainSpecGenesisHashRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainSpecGenesisHashResponse, S.CallError(T.VersionedRemoteChainSpecGenesisHashError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -444,6 +463,7 @@ export class ChainClient {
             ids: W.CHAIN_GET_SPEC_CHAIN_NAME,
             payload: T.VersionedRemoteChainSpecChainNameRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainSpecChainNameResponse, S.CallError(T.VersionedRemoteChainSpecChainNameError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -456,6 +476,7 @@ export class ChainClient {
             ids: W.CHAIN_GET_SPEC_PROPERTIES,
             payload: T.VersionedRemoteChainSpecPropertiesRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainSpecPropertiesResponse, S.CallError(T.VersionedRemoteChainSpecPropertiesError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -468,6 +489,7 @@ export class ChainClient {
             ids: W.CHAIN_BROADCAST_TRANSACTION,
             payload: T.VersionedRemoteChainTransactionBroadcastRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainTransactionBroadcastResponse, S.CallError(T.VersionedRemoteChainTransactionBroadcastError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -480,6 +502,7 @@ export class ChainClient {
             ids: W.CHAIN_STOP_TRANSACTION,
             payload: T.VersionedRemoteChainTransactionStopRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainTransactionStopResponse, S.CallError(T.VersionedRemoteChainTransactionStopError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -495,6 +518,7 @@ export class ChainClient {
             ids: W.CHAIN_GET_CHAIN_INFO,
             payload: T.VersionedRemoteChainInfoRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteChainInfoResponse, S.CallError(T.VersionedRemoteChainInfoError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -569,6 +593,7 @@ export class ChatClient {
             ids: W.CHAT_CREATE_ROOM,
             payload: T.VersionedHostChatCreateRoomRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatCreateRoomResponse, S.CallError(T.VersionedHostChatCreateRoomError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -581,6 +606,7 @@ export class ChatClient {
             ids: W.CHAT_REGISTER_BOT,
             payload: T.VersionedHostChatRegisterBotRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatRegisterBotResponse, S.CallError(T.VersionedHostChatRegisterBotError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -617,6 +643,7 @@ export class ChatClient {
             ids: W.CHAT_POST_MESSAGE,
             payload: T.VersionedHostChatPostMessageRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatPostMessageResponse, S.CallError(T.VersionedHostChatPostMessageError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -644,6 +671,7 @@ export class ChatClient {
             ids: W.CHAT_SET_ROOM_FOOTER,
             payload: T.VersionedHostChatSetRoomFooterRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatSetRoomFooterResponse, S.CallError(T.VersionedHostChatSetRoomFooterError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -659,6 +687,7 @@ export class ChatClient {
             ids: W.CHAT_SET_ROOM_METADATA,
             payload: T.VersionedHostChatSetRoomMetadataRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatSetRoomMetadataResponse, S.CallError(T.VersionedHostChatSetRoomMetadataError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -676,6 +705,7 @@ export class ChatClient {
             ids: W.CHAT_SET_ROOM_PREVIEW,
             payload: T.VersionedHostChatSetRoomPreviewRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatSetRoomPreviewResponse, S.CallError(T.VersionedHostChatSetRoomPreviewError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -691,6 +721,7 @@ export class ChatClient {
             ids: W.CHAT_DELETE_ROOM,
             payload: T.VersionedHostChatDeleteRoomRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatDeleteRoomResponse, S.CallError(T.VersionedHostChatDeleteRoomError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -709,6 +740,7 @@ export class ChatClient {
             ids: W.CHAT_UPDATE_FEED,
             payload: T.VersionedHostChatUpdateFeedRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostChatUpdateFeedResponse, S.CallError(T.VersionedHostChatUpdateFeedError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -757,6 +789,7 @@ export class CoinPaymentClient {
             ids: W.COIN_PAYMENT_CREATE_PURSE,
             payload: T.VersionedHostCoinPaymentCreatePurseRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostCoinPaymentCreatePurseResponse, S.CallError(T.VersionedHostCoinPaymentCreatePurseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -769,6 +802,7 @@ export class CoinPaymentClient {
             ids: W.COIN_PAYMENT_QUERY_PURSE,
             payload: T.VersionedHostCoinPaymentQueryPurseRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostCoinPaymentQueryPurseResponse, S.CallError(T.VersionedHostCoinPaymentQueryPurseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -801,6 +835,7 @@ export class CoinPaymentClient {
             ids: W.COIN_PAYMENT_CREATE_RECEIVABLE,
             payload: T.VersionedHostCoinPaymentCreateReceivableRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostCoinPaymentCreateReceivableResponse, S.CallError(T.VersionedHostCoinPaymentCreateReceivableError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -813,6 +848,7 @@ export class CoinPaymentClient {
             ids: W.COIN_PAYMENT_CREATE_CHEQUE,
             payload: T.VersionedHostCoinPaymentCreateChequeRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostCoinPaymentCreateChequeResponse, S.CallError(T.VersionedHostCoinPaymentCreateChequeError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -885,6 +921,7 @@ export class ContactsClient {
             ids: W.CONTACTS_PICK,
             payload: T.VersionedHostContactsPickRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostContactsPickResponse, S.CallError(T.VersionedHostContactsPickError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -904,6 +941,7 @@ export class ContactsClient {
             ids: W.CONTACTS_USERNAMES,
             payload: T.VersionedHostContactsUsernamesRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostContactsUsernamesResponse, S.CallError(T.VersionedHostContactsUsernamesError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -923,6 +961,7 @@ export class EntropyClient {
             ids: W.ENTROPY_DERIVE,
             payload: T.VersionedHostDeriveEntropyRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostDeriveEntropyResponse, S.CallError(T.VersionedHostDeriveEntropyError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -954,6 +993,7 @@ export class ExpandedCardClient {
             ids: W.EXPANDED_CARD_SET_FACE_SHOWN,
             payload: T.VersionedHostExpandedCardSetFaceShownRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostExpandedCardSetFaceShownResponse, S.CallError(T.VersionedHostExpandedCardSetFaceShownError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -973,6 +1013,7 @@ export class ExpandedCardClient {
             ids: W.EXPANDED_CARD_SET_BACK_SHOWN,
             payload: T.VersionedHostExpandedCardSetBackShownRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostExpandedCardSetBackShownResponse, S.CallError(T.VersionedHostExpandedCardSetBackShownError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1003,6 +1044,7 @@ export class FundingClient {
             ids: W.FUNDING_REQUEST,
             payload: T.VersionedHostFundingRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostFundingResponse, S.CallError(T.VersionedHostFundingError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1044,6 +1086,7 @@ export class GameClient {
             ids: W.GAME_REMIND_NEXT_GAME,
             payload: T.VersionedHostRemindNextGameRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostRemindNextGameResponse, S.CallError(T.VersionedHostRemindNextGameError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1056,6 +1099,7 @@ export class GameClient {
             ids: W.GAME_CANCEL_NEXT_GAME,
             payload: T.VersionedHostCancelNextGameRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostCancelNextGameResponse, S.CallError(T.VersionedHostCancelNextGameError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1183,6 +1227,7 @@ export class FundingProviderClient {
             ids: W.FUNDING_PROVIDER_REPORT,
             payload: T.VersionedHostFundingReportRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostFundingReportResponse, S.CallError(T.VersionedHostFundingReportError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1207,6 +1252,7 @@ export class FundingProviderClient {
             ids: W.FUNDING_PROVIDER_PRESENT_FRAME,
             payload: T.VersionedHostFundingPresentFrameRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostFundingPresentFrameResponse, S.CallError(T.VersionedHostFundingPresentFrameError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1225,6 +1271,7 @@ export class FundingProviderClient {
             ids: W.FUNDING_PROVIDER_CLOSE_FRAME,
             payload: T.VersionedHostFundingCloseFrameRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostFundingCloseFrameResponse, S.CallError(T.VersionedHostFundingCloseFrameError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1244,6 +1291,7 @@ export class LocalStorageClient {
             ids: W.LOCAL_STORAGE_READ,
             payload: T.VersionedHostLocalStorageReadRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostLocalStorageReadResponse, S.CallError(T.VersionedHostLocalStorageReadError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1256,6 +1304,7 @@ export class LocalStorageClient {
             ids: W.LOCAL_STORAGE_WRITE,
             payload: T.VersionedHostLocalStorageWriteRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostLocalStorageWriteResponse, S.CallError(T.VersionedHostLocalStorageWriteError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1268,6 +1317,7 @@ export class LocalStorageClient {
             ids: W.LOCAL_STORAGE_CLEAR,
             payload: T.VersionedHostLocalStorageClearRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostLocalStorageClearResponse, S.CallError(T.VersionedHostLocalStorageClearError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1313,8 +1363,243 @@ export class LocaleClient {
             ids: W.LOCALE_LOCALIZE_TIMESTAMPS,
             payload: T.VersionedHostLocaleLocalizeTimestampsRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostLocaleLocalizeTimestampsResponse, S.CallError(T.VersionedHostLocaleLocalizeTimestampsError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+}
+/**
+ * Host-owned real-time media, eligible in both foreground App and Worker runtimes.
+ *
+ * Ownership is immutable to the authenticated product/account/network authority
+ * and runtime. Calling consent is distinct from browser WebRTC permission; local
+ * microphone/camera additionally require their capture grants, and screen capture
+ * always uses the trusted picker. Revoking any calling/microphone/camera grant or
+ * losing identity ends affected sessions, including receive-only sessions. A host
+ * indicator and hangup control remain visible until termination, even without a
+ * product view. Host screen-stop ends only that track and fences old intent work.
+ *
+ * Subscribe and receive the first snapshot before mutations. Known-resource
+ * teardown, refusal, cancellation, and all-off intent remain possible after
+ * subscription loss. Passive incoming delivery does not prompt, capture, or wake
+ * a cold product. Dropping a listener never implicitly hangs up sessions.
+ *
+ * Correlated mutations reserve finite capacity before effects. Identical requests
+ * under one operation key join/replay; different requests conflict. A lost reply
+ * is recovered through get_operation, never by retrying with a fresh key or
+ * guessing from session enumeration. Host timeouts cancel pending work; a client
+ * wait timeout alone is not host cancellation. No late callback may resurrect a
+ * cancelled, superseded, or ended resource.
+ *
+ * Prototype trait 218 (Contacts owns 20 on main) and these ordinals are assigned
+ * on this implementation branch pending upstream review; they are not a claim of
+ * globally reserved or shipped support.
+ */
+export class MediaClient {
+    #transport;
+    constructor(transport) {
+        this.#transport = transport;
+    }
+    /**
+     * Discover the complete service without permission, capture, or signaling.
+     * Hosts missing any mandatory V1 facility return framework Unsupported.
+     */
+    getCapabilities(options) {
+        return this.#transport.request({
+            ids: W.MEDIA_GET_CAPABILITIES,
+            payload: T.VersionedHostMediaGetCapabilitiesRequest.enc({ tag: "V1", value: undefined }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaGetCapabilitiesResponse, S.CallError(T.VersionedHostMediaGetCapabilitiesError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Subscribe runtime-wide, including before any session exists.
+     * The initial snapshot is atomic with event publication; future sequences
+     * strictly increase. Overflow interrupts with EventOverflow rather than
+     * dropping state. Resubscribe to recover a fresh authoritative snapshot.
+     */
+    sessionSubscribe() {
+        return createObservable({
+            transport: this.#transport,
+            ids: W.MEDIA_SESSION_SUBSCRIBE,
+            payload: T.VersionedHostMediaSessionSubscribeRequest.enc({ tag: "V1", value: undefined }),
+            decodeItem: (payload) => T.VersionedHostMediaSessionSubscribeItem.dec(payload).value,
+            decodeInterrupt: interruptDecoder(S.CallError(T.VersionedHostMediaSessionSubscribeError)),
+        });
+    }
+    /**
+     * Create a ready session after calling and requested capture consent.
+     * No peer is connected or signaled. Local self-preview can start only after
+     * consent and stays in unreadable host composition; no view is required.
+     */
+    createSession(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_CREATE_SESSION,
+            payload: T.VersionedHostMediaCreateSessionRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaCreateSessionResponse, S.CallError(T.VersionedHostMediaCreateSessionError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Admit an invitation after peer, authority, consent, and capacity checks.
+     * Returns an inviting participant, not the remote answer. A duplicate live
+     * peer returns its participant without another capacity slot. Invitations
+     * expire in 60 seconds, then initial connection has a 30-second bound;
+     * identical retries never extend either deadline. One local plus five
+     * remote endpoints is the mandatory floor, not six remote participants.
+     */
+    addParticipant(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_ADD_PARTICIPANT,
+            payload: T.VersionedHostMediaAddParticipantRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaAddParticipantResponse, S.CallError(T.VersionedHostMediaAddParticipantError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Atomically decide an authenticated, expiring single-use incoming offer.
+     * Failed preconditions do not consume it; once acceptance/consent begins,
+     * cancellation or denial resolves it without replay. AcceptExisting must
+     * match the offer's existing session and cannot merge arbitrary calls.
+     * Refusal is cleanup and needs neither subscription nor operation quota.
+     */
+    respondIncoming(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_RESPOND_INCOMING,
+            payload: T.VersionedHostMediaRespondIncomingRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaRespondIncomingResponse, S.CallError(T.VersionedHostMediaRespondIncomingError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Remove an owned endpoint without ending the other participants or session.
+     * Repeated removal of a previously owned terminal capability succeeds without
+     * new events, permission, subscription, quota, or successful network exchange.
+     */
+    removeParticipant(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_REMOVE_PARTICIPANT,
+            payload: T.VersionedHostMediaRemoveParticipantRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaRemoveParticipantResponse, S.CallError(T.VersionedHostMediaRemoveParticipantError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Replace complete capture intent, ordered at admission before async consent.
+     * New intent supersedes older uncommitted work with InvalidState; its consent,
+     * picker, and device work must stop, and late capture must be released. If the
+     * newer intent is denied, retain the last committed intent, not the superseded
+     * request. All-off intent is allowed without a listener. Picker cancellation
+     * leaves the last accepted intent unchanged; committed Off stops sending.
+     */
+    setLocalTracks(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_SET_LOCAL_TRACKS,
+            payload: T.VersionedHostMediaSetLocalTracksRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaSetLocalTracksResponse, S.CallError(T.VersionedHostMediaSetLocalTracksError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Queue one atomic complete session layout on the authorized runtime viewport.
+     * Validate every handle, rectangle, key, bound, and revision before changing
+     * anything. Identical current-revision retries succeed, conflicting reuse is
+     * InvalidSurface, and older layouts are StaleLayout. Viewport changes discard
+     * the whole stale queued set; detach clears all runtime layouts. Empty sets
+     * clear pictures. No attachment yields SurfaceUnavailable, also for workers.
+     * Host clipping may reduce but never expand the submitted visible region;
+     * pictures remain unreadable siblings below trusted UI, not product textures.
+     */
+    setSurfaces(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_SET_SURFACES,
+            payload: T.VersionedHostMediaSetSurfacesRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaSetSurfacesResponse, S.CallError(T.VersionedHostMediaSetSurfacesError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * End an owned session, linearizing before concurrent track/layout mutations.
+     * Release capture, playback, decoders, signaling, and surfaces, resolve pending
+     * offers, and emit one terminal snapshot. Repeated known teardown succeeds
+     * without permission or new quota. Tombstones last until runtime destruction;
+     * random and unowned handles both return InvalidHandle without ownership leaks.
+     */
+    endSession(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_END_SESSION,
+            payload: T.VersionedHostMediaEndSessionRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaEndSessionResponse, S.CallError(T.VersionedHostMediaEndSessionError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Recover the exact authoritative operation outcome after a lost reply.
+     * Unknown keys return InvalidOperation; discovery of another runtime's keys
+     * is never possible. Does not require an active listener or new consent.
+     */
+    getOperation(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_GET_OPERATION,
+            payload: T.VersionedHostMediaGetOperationRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaGetOperationResponse, S.CallError(T.VersionedHostMediaGetOperationError)).dec(payload);
+                return result.success ? { success: true, value: result.value.value } : result;
+            },
+        });
+    }
+    /**
+     * Cancel pending work authoritatively, including consent and late capture.
+     * Linearizes against commit: if commit won, return Committed without undoing
+     * or lying about it. Cancelling an unknown key reserves a Cancelled tombstone
+     * so a delayed original request cannot act; budget exhaustion precedes effects.
+     * Known cancellation needs no subscription, new quota, or permission prompt.
+     */
+    cancelOperation(request, options) {
+        return this.#transport.request({
+            ids: W.MEDIA_CANCEL_OPERATION,
+            payload: T.VersionedHostMediaCancelOperationRequest.enc({ tag: "V1", value: request }),
+            signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
+            decodeResponse: (payload) => {
+                const result = S.Result(T.VersionedHostMediaCancelOperationResponse, S.CallError(T.VersionedHostMediaCancelOperationError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
             },
         });
@@ -1345,6 +1630,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_CREATE_PURSE,
             payload: T.VersionedHostNftPurseCreatePurseRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseCreatePurseResponse, S.CallError(T.VersionedHostNftPurseCreatePurseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1357,6 +1643,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_CREATE_ITEMS,
             payload: T.VersionedHostNftPurseCreateItemsRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseCreateItemsResponse, S.CallError(T.VersionedHostNftPurseCreateItemsError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1369,6 +1656,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_QUERY_PURSE,
             payload: T.VersionedHostNftPurseQueryPurseRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseQueryPurseResponse, S.CallError(T.VersionedHostNftPurseQueryPurseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1386,6 +1674,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_LIST_PURSES,
             payload: T.VersionedHostNftPurseListPursesRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseListPursesResponse, S.CallError(T.VersionedHostNftPurseListPursesError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1401,6 +1690,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_REBALANCE_PURSE,
             payload: T.VersionedHostNftPurseRebalancePurseRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseRebalancePurseResponse, S.CallError(T.VersionedHostNftPurseRebalancePurseError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1413,6 +1703,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_CREATE_RECEIVE_KEY,
             payload: T.VersionedHostNftPurseCreateReceiveKeyRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseCreateReceiveKeyResponse, S.CallError(T.VersionedHostNftPurseCreateReceiveKeyError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1457,6 +1748,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_CREATE_CHEQUE,
             payload: T.VersionedHostNftPurseCreateChequeRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseCreateChequeResponse, S.CallError(T.VersionedHostNftPurseCreateChequeError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1475,6 +1767,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_REVOKE_CHEQUE,
             payload: T.VersionedHostNftPurseRevokeChequeRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseRevokeChequeResponse, S.CallError(T.VersionedHostNftPurseRevokeChequeError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1490,6 +1783,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_DEPOSIT,
             payload: T.VersionedHostNftPurseDepositRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseDepositResponse, S.CallError(T.VersionedHostNftPurseDepositError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1509,6 +1803,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_REFUND,
             payload: T.VersionedHostNftPurseRefundRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseRefundResponse, S.CallError(T.VersionedHostNftPurseRefundError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1524,6 +1819,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_TRANSFER_ITEM,
             payload: T.VersionedHostNftPurseTransferItemRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseTransferItemResponse, S.CallError(T.VersionedHostNftPurseTransferItemError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1554,6 +1850,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_STATIC_RECEIVE_KEY,
             payload: T.VersionedHostNftPurseStaticReceiveKeyRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseStaticReceiveKeyResponse, S.CallError(T.VersionedHostNftPurseStaticReceiveKeyError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1596,6 +1893,7 @@ export class NftPurseClient {
             ids: W.NFT_PURSE_LIST_CHEQUES,
             payload: T.VersionedHostNftPurseListChequesRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNftPurseListChequesResponse, S.CallError(T.VersionedHostNftPurseListChequesError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1630,6 +1928,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_SEND_PUSH_NOTIFICATION,
             payload: request.title === undefined ? T.VersionedHostPushNotificationRequest.enc({ tag: "V1", value: request }) : T.VersionedHostPushNotificationRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostPushNotificationResponse, S.CallError(T.VersionedHostPushNotificationError)).dec(payload);
                 if (!result.success && result.value.tag === "Domain" && result.value.value.tag === "V1") {
@@ -1652,6 +1951,7 @@ export class NotificationsClient {
             ids: W.NOTIFICATIONS_CANCEL_PUSH_NOTIFICATION,
             payload: T.VersionedHostPushNotificationCancelRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostPushNotificationCancelResponse, S.CallError(T.VersionedHostPushNotificationCancelError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1684,6 +1984,7 @@ export class PaymentClient {
             ids: W.PAYMENT_REQUEST,
             payload: T.VersionedHostPaymentRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostPaymentResponse, S.CallError(T.VersionedHostPaymentError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1712,6 +2013,7 @@ export class PaymentClient {
             ids: W.PAYMENT_TOP_UP,
             payload: T.VersionedHostPaymentTopUpRequest.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostPaymentTopUpResponse, S.CallError(T.VersionedHostPaymentTopUpError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1745,6 +2047,7 @@ export class PermissionsClient {
             ids: W.PERMISSIONS_REQUEST_DEVICE_PERMISSION,
             payload: T.VersionedHostDevicePermissionRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostDevicePermissionResponse, S.CallError(T.VersionedHostDevicePermissionError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1761,6 +2064,7 @@ export class PermissionsClient {
             ids: W.PERMISSIONS_REQUEST_REMOTE_PERMISSION,
             payload: T.VersionedRemotePermissionRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemotePermissionResponse, S.CallError(T.VersionedRemotePermissionError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1804,6 +2108,7 @@ export class PocketClient {
             ids: W.POCKET_REMOVE_CARD,
             payload: T.VersionedHostPocketRemoveCardRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostPocketRemoveCardResponse, S.CallError(T.VersionedHostPocketRemoveCardError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1840,6 +2145,7 @@ export class PreimageClient {
             ids: W.PREIMAGE_SUBMIT,
             payload: T.VersionedRemotePreimageSubmitRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemotePreimageSubmitResponse, S.CallError(T.VersionedPreimageSubmitError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1910,6 +2216,7 @@ export class ResourceAllocationClient {
             ids: W.RESOURCE_ALLOCATION_REQUEST,
             payload: T.VersionedHostRequestResourceAllocationRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostRequestResourceAllocationResponse, S.CallError(T.VersionedHostRequestResourceAllocationError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1943,6 +2250,7 @@ export class ScannerClient {
             ids: W.SCANNER_SCAN,
             payload: T.VersionedHostScannerScanRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostScannerScanResponse, S.CallError(T.VersionedHostScannerScanError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -1995,6 +2303,7 @@ export class SigningClient {
             ids: W.SIGNING_CREATE_TRANSACTION,
             payload: T.VersionedProductAccountTxPayload.enc({ tag: "V2", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostCreateTransactionResponse, S.CallError(T.VersionedHostCreateTransactionError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2013,6 +2322,7 @@ export class SigningClient {
             ids: W.SIGNING_CREATE_TRANSACTION_WITH_LEGACY_ACCOUNT,
             payload: T.VersionedLegacyAccountTxPayload.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostCreateTransactionWithLegacyAccountResponse, S.CallError(T.VersionedHostCreateTransactionWithLegacyAccountError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2025,6 +2335,7 @@ export class SigningClient {
             ids: W.SIGNING_SIGN_RAW_WITH_LEGACY_ACCOUNT,
             payload: T.VersionedHostSignRawWithLegacyAccountRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostSignRawWithLegacyAccountResponse, S.CallError(T.VersionedHostSignRawWithLegacyAccountError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2037,6 +2348,7 @@ export class SigningClient {
             ids: W.SIGNING_SIGN_PAYLOAD_WITH_LEGACY_ACCOUNT,
             payload: T.VersionedHostSignPayloadWithLegacyAccountRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostSignPayloadWithLegacyAccountResponse, S.CallError(T.VersionedHostSignPayloadWithLegacyAccountError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2054,6 +2366,7 @@ export class SigningClient {
             ids: W.SIGNING_SIGN_RAW,
             payload: T.VersionedHostSignRawRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostSignRawResponse, S.CallError(T.VersionedHostSignRawError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2071,6 +2384,7 @@ export class SigningClient {
             ids: W.SIGNING_SIGN_PAYLOAD,
             payload: T.VersionedHostSignPayloadRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostSignPayloadResponse, S.CallError(T.VersionedHostSignPayloadError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2093,6 +2407,7 @@ export class SigningClient {
             ids: W.SIGNING_SIGN_RAW_UNWATERMARKED_DEPRECATED,
             payload: T.VersionedHostSignRawRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostSignRawResponse, S.CallError(T.VersionedHostSignRawError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2115,6 +2430,7 @@ export class SigningClient {
             ids: W.SIGNING_SIGN_RAW_UNWATERMARKED_DEPRECATED_WITH_LEGACY_ACCOUNT,
             payload: T.VersionedHostSignRawWithLegacyAccountRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostSignRawWithLegacyAccountResponse, S.CallError(T.VersionedHostSignRawWithLegacyAccountError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2151,6 +2467,7 @@ export class StatementStoreClient {
             ids: W.STATEMENT_STORE_CREATE_PROOF,
             payload: T.VersionedRemoteStatementStoreCreateProofRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteStatementStoreCreateProofResponse, S.CallError(T.VersionedRemoteStatementStoreCreateProofError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2166,6 +2483,7 @@ export class StatementStoreClient {
             ids: W.STATEMENT_STORE_CREATE_PROOF_AUTHORIZED,
             payload: T.VersionedRemoteStatementStoreCreateProofAuthorizedRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteStatementStoreCreateProofAuthorizedResponse, S.CallError(T.VersionedRemoteStatementStoreCreateProofAuthorizedError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2182,6 +2500,7 @@ export class StatementStoreClient {
             ids: W.STATEMENT_STORE_SUBMIT,
             payload: T.VersionedRemoteStatementStoreSubmitRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedRemoteStatementStoreSubmitResponse, S.CallError(T.VersionedRemoteStatementStoreSubmitError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2204,6 +2523,7 @@ export class SystemClient {
             ids: W.SYSTEM_HANDSHAKE,
             payload: T.VersionedHostHandshakeRequest.enc({ tag: "V1", value: { codecVersion: TRUAPI_CODEC_VERSION } }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostHandshakeResponse, S.CallError(T.VersionedHostHandshakeError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2216,6 +2536,7 @@ export class SystemClient {
             ids: W.SYSTEM_FEATURE_SUPPORTED,
             payload: T.VersionedHostFeatureSupportedRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostFeatureSupportedResponse, S.CallError(T.VersionedHostFeatureSupportedError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2237,6 +2558,7 @@ export class SystemClient {
             ids: W.SYSTEM_NAVIGATE_TO,
             payload: T.VersionedHostNavigateToRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostNavigateToResponse, S.CallError(T.VersionedHostNavigateToError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2256,6 +2578,7 @@ export class SystemClient {
             ids: W.SYSTEM_HOST_INFO,
             payload: T.VersionedHostInfoRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostInfoResponse, S.CallError(T.VersionedHostInfoError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2268,6 +2591,7 @@ export class SystemClient {
             ids: W.SYSTEM_GET_PRODUCT_CONTEXT,
             payload: T.VersionedHostGetProductContextRequest.enc({ tag: "V1", value: undefined }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostGetProductContextResponse, S.CallError(T.VersionedHostGetProductContextError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2309,6 +2633,7 @@ export class WorkerClient {
             ids: W.WORKER_BEGIN_OPERATION,
             payload: T.VersionedHostWorkerBeginOperationRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostWorkerBeginOperationResponse, S.CallError(T.VersionedHostWorkerBeginOperationError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2324,6 +2649,7 @@ export class WorkerClient {
             ids: W.WORKER_END_OPERATION,
             payload: T.VersionedHostWorkerEndOperationRequest.enc({ tag: "V1", value: request }),
             signal: options?.signal,
+            timeoutMs: options?.timeoutMs,
             decodeResponse: (payload) => {
                 const result = S.Result(T.VersionedHostWorkerEndOperationResponse, S.CallError(T.VersionedHostWorkerEndOperationError)).dec(payload);
                 return result.success ? { success: true, value: result.value.value } : result;
@@ -2347,6 +2673,7 @@ export function createClient(transport) {
         fundingProvider: new FundingProviderClient(transport),
         localStorage: new LocalStorageClient(transport),
         locale: new LocaleClient(transport),
+        media: new MediaClient(transport),
         nftPurse: new NftPurseClient(transport),
         notifications: new NotificationsClient(transport),
         payment: new PaymentClient(transport),

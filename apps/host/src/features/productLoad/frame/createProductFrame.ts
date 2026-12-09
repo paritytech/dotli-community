@@ -35,7 +35,12 @@ import type { ShowNotification } from '@dotli/ui';
 import type { ProductFacts } from '../resolve/getProductFacts.js';
 import { openLanding } from '../../../kit/getLandingUrl.js';
 import { markAndReload } from '../../../kit/createContinuation.js';
-import { startNativeFrameInput } from '../../productRuntime/index.js';
+import {
+  startNativeFrameInput,
+  PROTECTED_MEDIA_ALLOW,
+  PROTECTED_MEDIA_SANDBOX,
+  type BrowserMediaHost,
+} from '../../productRuntime/index.js';
 import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 
 const walletReport = createReporter({ flow: 'wallet' });
@@ -63,12 +68,14 @@ export type FrameProduct =
   | {
       mode: 'iframe';
       label: string;
+      legacyCapture?: boolean;
       url: string;
       productId?: string | undefined;
     }
   | {
       mode: 'subdomain';
       label: string;
+      legacyCapture?: boolean;
       cid: string;
       base?: string | undefined;
       executableManifest?: string | undefined;
@@ -79,13 +86,14 @@ export type FrameProduct =
 export type ProductFrameStatus = 'idle' | 'connecting' | 'connected' | 'lost' | 'failed';
 
 /** What the frame asks of its iframe host. The page decides where the frame mounts. */
-export type FrameHostParams = Omit<IframeHostOptions, 'container'>;
+export type FrameHostParams = Omit<IframeHostOptions, 'container'> & { container?: HTMLElement };
 
 export type ProductFrameParams = {
   /** The page core the product's connections lease. */
   core: Pick<PageCore, 'acquire' | 'setProduct'>;
   /** Builds the iframe host of one render. Rejects when the frame cannot be built, which fails that render. */
   createIframeHost: (params: FrameHostParams) => Promise<IframeHost>;
+  createMedia?: (options: { label: string; productId: ProductId; origin: string }) => BrowserMediaHost;
   /** Gives a subdomain frame its own native input prompt lifetime. */
   createInputScope?: () => BlockingModalScope;
   /** Where a reloaded sandbox asks to be rebuilt. */
@@ -114,7 +122,7 @@ export type TitledProduct = {
 /** What the page shows around the frame. The runtime asks through this seam so its specs run under Node. */
 export type ProductFrameView = {
   /** The page gives its viewport to this frame and lays it out from now on. */
-  attachFrame: (iframe: HTMLIFrameElement) => void;
+  attachFrame: (iframe: HTMLIFrameElement, compositor?: HTMLElement) => void;
   /** The tab title for the product on screen. */
   showTitle: (product: TitledProduct) => void;
   /** Takes down the page's own screens over the frame, the loading screen too when `loading`. */
@@ -152,12 +160,18 @@ type Reply<T> = { resolve: (value: T) => void; reject: (error: unknown) => void 
  * that order. Ending `frame` removes the panel and the iframe, which outlive a released core, so the product stays on
  * screen once the frame gives up on its core.
  */
-type Attempt = { n: 1 | 2; core: Side; frame: Side; nativeInput?: { renew: () => void; stop: () => void } };
+type Attempt = {
+  n: 1 | 2;
+  core: Side;
+  frame: Side;
+  nativeInput?: { renew: () => void; stop: () => void };
+  media?: { host: BrowserMediaHost; mount: HTMLElement; release: () => void; frame?: HTMLIFrameElement };
+};
 
 /** The product's connection, as its frame is built on it. */
 type Link = {
   first: FrameExecution;
-  open: () => Promise<FrameExecution>;
+  open: (replaceMedia?: boolean) => Promise<FrameExecution>;
   /** The id the core parsed for the product, which its connection runs under. */
   productId: ProductId;
 };
@@ -264,7 +278,7 @@ type FrameEffect =
   | { kind: 'frameAttached'; iframe: HTMLIFrameElement; run: Run }
   | ({ kind: 'screensCleared' } & Parameters<ProductFrameView['clearScreens']>[0])
   | { kind: 'mountCleared' }
-  | { kind: 'productShown'; product: FrameProduct; link: Link }
+  | { kind: 'productShown'; product: FrameProduct; link: Link; mediaCapture?: 'host' | 'app' }
   | { kind: 'unsubscribed' }
   | { kind: 'runSettled'; origin: RunOrigin; outcome: RunOutcome }
   | ({ kind: 'traced' } & RenderTrace)
@@ -294,6 +308,7 @@ const BROWSER_PAGE: ProductFramePage = {
 export function createProductFrame({
   core,
   createIframeHost,
+  createMedia,
   createInputScope,
   channel,
   subscribePermissionChanges,
@@ -330,7 +345,8 @@ export function createProductFrame({
               update({ kind: 'coreDown', attempt });
             }),
           );
-          const open = (): Promise<FrameExecution> => openFrameExecution({ lease, attempt, label: product.label });
+          const open = (replaceMedia = false): Promise<FrameExecution> =>
+            openFrameExecution({ lease, attempt, product, url: run.url, replaceMedia });
           update(
             runStepWork(attempt, open, first => ({
               kind: 'opened',
@@ -366,8 +382,23 @@ export function createProductFrame({
                 createIframeHost({
                   iframeUrl: url.href,
                   allowedOrigin: url.origin,
-                  allow: `${allow}; cross-origin-isolated`,
-                  sandbox: getFrameSandbox(product),
+                  allow:
+                    attempt.media === undefined
+                      ? `${allow}; cross-origin-isolated`
+                      : [
+                          ...allow
+                            .split(';')
+                            .filter(
+                              directive =>
+                                !/^(camera|microphone|display-capture|fullscreen|picture-in-picture)(?:\s|$)/.test(
+                                  directive.trim(),
+                                ),
+                            ),
+                          PROTECTED_MEDIA_ALLOW,
+                          'cross-origin-isolated',
+                        ].join('; '),
+                  sandbox: attempt.media === undefined ? getFrameSandbox(product) : PROTECTED_MEDIA_SANDBOX,
+                  ...(attempt.media === undefined ? {} : { container: attempt.media.mount }),
                   onPort: connectProductPorts({
                     attempt,
                     link,
@@ -430,6 +461,12 @@ export function createProductFrame({
     transition,
   ) => {
     if (!change.allowChanged || change.label !== state.target.label) {
+      return;
+    }
+    if (
+      state.shown?.attempt.media !== undefined &&
+      change.permissions.every(name => name === 'Camera' || name === 'Microphone')
+    ) {
       return;
     }
     startRun(state, { kind: 'rerender', reason: 'permission' }, transition);
@@ -634,10 +671,26 @@ export function createProductFrame({
         case 'spacerCleared':
           timers.clearTimeout(effect.timer);
           return;
-        case 'frameAttached':
-          view.attachFrame(effect.iframe);
+        case 'frameAttached': {
+          const { media } = effect.run.attempt;
+          if (media !== undefined) {
+            Object.assign(effect.iframe.style, {
+              position: 'absolute',
+              inset: '0',
+              width: '100%',
+              height: '100%',
+              border: '0',
+              zIndex: '1',
+            });
+            media.frame = effect.iframe;
+            media.host.attach(effect.iframe, media.mount);
+            view.attachFrame(effect.iframe, media.mount);
+          } else {
+            view.attachFrame(effect.iframe);
+          }
           attachNativeInput(effect.iframe, effect.run);
           return;
+        }
         case 'screensCleared':
           view.clearScreens({ loading: effect.loading });
           return;
@@ -646,7 +699,14 @@ export function createProductFrame({
           return;
         case 'productShown':
           view.showTitle(toTitledProduct(effect.product));
-          productState.setLoaded(toLoadedProduct(effect.product, effect.link));
+          {
+            const loaded = toLoadedProduct(effect.product, effect.link);
+            productState.setLoaded(
+              effect.mediaCapture === undefined
+                ? loaded
+                : { ...loaded, details: { ...loaded.details, mediaCapture: effect.mediaCapture } },
+            );
+          }
           return;
         case 'unsubscribed':
           stopPermissionChanges();
@@ -732,14 +792,24 @@ export function createProductFrame({
   async function openFrameExecution({
     lease,
     attempt,
-    label,
+    product,
+    url,
+    replaceMedia,
   }: {
     lease: CoreLease;
     attempt: Attempt;
-    label: string;
+    product: FrameProduct;
+    url: URL;
+    replaceMedia: boolean;
   }): Promise<FrameExecution> {
-    const connection = await lease.connect({ executionKind: 'App' });
+    const { label } = product;
+    prepareProtectedMedia({ attempt, product, url, productId: lease.productId, replaceMedia });
+    const connection = await lease.connect({
+      executionKind: 'App',
+      ...(attempt.media === undefined ? {} : { media: attempt.media.host }),
+    });
     const provider = lease.own(connection);
+    attempt.media?.host.bindProvider(provider);
     const execution = createSide();
     execution.hold(() => provider.dispose());
     const stop = attempt.core.hold(() => execution.end());
@@ -751,6 +821,51 @@ export function createProductFrame({
       stop();
       throw error;
     }
+  }
+
+  function prepareProtectedMedia({
+    attempt,
+    product,
+    url,
+    productId,
+    replaceMedia,
+  }: {
+    attempt: Attempt;
+    product: FrameProduct;
+    url: URL;
+    productId: ProductId;
+    replaceMedia: boolean;
+  }): void {
+    const previous = attempt.media;
+    const crossOrigin = url.origin !== new URL(page.location().href).origin;
+    if (
+      createMedia !== undefined &&
+      product.legacyCapture !== true &&
+      crossOrigin &&
+      (previous === undefined || replaceMedia)
+    ) {
+      previous?.release();
+      const mount = previous?.mount ?? createCompositor(attempt);
+      const host = createMedia({ label: product.label, productId, origin: url.origin });
+      const release = attempt.core.hold(() => {
+        host.dispose();
+      });
+      const frame = previous?.frame;
+      if (frame !== undefined) {
+        host.attach(frame, mount);
+      }
+      attempt.media = { host, mount, release, ...(frame === undefined ? {} : { frame }) };
+    }
+  }
+
+  function createCompositor(attempt: Attempt): HTMLElement {
+    const mount = document.createElement('div');
+    mount.className = 'host-media-compositor';
+    mount.style.cssText = 'position:fixed;isolation:isolate;z-index:0;overflow:hidden;';
+    attempt.frame.hold(() => {
+      mount.remove();
+    });
+    return mount;
   }
 
   function attachNativeInput(iframe: HTMLIFrameElement, { attempt, product, url, contract }: Run): void {
@@ -804,6 +919,7 @@ export function createProductFrame({
      * superseded it, and rejects when it could not be shown.
      */
     render,
+    switchCapture,
     /**
      * Takes the product down for good under a failure screen the page shows: a render in flight is dropped, and the
      * frame starts no render of its own again, so nothing it does clears that screen. The product stays mounted under
@@ -826,6 +942,22 @@ export function createProductFrame({
     }
     return new Promise((resolve, reject) => {
       machine.update({ kind: 'renderAsked', product, reply: { resolve, reject } });
+    });
+  }
+
+  function switchCapture(label: string, legacyCapture: boolean): void {
+    const state = machine.state.get();
+    if (
+      state.kind !== 'connected' ||
+      state.target.label !== label ||
+      (state.target.legacyCapture === true) === legacyCapture
+    ) {
+      return;
+    }
+    state.shown.attempt.media?.host.dispose();
+    void render({ ...state.target, legacyCapture }).catch((error: unknown) => {
+      reportRerenderFailure(error, 'permission');
+      showReloadNotice(notify, page);
     });
   }
 
@@ -936,7 +1068,13 @@ export function createProductFrame({
     } else {
       moveTo(state, { ...lively, kind: 'connected', shown }, transition);
     }
-    transition.emitSideEffect({ kind: 'productShown', product: run.product, link: shown.link });
+    const capture = run.attempt.media !== undefined ? 'host' : run.product.legacyCapture === true ? 'app' : undefined;
+    transition.emitSideEffect({
+      kind: 'productShown',
+      product: run.product,
+      link: shown.link,
+      ...(capture === undefined ? {} : { mediaCapture: capture }),
+    });
     transition.emitSideEffect({ kind: 'traced', milestone: 'ready', run });
   }
 
@@ -1193,7 +1331,7 @@ function connectProductPorts({
       void queue
         .call(
           async () => {
-            const execution = await link.open();
+            const execution = await link.open(true);
             bind(execution);
             if (!ended.signal.aborted) {
               attempt.nativeInput?.renew();

@@ -7,6 +7,7 @@
 import type { ProductId } from '@parity/truapi';
 import {
   localizeTimestamps,
+  type CoreStorageKey,
   type Permissions,
   type RequiredHostCallbacks,
   type UserConfirmation,
@@ -38,6 +39,7 @@ export type CoreCallbacksParams = {
    * the session in memory for a core on the local wallet, so it wins over `core.sessionInMemory`.
    */
   sessionInMemory: boolean;
+  onStorageChanged?: ((key: CoreStorageKey) => void) | undefined;
 };
 
 /**
@@ -62,6 +64,7 @@ export function createHostCallbacks({
   core,
   getProductId,
   sessionInMemory,
+  onStorageChanged,
   notifications,
   createAsks,
 }: Params): RequiredHostCallbacks {
@@ -81,7 +84,7 @@ export function createHostCallbacks({
     extrinsicVersion: { transactionExtensionVersions: () => Promise.resolve({ chains: [] }) },
     productStorage: localStorageCallbacks,
     productOperations: createProductOperations({ core }),
-    coreStorage: coreStorage.createAdapters({ sessionInMemory }),
+    coreStorage: coreStorage.createAdapters({ sessionInMemory, onStorageChanged }),
     auth: {
       authStateChanged: createAuthStateChanged(pairing?.label ?? label, {
         dotSuffix: pairing?.dotSuffix,

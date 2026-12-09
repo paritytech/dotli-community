@@ -20,6 +20,10 @@ import { createTruapiRuntimeConfig } from './createTruapiRuntimeConfig.js';
 import { getAskedProductId } from '../../../kit/getAskedProductId.js';
 import { ERRORS } from '../../../kit/errors.js';
 import type { LocalWalletBoot } from '../../account/index.js';
+import type { AuthState, CoreStorage, CoreStorageKey } from '@parity/truapi-host';
+import { createCorePermissionRefreshGroup } from '../callbacks/core-permission-refresh.js';
+import { getLocalCoreSlotName } from '../../account/index.js';
+import { createWorkerMediaConnection, type MediaConnection } from '../media/createMediaHost.js';
 
 const report = createReporter({ flow: 'wallet' });
 
@@ -35,7 +39,9 @@ export type BootedCoreRuntime = {
   /** A local wallet core holds its session in memory, so it has no pairing and no stored session to follow. */
   local: boolean;
   /** A local provider owns its interactive scope; custody and the signer stay on the core. */
-  connectionCallbacks?: (scope: BlockingModalScope) => ConnectionCallbacks;
+  connectionCallbacks?: (scope: BlockingModalScope, media?: MediaConnection) => ConnectionCallbacks;
+  workerMedia?: () => MediaConnection;
+  permissionRefresh?: ReturnType<typeof createCorePermissionRefreshGroup>;
   /**
    * Whether a wallet read now would boot the other kind of core. A pairing core booted on a read the frame could not
    * answer turns stale once a later read finds the local wallet. Never rejects.
@@ -84,8 +90,76 @@ export function createCoreRuntimeBoot({
       }
       return productId;
     }
-    const createCoreCallbacks = (local: boolean): WebWorkerHostCallbacks =>
-      createCallbacks({ core, getProductId, sessionInMemory: local || core.sessionInMemory });
+    const permissionRefresh = createCorePermissionRefreshGroup(key => {
+      if (key.tag !== 'PermissionAuthorization') {
+        throw new Error('Not a permission storage key');
+      }
+      return getLocalCoreSlotName(key);
+    });
+    const mediaHosts = new Set<MediaConnection>();
+    let auth: AuthState | undefined;
+    function observePermission(key: CoreStorageKey): void {
+      if (key.tag === 'PermissionAuthorization') {
+        for (const media of mediaHosts) {
+          media.observeStorage(key);
+        }
+      }
+    }
+    function createCoreCallbacks(local: boolean): WebWorkerHostCallbacks {
+      const shared = createCallbacks({
+        core,
+        getProductId,
+        sessionInMemory: local || core.sessionInMemory,
+        onStorageChanged: key => {
+          permissionRefresh.notify(key);
+        },
+      });
+      const storage = shared.coreStorage;
+      return {
+        ...shared,
+        auth: {
+          authStateChanged(state) {
+            auth = state;
+            for (const media of mediaHosts) {
+              media.authChanged(state);
+            }
+            shared.auth.authStateChanged(state);
+          },
+        },
+        coreStorage: {
+          ...storage,
+          async readCoreStorage(key) {
+            const value = await storage.readCoreStorage(key);
+            observePermission(key);
+            return value;
+          },
+          async writeCoreStorage(key, value) {
+            await storage.writeCoreStorage(key, value);
+            observePermission(key);
+          },
+          async compareExchangeCoreStorage(...args: Parameters<CoreStorage['compareExchangeCoreStorage']>) {
+            const changed = await storage.compareExchangeCoreStorage(...args);
+            if (changed) {
+              observePermission(args[0]);
+            }
+            return changed;
+          },
+        },
+      };
+    }
+    function observeMedia(media: MediaConnection | undefined): () => void {
+      if (media !== undefined) {
+        mediaHosts.add(media);
+        if (auth !== undefined) {
+          media.authChanged(auth);
+        }
+      }
+      return () => {
+        if (media !== undefined) {
+          mediaHosts.delete(media);
+        }
+      };
+    }
     // Boot waits for the slowest prerequisite. The worker script is fetched only when its wrapper is constructed,
     // so local mode does not download it.
     const [wallet, { createWebWorkerPairingHostRuntime, HostWorker }, stack] = await Promise.all([
@@ -130,26 +204,62 @@ export function createCoreRuntimeBoot({
         productId,
         local: true,
         isStale: () => Promise.resolve(false),
-        connectionCallbacks(scope) {
+        permissionRefresh,
+        workerMedia: () => createWorkerMediaConnection(core.product.label, getProductId()),
+        connectionCallbacks(scope, media) {
           const { permissions, userConfirmation } = createCallbacks({
             core: { ...core, blockingModalScope: scope },
             getProductId,
             sessionInMemory: true,
           });
           const contacts = chat.openContacts(scope);
+          const stopMedia = observeMedia(media);
           return {
-            callbacks: { ...callbacks, permissions, userConfirmation, contacts: contacts.callbacks },
-            dispose: contacts.dispose,
+            callbacks: {
+              ...callbacks,
+              permissions,
+              userConfirmation,
+              contacts: contacts.callbacks,
+              ...(media === undefined ? {} : { media: media.platform }),
+            },
+            dispose: () => {
+              stopMedia();
+              contacts.dispose();
+            },
           };
         },
       };
     }
-    const runtime = await createWebWorkerPairingHostRuntime(new HostWorker(), createCoreCallbacks(false), {
+    const callbacks = createCoreCallbacks(false);
+    const runtime = await createWebWorkerPairingHostRuntime(new HostWorker(), callbacks, {
       hostConfig,
     });
     productId = await parseProductId(runtime, core.product);
     report.log.event('wallet core booted');
-    return { runtime, productId, local: false, isStale: async () => (await readWallet()) !== null };
+    return {
+      runtime,
+      productId,
+      local: false,
+      isStale: async () => (await readWallet()) !== null,
+      permissionRefresh,
+      workerMedia: () => createWorkerMediaConnection(core.product.label, getProductId()),
+      connectionCallbacks(scope, media) {
+        const { permissions, userConfirmation } = createCallbacks({
+          core: { ...core, blockingModalScope: scope },
+          getProductId,
+          sessionInMemory: core.sessionInMemory,
+        });
+        return {
+          callbacks: {
+            ...callbacks,
+            permissions,
+            userConfirmation,
+            ...(media === undefined ? {} : { media: media.platform }),
+          },
+          dispose: observeMedia(media),
+        };
+      },
+    };
   }
 
   return bootCoreRuntime;

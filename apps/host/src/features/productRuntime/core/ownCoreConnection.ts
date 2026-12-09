@@ -57,8 +57,9 @@ export function ownCoreConnection(connection: CoreConnection): CoreProvider {
     getPermissionAuthorizationStatuses(requests) {
       return provider.getPermissionAuthorizationStatuses(requests);
     },
-    setPermissionAuthorizationStatus(request, status) {
-      return provider.setPermissionAuthorizationStatus(request, status);
+    async setPermissionAuthorizationStatus(request, status) {
+      await provider.setPermissionAuthorizationStatus(request, status);
+      await connection.waitForPermissionRefresh?.(request);
     },
     dispose() {
       if (disposed) {

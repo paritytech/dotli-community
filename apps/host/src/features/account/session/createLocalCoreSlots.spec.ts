@@ -8,7 +8,17 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { noop, openIdb, waitForIdbRequest } from '@dotli/shared';
 import { createMemoryStorage, must } from '@dotli/shared/testing';
-import { createLocalCoreSlots, type LocalCoreKey } from './createLocalCoreSlots.js';
+import { createLocalCoreSlots, getSlotName, type LocalCoreKey } from './createLocalCoreSlots.js';
+
+const CALLING_MARKER = 'dotli:core:media-calling-permission-tags/v033';
+
+const NFT_GRANT = {
+  tag: 'PermissionAuthorization',
+  value: {
+    scope: 'vox.paseo',
+    request: { tag: 'Remote', value: { permission: { tag: 'NftPurseRead', value: { owner: { tag: 'Root' } } } } },
+  },
+} satisfies LocalCoreKey;
 
 let local: Storage;
 let keyDb: IDBFactory;
@@ -24,8 +34,8 @@ const CHAT_PERMISSION = {
   value: { scope: 'settings.dot', request: { tag: 'ChatAuthority' } },
 } satisfies LocalCoreKey;
 
-function lockPermissions<T>(operation: () => T): Promise<T> {
-  return Promise.resolve().then(operation);
+function lockPermissions<T>(operation: () => T | Promise<T>): Promise<T> {
+  return Promise.resolve().then<T>(operation);
 }
 
 /** Records this test's counts and reports, for the tests that read what the slots report. */
@@ -36,6 +46,12 @@ function bindReports() {
 
 describe('local core slots', () => {
   beforeEach(() => {
+    vi.stubGlobal('navigator', {
+      locks: { request: async <T>(_name: string, operation: () => T | Promise<T>): Promise<T> => operation() },
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     local = createMemoryStorage();
     keyDb = new IDBFactory();
     slots = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb, lockPermissions });
@@ -95,8 +111,11 @@ describe('local core slots', () => {
     const readBack = await slots.read(key);
 
     // Then
-    expect(local.length).toBe(key.tag === 'PermissionAuthorization' ? 2 : 1);
-    const storageKey = local.key(key.tag === 'PermissionAuthorization' ? 1 : 0);
+    const names = Array.from({ length: local.length }, (_, index) => local.key(index)).filter(
+      name => name !== CHAT_MARKER && name !== CALLING_MARKER,
+    );
+    expect(names).toHaveLength(1);
+    const [storageKey] = names;
     expect(storageKey).toMatch(slot);
     expect(hidden.filter(label => storageKey?.includes(label) === true)).toEqual([]);
     expect(local.getItem(storageKey ?? '')).toEqual(stored);
@@ -153,7 +172,7 @@ describe('local core slots', () => {
       ).resolves.toEqual(Uint8Array.of(0));
     }
     expect(untouched.map(key => local.getItem(key))).toEqual(untouched.map(() => '0x00'));
-    expect(local.length).toBe(untouched.length + 1);
+    expect(local.length).toBe(untouched.length + 2);
   });
 
   it.each([
@@ -329,6 +348,77 @@ describe('local core slots', () => {
     // Then
     expect(afterClear).toBeUndefined();
     expect(Array.from(otherAfterClear ?? [])).toEqual([22]);
+  });
+
+  it('As an app user, the old Calling bytes cannot stand in for an NFT permission', async () => {
+    const prefix = `${PERMISSION_PREFIX}0224766f782e706173656f`;
+    const oldCalling = `${prefix}0106`;
+    const collidingNftKey = getSlotName(NFT_GRANT);
+    const extraTail = `${oldCalling}${'c3'.repeat(64)}`;
+    // A 64-byte scope uses the two-byte compact length form, 0x0101.
+    const longOldCalling = `dotli:core:permission:020101${'61'.repeat(64)}010600`;
+    const newRemoteCalling = getSlotName({
+      tag: 'PermissionAuthorization',
+      value: { scope: 'vox.paseo', request: { tag: 'Remote', value: { permission: { tag: 'Calling' } } } },
+    });
+    const scopedCalling = getSlotName({
+      tag: 'PermissionAuthorization',
+      value: {
+        scope: 'vox.paseo',
+        request: {
+          tag: 'Calling',
+          value: { network: new Uint8Array(32).fill(1), account: new Uint8Array(32).fill(2) },
+        },
+      },
+    });
+    expect(newRemoteCalling).toBe(`${prefix}0108`);
+    expect(scopedCalling).toBe(`${prefix}07${'01'.repeat(32)}${'02'.repeat(32)}`);
+    const profileDisclosure = `${prefix}06`;
+    for (const key of [
+      oldCalling,
+      collidingNftKey,
+      extraTail,
+      longOldCalling,
+      newRemoteCalling,
+      scopedCalling,
+      profileDisclosure,
+      LEGACY_CHAT_SLOT,
+    ]) {
+      local.setItem(key, '0x01');
+    }
+    await expect(slots.read(NFT_GRANT)).resolves.toBeUndefined();
+    expect(local.getItem(oldCalling)).toBeNull();
+    expect(local.getItem(collidingNftKey)).toBeNull();
+    expect(local.getItem(extraTail)).toBeNull();
+    expect(local.getItem(longOldCalling)).toBeNull();
+    expect(local.getItem(newRemoteCalling)).toBe('0x01');
+    expect(local.getItem(scopedCalling)).toBe('0x01');
+    expect(local.getItem(profileDisclosure)).toBe('0x01');
+    expect(local.getItem(LEGACY_CHAT_SLOT)).toBeNull();
+    expect(local.getItem(CHAT_SLOT)).toBe('0x01');
+  });
+
+  it('As an app user, a permission granted after the migration survives a reload', async () => {
+    await slots.write(NFT_GRANT, Uint8Array.of(1));
+    const reopened = createLocalCoreSlots({ local: () => local, keyDb: () => keyDb });
+    await reopened.preparePermissions();
+    await expect(reopened.read(NFT_GRANT)).resolves.toEqual(Uint8Array.of(1));
+  });
+
+  it('As an app user, a failed migration leaves permission reads and writes closed', async () => {
+    const raw = getSlotName(NFT_GRANT);
+    local.setItem(raw, '0x01');
+    const remove = vi.spyOn(local, 'removeItem').mockImplementation(() => {
+      throw new Error('Storage denied');
+    });
+    await expect(slots.preparePermissions()).rejects.toThrow('Storage denied');
+    await expect(slots.read(NFT_GRANT)).rejects.toThrow('Storage denied');
+    await expect(slots.write(NFT_GRANT, Uint8Array.of(9))).rejects.toThrow('Storage denied');
+    await expect(slots.compareExchange(NFT_GRANT, undefined, Uint8Array.of(9))).rejects.toThrow('Storage denied');
+    expect(local.getItem(raw)).toBe('0x01');
+    expect(local.getItem(CALLING_MARKER)).toBeNull();
+    remove.mockRestore();
+    await expect(slots.read(NFT_GRANT)).resolves.toBeUndefined();
   });
 
   it('As a dotli integrator, I write the same allowance keys twice and no nonce is reused', async () => {

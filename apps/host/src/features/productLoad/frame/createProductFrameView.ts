@@ -34,8 +34,12 @@ export function createProductFrameView({
   setTitle,
 }: Params): ProductFrameView {
   return {
-    attachFrame(iframe) {
-      layout.attach(iframe);
+    attachFrame(iframe, compositor) {
+      if (compositor === undefined) {
+        layout.attach(iframe);
+      } else {
+        layout.attach(iframe, compositor);
+      }
       const { style } = body();
       style.margin = '0';
       style.overflow = 'hidden';

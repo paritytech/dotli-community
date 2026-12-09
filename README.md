@@ -148,6 +148,66 @@ guest can redraw before the host response is observed and does not need to publi
 This layer's matched Chat artifacts are recorded in `vendor/truapi-host.lock.json`. See the
 [Chat qualification guide](DEPLOYMENT.md#qualify-and-deploy-chat-on-paseofy) before publishing.
 
+### Protected browser Media
+
+The bridge installs `@parity/truapi-host/web`'s `createBrowserMediaBackend` for each cross-origin HTML and PolkaVM app
+connection. A worker can use Media only while its own app has a protected frame. The Media service (prototype wire
+trait 218) needs the matching vendored client, host callbacks, worker bridge and WASM from the native Media layer.
+Updating a single vendored file is unsafe.
+
+A protected product iframe has no camera, microphone, display-capture, fullscreen or picture-in-picture permission and
+no popups or top navigation. Its other device grants still apply. Capture grants authorize the trusted host, not raw
+iframe capture: a raw camera or microphone request fails with an error rather than a denial, so it never records a
+durable device denial that would block host Media. Host video planes are siblings of the product inside an isolated
+compositor that takes the frame's layout. Neither product DOM/canvas readback nor the product's own RTC connections
+reach host tracks, peers, SDP, ICE or decoded pictures. Host UI that paints above the compositor's stacking context
+(toasts, popovers, modals) covers the planes while pictures keep rendering. Any other visible host element over the
+product, or one whose stacking order cannot be established, blanks them. Viewport edges and the call bar clip the
+planes, scaled, rotated or skewed layouts blank them, and the call, screen-picker, audio-resume and end-call controls
+stay above the product.
+
+Calling consent shows the exact product, sr25519 account and network genesis. Each prompt is cancelled with its
+operation, never reloads the product, and persists nothing in browser UI code: the core owns scoped authorization. The
+permissions menu lists the Calling scopes the core used and revokes them. Withdrawing Calling, microphone or camera
+authority ends active calls. Runtime replacement, navigation, identity changes and teardown fence pending consent and
+capture.
+
+Core storage implements exact-byte compare-exchange. Browser slots serialize per physical slot on cross-document Web
+Locks, the shared auth session on its protocol-origin slot lock, and test-wallet custody in the protocol frame's custody
+lock. An explicit policy change queues its scoped notification with the successful commit. Unanswered Ask initialization
+stays silent. Cores sharing that storage refresh authorization through a host-private, acknowledged BroadcastChannel,
+and the settings setter returns only after that fan-out. Plain non-permission slots still work without Web Locks.
+Permission reads, writes and the one-time removal of legacy Calling grants fail closed without coordinated storage.
+
+Products needing legacy raw capture can select **Let this app handle capture** in the permissions menu. This ends
+protected calls and reloads into an execution where Media is unsupported and existing device grants govern raw capture.
+**Keep capture private** reloads back. The choice is execution-local, not a remembered consent. Same-origin frames never
+advertise Media.
+
+The host Media backend supports direct ICE connectivity with optional TURN fallback. Peer hosts can learn each other's
+network addresses. Products never receive SDP, ICE candidates, IP addresses or transport statistics, and never supply
+ICE settings. When a call opens a peer, the shell fetches short-lived Cloudflare TURN credentials from its own origin at
+`/__dotli-media/turn` (`nginx/snippets/dotli-media-turn.conf`). The Cloudflare API token stays on the server. Only
+credentialed, valid `turn:`/`turns:` URLs off port 53 are used from that endpoint. Credentials are reused for two thirds
+of their 12-hour lifetime, so a call keeps its relay for at least four hours. Each peer waits at most two seconds for
+optional relays before continuing direct setup. The shared credential request, including the response body, can finish
+within its own fifteen-second deadline and cache a late answer for later peers without refetching. A failed,
+unconfigured (503), malformed or relay-less response continues setup without TURN, and the next peer retries. Networks
+that require a relay still need working TURN. The local dev and preview servers do not serve the route. See
+[DEPLOYMENT.md](DEPLOYMENT.md#media-turn-credentials).
+
+Calls find the callee's endpoint through its signed advertisement in the People chain's Statement Store. The light
+client (smoldot, `@parity/truapi-provider` 0.3.1) answers a statement subscription with no stored statements, only later
+gossip, so on the light client backends the host TEMPORARILY sends these advertisement lookups, and nothing else, to the
+People chain's trusted RPC node (`apps/host/src/features/productRuntime/callbacks/media-advertisement-lookup.ts`). The
+core opens a separate connection per lookup and marks its requests with the id prefix
+`truapi:media-advertisement-lookup:`. Only statement subscribe/unsubscribe requests carrying it leave the light client.
+Chat, product statement subscriptions, live call signaling and the chain itself stay on the light client. **Privacy:**
+the RPC operator sees which callee advertisement topics are looked up and when (the topic derives from the callee's
+account and product), and can withhold advertisements. It cannot forge one, since the core verifies each statement proof
+and advertisement signature. Remove the module and its single use in `createChainConnect.ts` once the light client
+serves stored statements. On Trusted Providers every request already uses RPC.
+
 ## Development
 
 ### Prerequisites

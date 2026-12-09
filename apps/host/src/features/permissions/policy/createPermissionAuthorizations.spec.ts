@@ -50,7 +50,8 @@ function getRequestKey(request: PermissionAuthorizationRequest): string {
     case 'Remote':
       return `Remote:${request.value.permission.tag}`;
     case 'ChatAuthority':
-      return 'ChatAuthority';
+    case 'Calling':
+      return request.tag;
     case 'StatementStoreAllowance':
       return `StatementStoreAllowance:${JSON.stringify(request.value.derivationIndex)}`;
     case 'IdentityDisclosure':

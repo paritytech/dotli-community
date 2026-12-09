@@ -56,6 +56,8 @@ function getRemoteRule(tag: RemotePermission['tag']): ServeRule {
     case 'Remote':
     case 'WebRtc':
       return { kind: 'grant' };
+    case 'Calling':
+      return { kind: 'deny' };
     case 'BalanceAccess':
     case 'NftPurseRead':
       return { kind: 'refuse' };

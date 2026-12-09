@@ -60,6 +60,21 @@ Standalone installs and CI use these artifacts. `npm run link:truapi` still poin
 
 The runtime manifests and source must not depend on or import the removed `@novasamatech/*` runtime packages.
 
+## Media state and permission refresh
+
+The Media layer uses the current local signer and native Chat custody from its parent. It does not restore the retired
+experimental-wallet owner or storage protocol. Wallet creation and submission behavior remain a separate feature layer
+that joins the release umbrella.
+
+Core storage compare-exchange distinguishes an absent record from an empty byte array. Encrypted custody serializes the
+complete read, decrypt and write operation, including overlapping operations within one lease and lease handover. Shared
+session writes, clears and compare-exchange use the same cross-document slot lock.
+
+An explicit permission change waits for active cores to refresh their policy. Consent callbacks still return their
+decision to the core and do not write a separate setting. When upgrading to TrUAPI 0.33, the first browser core removes
+old Calling grants before it reads or writes permissions. An app that used one of those grants asks again on its next
+call. Grants outside the reused tag are not reset.
+
 ## Nested dApps
 
 The old `setupNestedBridgeDetector` path created extra JS bridges for nested iframe sources. TrUAPI v1 does not create

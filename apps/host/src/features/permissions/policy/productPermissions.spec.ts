@@ -832,6 +832,7 @@ function getPermissionName(request: PermissionAuthorizationRequest): string {
     case 'AccountAccess':
     case 'ChatAuthority':
     case 'StatementStoreAllowance':
+    case 'Calling':
     case 'CrossProductSignature':
       return request.tag;
   }

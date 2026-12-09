@@ -14,7 +14,7 @@ afterEach(() => {
 describe('the debug panel host', () => {
   it("As a dotli developer, I dock the debug panel and its room sits beside the sandbox checker's at the bottom edge, not over it", () => {
     // Given a frame on the page and the checker docked below it
-    const apply = vi.fn<(frame: HTMLIFrameElement, box: FrameBox) => void>();
+    const apply = vi.fn<(frame: HTMLElement, box: FrameBox) => void>();
     const layout = createProductFrameLayout({ apply });
     layout.attach(createFakeIframe());
     layout.setDockInset({ right: 0, bottom: 100 }, 'sandbox-checker');

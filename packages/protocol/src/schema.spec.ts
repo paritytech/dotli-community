@@ -273,6 +273,10 @@ const cases: Cases = {
     modeWrite: createRequestCase(storage.modeWrite, { request: siteKeyValue, responses: [ok(true), ok(false)] }),
     modeClear: createRequestCase(storage.modeClear, { request: siteKey, responses: [ok()] }),
     authClearIf: createRequestCase(storage.authClearIf, { request: siteKeyValue, responses: [ok(true), ok(false)] }),
+    authCompareExchange: createRequestCase(storage.authCompareExchange, {
+      request: { ...siteKey, expected: null, replacement: 'new session' },
+      responses: [ok(true), ok(false)],
+    }),
   },
   wallet: {
     read: createRequestCase(wallet.read, {
