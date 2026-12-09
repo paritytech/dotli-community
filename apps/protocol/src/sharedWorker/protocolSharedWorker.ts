@@ -14,6 +14,7 @@ import { createDotnsResolver } from '@dotli/resolver';
 import { createStackOfferReader } from '@dotli/storage';
 
 import { acceptWebRtcLends } from './acceptWebRtcLends.js';
+import { holdLifetimeLock } from './holdLifetimeLock.js';
 import { parseWorkerNetwork } from './parseWorkerNetwork.js';
 import { SHARED_WORKER_MODE } from '../kit/sharedWorkerMode.js';
 import { startProtocolWorker } from './startProtocolWorker.js';
@@ -37,6 +38,9 @@ if (network.success) {
 byteMeter.install();
 
 const stackReader = createStackOfferReader();
+
+// A tab waits on this lock to learn that the worker is gone, even when it died without ending the tab's status.
+holdLifetimeLock({ scope: self, locks: navigator.locks, createId: () => crypto.randomUUID() });
 
 // A worker has no `RTCPeerConnection`, so its light client dials WebRTC through a tab that lends its own. It hears lends
 // as long as the worker's global lives, so the `dispose` it returns goes unused. A tick is long enough for a running

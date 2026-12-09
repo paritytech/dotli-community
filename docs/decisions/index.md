@@ -57,6 +57,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [cap-how-often-readings-reach-state](cap-how-often-readings-reach-state.md): a page component caps how often a stream
   of input readings, from one or more sources, reaches its state, latest reading winning, and the question is where the
   cap lives when the rules ban hand-rolled timers and point at the task pool.
+- [client-notices-a-shared-context-died](client-notices-a-shared-context-died.md): clients link to one long-lived shared
+  context, such as a SharedWorker, that can die without a message, and the question is how a client notices.
 - [coordinator-keeps-asking-until-a-client-takes-a-role](coordinator-keeps-asking-until-a-client-takes-a-role.md): a
   long-lived context must keep asking its clients until one takes a role whose holder went silent, and the question is
   whether its own ticker, another module's heartbeat or delayed event-driven checks drive the asks, and which channel
@@ -64,11 +66,11 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [author-metadata-the-rfc-does-not-name](author-metadata-the-rfc-does-not-name.md): a product page adds a piece of the
   author's metadata the product-manifest RFC does not name, and the question is whether it is read while the product
   resolves or when the author card opens, and where it is kept.
-- [build-copy-of-signed-data-the-network-republishes](build-copy-of-signed-data-the-network-republishes.md): a
-  component starts from signed data the network re-publishes, such as a light client's descriptor, the build keeps a
-  copy that can go stale, the consumer refuses a stale part and the publisher's servers can be down, so the question is
-  where the start gets its data and when it fetches the live copy. A second question is what is checked before a
-  fetched copy is stored.
+- [build-copy-of-signed-data-the-network-republishes](build-copy-of-signed-data-the-network-republishes.md): a component
+  starts from signed data the network re-publishes, such as a light client's descriptor, the build keeps a copy that can
+  go stale, the consumer refuses a stale part and the publisher's servers can be down, so the question is where the
+  start gets its data and when it fetches the live copy. A second question is what is checked before a fetched copy is
+  stored.
 - [cleanup-rewrite-that-reads-no-better](cleanup-rewrite-that-reads-no-better.md): a simplification pass or a review fix
   finds a style or skill rule that matches the code's shape, or a rater lists it, and the rewrite it describes would
   read no better than the code it replaces, or would drop a guard that keeps idle work from running. Also how to correct
@@ -126,8 +128,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
 - [parameters-only-valid-together](parameters-only-valid-together.md): a function takes a nullable parameter and a
   second one, often a callback, used only when the first is set, so a caller without the first passes a stand-in.
 - [per-network-input-a-low-level-package-may-not-load](per-network-input-a-low-level-package-may-not-load.md): a
-  low-level package's component needs a per-network input at start, the config package's loader sits in an entry some
-  of its files may not import, and the app's entries that build its deps know the active network. A second question is
+  low-level package's component needs a per-network input at start, the config package's loader sits in an entry some of
+  its files may not import, and the app's entries that build its deps know the active network. A second question is
   whether a reader the entries build is bound to one network or takes it on each read.
 - [protocol-callbacks-serve-several-features](protocol-callbacks-serve-several-features.md): an external protocol's
   callbacks each serve a different feature.
@@ -138,12 +140,12 @@ The owner may change or remove any rule. A change here lands in the same commit 
   whether the read picks the check or each caller wraps its own source.
 - [shared-reader-whose-consumers-confirm-copies-differently](shared-reader-whose-consumers-confirm-copies-differently.md):
   one reader starts consumers from a stored signed copy and fetches a newer one behind, one consumer can confirm a copy
-  and the files it names while the other has only the reader's signature check, and the question is who decides when
-  the copy is stored, which starting copies carry a call that stores them and how the copy and its files are written.
-- [sibling-unit-hears-what-another-lets-go](sibling-unit-hears-what-another-lets-go.md): an entry file wires two
-  sibling units, one lets go of an item they share, such as a client's port, and the other must end the work that item
-  started, so the question is how it hears the let-go. It may be a callback the entry wires. It may be a subscription.
-  Or the outer factory may build it.
+  and the files it names while the other has only the reader's signature check, and the question is who decides when the
+  copy is stored, which starting copies carry a call that stores them and how the copy and its files are written.
+- [sibling-unit-hears-what-another-lets-go](sibling-unit-hears-what-another-lets-go.md): an entry file wires two sibling
+  units, one lets go of an item they share, such as a client's port, and the other must end the work that item started,
+  so the question is how it hears the let-go. It may be a callback the entry wires. It may be a subscription. Or the
+  outer factory may build it.
 - [start-input-the-network-fails-to-serve](start-input-the-network-fails-to-serve.md): a component that starts lazily
   needs a small input per item fetched from the network, it already turns a failed start fatal for the layer above to
   rebuild, and the question is whether a failed input fails the start, degrades it or halts one item.
@@ -182,9 +184,9 @@ The owner may change or remove any rule. A change here lands in the same commit 
   the contrast rule on text inside a decorative, `aria-hidden` background graphic.
 - [browser-state-the-test-runner-blocks](browser-state-the-test-runner-blocks.md): a functional spec needs a real
   browser state, such as a frozen tab, that the test runner's own per-context page setup blocks.
-- [by-hand-spec-kept-out-of-ci](by-hand-spec-kept-out-of-ci.md): a Playwright spec run by hand needs a special build
-  or live third-party network nodes, CI must not run it, and the question is where it lives and how much tooling and
-  build wiring it carries.
+- [by-hand-spec-kept-out-of-ci](by-hand-spec-kept-out-of-ci.md): a Playwright spec run by hand needs a special build or
+  live third-party network nodes, CI must not run it, and the question is where it lives and how much tooling and build
+  wiring it carries.
 - [check-scores-an-input-it-cannot-fully-read](check-scores-an-input-it-cannot-fully-read.md): a check that scores a
   measured value, such as text contrast, meets an input it cannot fully read, such as what shows through a translucent
   blurred layer, and the question is when it gives up and when it still scores.
