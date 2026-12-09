@@ -34,7 +34,9 @@ pool.
 | `requireBrokerLocalProvider`                                                                | A provider leased from the broker. |
 | `ChainHaltError`, `getHaltReason`, `RemoteChainHalt`, `createChainHaltedError`              | Chain halts.                       |
 | `createJsonRpcError`                                                                        | Every transport's error answer.    |
-| `loadProvider`                                                                              | Lazy loader of the light client.   |
+| `loadProvider`                                                                              | Lazy light client and its dialer.  |
+| `createRelayWebRtcDialer`, `RelayWebRtcDialer`, `WebRtcLender`                              | WebRTC through a lending tab.      |
+| `loadWebRtcLender`, `WebRtcLenderModule`                                                    | Lazy lender of a lend.             |
 
 ### `@dotli/chains/testing`
 
@@ -70,6 +72,23 @@ flowchart LR
   The start keeps a copy at one of these points:
   - once the start opened it
   - once it started again from it after a refusal, or a refresh checked its specs
+- **WebRTC dialer:** dials WebRTC direct peers for the light client over the browser's peer connection. One certificate
+  serves every connection, so its hash is known before a dial. A context hands the dialer to its light client, and one
+  that hands none dials no WebRTC peer. It loads with the light client, off the boot path. A caller can wait for its
+  certificate, which resolves with the hash, or with `null` once generating it failed. Once the certificate expired, the
+  dialer reports no certificate, as one that failed to generate, and dials no more peers.
+- **Relay dialer:** a light client with no peer connection, such as one in a worker, dials WebRTC through a tab that
+  lends its WebRTC dialer over a port. The relay holds at most one lender and dials nothing while it holds none. A new
+  lender replaces the old one, and the old lender's connections reset when it is replaced or released. The relay then
+  posts `end` on the old lender's port and leaves the port for the lender to close. Bytes cross the port as transferred
+  `ArrayBuffer`s. It touches no peer connection, so a worker imports it from the entry.
+- **Lender side:** the lending tab builds a lender, which builds its own WebRTC dialer and gives its caller the dialer's
+  certificate. The lender runs each call it hears on its port on that dialer, and posts each connection event back.
+  Calls and events of a connection the dialer no longer holds go nowhere. A dial it hears once its dialer has no
+  certificate resets, and the lender steps out of the lend, so the next tab lends. Stepping out, its caller's signal
+  firing, or hearing `end` from the relay, closes the port and every connection the dialer holds. The lend resolves on
+  `end` or as the lender steps out, and rejects with the signal's reason on an abort. It loads with its dialer through
+  `loadWebRtcLender`, so a tab that never lends loads neither.
 - **Gateway providers:** reconnect and replay subscriptions. They never import smoldot.
 - **Pool:** each lease is a consumer. A chain closes after its last lease, or at once when it halts. Watchers hear each
   change once the call that made it has returned, so one that asks the pool for a chain finds the pool settled.

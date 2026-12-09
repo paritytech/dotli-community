@@ -67,6 +67,34 @@ The page entry composes the source, which is grouped by runtime responsibility:
 - The worker runs smoldot and serves each tab port with its own transport and engine scope.
 - The worker beats each port. A port silent for too many beats is released, and its tab rebuilds the frame on thaw.
 - A fatal light client ends every port's status, then the worker closes.
+- The worker holds a Web Lock named for its own instance for as long as it lives, and tells each tab its name once it
+  holds it. The browser frees a dead worker's locks, so a tab that waits on the name learns the worker is gone, even
+  when it died without a word.
+- Each tab waits on that name. The grant fails the tab's frame as fatal, so the host rebuilds the frame, and the new
+  frame starts a fresh worker. A frame dropped this way frees its own locks, so it leaves the WebRTC election too.
+- One tab lends the worker its browser's WebRTC dialer. The tab whose iframe gets the election Web Lock makes the dialer
+  and hands the worker's relay a port of its own with the dialer's certificate hash. The lock's name carries the network
+  and the worker's build, since Web Locks are shared by the whole origin.
+- The lender holds a second lock for as long as it lends. The worker waits on it, and when it frees, the worker resets
+  every lent connection and drops the lend. The next tab in line then gets the election lock and lends.
+- The worker also drops the lend once it lets go of the port the lender handed it over on. It lets go of a port when the
+  heartbeat releases it or its tab closes it, and of every port when the worker stops. Whichever end comes first drops
+  the lend, and the other does nothing.
+- A tab whose stand fails, whose dialer has no certificate or whose lend ended frees the election lock, so the next tab
+  tries, and stands again after a wait. The wait starts at 5 s and doubles up to 5 min while attempts fail in a row,
+  with no limit on the attempts. Only the end of the tab's link to the worker takes it out of the election for good. A
+  tab whose page freezes withdraws from the election, since a frozen tab cannot lend, and stands again once its page
+  resumes.
+- The worker tells the lender on the lend's port whenever it drops a lend, such as one whose lock it cannot watch. The
+  lender then stops, closes the port and frees the election lock, so the next tab lends.
+- A suspended page never frees its locks, so the worker also probes its lender on the lender's tab port on each tick.
+  The lender answers from the message event, which runs even in a hidden page. A probe still unanswered at the next tick
+  drops the lend, and that tick asks another tab for a lend.
+- Once the worker held no lend for a whole tick, it asks the next tab it serves in turn on each tick, until a lend
+  arrives. A tab that holds the election lock with no lend may be suspended or slow, or may serve a worker that is gone.
+- An asked tab that waits for the election lock takes it by force and lends. Every other asked tab ignores the ask, so a
+  lost, late or repeated ask is harmless.
+- A tab whose election lock another tab takes stops its lend, frees its lender lock and stands again at once.
 
 **Trap:** the worker core may read only the fixed services config. The runtime network config never reaches a worker
 that serves every tab. Lint enforces it.
@@ -79,12 +107,15 @@ flowchart LR
     serving -- direct or gateway --> engine --> pool[chain pool]
     pool --> smoldot
     serving -- shared worker --> relay["relay, forwards over its own transport that opens toward the worker"]
+    serving -- shared worker --> election["WebRTC election, one tab by Web Lock"] --> lender["lender, the browser dialer"]
   end
   pool --> gateway[WSS gateway]
   relay -- port --> portServing
+  lender -- own port --> webRtcRelay
   subgraph worker[SharedWorker]
     portServing["transport per port, accepts the tab"] --> scope[engine scope per port] --> workerPool[chain pool]
     workerPool --> workerSmoldot[smoldot]
+    workerSmoldot -- dials WebRTC --> webRtcRelay["WebRTC relay, reset when the lender's lock frees, its port is let go or it goes silent"]
   end
 ```
 

@@ -42,8 +42,12 @@ const workerLifecycleTransitionMetric = defineCount<'error'>('protocol.worker_li
 
 /** A tab's port, as much of it as the worker uses. A `MessagePort` is one. */
 export type WorkerPort = {
-  /** Hears each message the tab posts on the port. Never throws. */
-  addEventListener(type: 'message', listener: (event: { readonly data: unknown }) => void): void;
+  /** Hears each message the tab posts on the port, until `options.signal` aborts. */
+  addEventListener(
+    type: 'message',
+    listener: (event: { readonly data: unknown }) => void,
+    options?: { signal?: AbortSignal },
+  ): void;
   /** Hears the tab's end of the port close, where the engine fires the event. Never throws. */
   addEventListener(type: 'close', listener: () => void): void;
   /** Stops hearing the tab's messages through `listener`. Never throws. */
@@ -155,6 +159,7 @@ type LifecycleEvent =
 type LifecycleEffect =
   | { kind: 'portConnected'; engine: 'syncing' | 'ready' | 'failed' }
   | { kind: 'portReleased' }
+  | { kind: 'portLetGo'; port: WorkerPort }
   | { kind: 'portClosed' }
   | { kind: 'releasedPortClosed' }
   | { kind: 'workerClosing'; ports: number }
@@ -196,6 +201,11 @@ type Params = {
   initialFailure: Error | null;
   /** Hears each change in whether every served tab asks for a pause. Never throws. */
   onEveryTabPausedChange: (paused: boolean) => void;
+  /**
+   * Hears each port the worker stops serving, once, as the heartbeat releases it, its tab closes it, or the worker
+   * disposes or closes. A throw is reported, and the rest of the let-go still runs.
+   */
+  onPortLetGo: (port: WorkerPort) => void;
 };
 
 /**
@@ -217,6 +227,7 @@ export function createWorkerLifecycle({
   timers = realTimers,
   initialFailure,
   onEveryTabPausedChange,
+  onPortLetGo,
 }: Params) {
   /** Serves the port, not yet heard, and hears its tab speak and its end close until it is shut. */
   const connectPort: HandlerOf<LifecycleMachine, LiveKind, 'portConnected'> = (
@@ -293,7 +304,7 @@ export function createWorkerLifecycle({
     { emitState, emitSideEffect, update },
   ) => {
     const ports = new Map<WorkerPort, ServedPort | ReleasedPort>();
-    const releasing: ServedPort[] = [];
+    const releasing: [WorkerPort, ServedPort][] = [];
     for (const [port, held] of state.ports) {
       switch (held.kind) {
         case 'released':
@@ -311,16 +322,17 @@ export function createWorkerLifecycle({
             break;
           }
           ports.set(port, { kind: 'released', stopListening: held.stopListening, spoke: false });
-          releasing.push(held);
+          releasing.push([port, held]);
           break;
         }
       }
     }
     emitState({ ...state, ports });
     // Each status ends with why, typed, before its transport goes, which posts nothing as it closes.
-    for (const served of releasing) {
+    for (const [port, served] of releasing) {
       const reason = new ProtocolPortReleasedError(PROTOCOL_APP_ERRORS.PORT_RELEASED);
       endServing(served, reason, emitSideEffect);
+      emitSideEffect({ kind: 'portLetGo', port });
       emitSideEffect({ kind: 'portReleased' });
     }
     if (releasing.length > 0) {
@@ -386,6 +398,7 @@ export function createWorkerLifecycle({
           emitSideEffect({ kind: 'portClosed' });
           update({ kind: 'portsChanged' });
           disposeServing(served, new Error(PROTOCOL_APP_ERRORS.PORT_CLOSED), emitSideEffect);
+          emitSideEffect({ kind: 'portLetGo', port });
           shutPort(port, served, emitSideEffect);
         },
         statusSinkAdded(served, { sink }, { emitState, update }) {
@@ -579,6 +592,9 @@ export function createWorkerLifecycle({
           break;
         case 'portReleased':
           report.log.event('Port released', { ports: countHeld(machine.state.get(), 'served') });
+          break;
+        case 'portLetGo':
+          onPortLetGo(effect.port);
           break;
         case 'portClosed':
           report.log.event('Port closed', { ports: countHeld(machine.state.get(), 'served') });
@@ -786,7 +802,7 @@ function listenToPort(port: WorkerPort, update: Transition<LifecycleMachine>['up
   }
 }
 
-/** Releases every served port with `reason` and closes every port, each through its own effects. */
+/** Releases every served port with `reason`, tells each one let go, and closes every port, each through its own effects. */
 function letGoOfEveryPort(
   ports: ReadonlyMap<WorkerPort, ServedPort | ReleasedPort>,
   reason: Error,
@@ -796,6 +812,7 @@ function letGoOfEveryPort(
     switch (held.kind) {
       case 'served':
         endServing(held, reason, emitSideEffect);
+        emitSideEffect({ kind: 'portLetGo', port });
         shutPort(port, held, emitSideEffect);
         break;
       case 'released':
