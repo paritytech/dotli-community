@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The tab that lends the SharedWorker its WebRTC dialer connects live WebRTC peers, and the next tab of the same app
-// does once it closes, freezes or stops running with no `freeze` event. Run by hand with `npm run test:webrtc`, since
+// does once it closes, freezes or stops running with no `freeze` event. Tabs whose SharedWorker dies rebuild their
+// protocol frames on a new worker, and one of them lends again. Run by hand with `npm run test:webrtc`, since
 // the peers the light client discovers come and go.
 // Tabs of every name share one SharedWorker, so a name no tab opened before loads through the light client the
 // remaining tab lends to.
 
 import { createServer } from 'node:net';
-import { expect, type Browser, type BrowserType, type Frame, type LaunchOptions } from '@playwright/test';
+import { expect, type Browser, type BrowserType, type Frame, type LaunchOptions, type Page } from '@playwright/test';
 import { DOMAIN, PORT, TIMEOUT_MS } from '../../../../tests/env.js';
 import { setupTest } from '../../../../tests/functional/helpers/context.js';
 import type { CacheSeed } from '../../../../tests/functional/fixtures/settings.js';
@@ -22,7 +23,7 @@ import {
   recordPeerConnections,
   type PeerConnectionView,
 } from '../../../../tests/functional/helpers/peerConnections.js';
-import { sharedWorkerIds } from '../../../../tests/functional/helpers/sharedWorkers.js';
+import { closeSharedWorkers, sharedWorkerIds } from '../../../../tests/functional/helpers/sharedWorkers.js';
 import { test } from '../../../../tests/functional/helpers/sharedModeReset.js';
 
 declare global {
@@ -120,6 +121,31 @@ async function waitForBytesToGrow(frame: Frame, tab: string): Promise<void> {
       timeout: TIMEOUT_MS,
     })
     .toBeGreaterThan(start);
+}
+
+/** The protocol frame `page` builds in place of `old`, which the host builds anew once `old` fails. */
+function waitForRebuiltProtocolFrame(page: Page, old: Frame): Promise<Frame> {
+  return page.waitForEvent('framenavigated', {
+    predicate: frame => frame !== old && isProtocolFrameUrl(frame.url()),
+    timeout: TIMEOUT_MS,
+  });
+}
+
+/** Waits until one of `frames` has a connection that is up and has received bytes, and returns that frame. */
+async function waitForLender(frames: readonly Frame[]): Promise<Frame> {
+  let lender: Frame | undefined;
+  await expect(async () => {
+    for (const frame of frames) {
+      if ((await readPeerConnections(frame)).some(isCarryingData)) {
+        lender = frame;
+      }
+    }
+    expect(lender, 'no tab connected a WebRTC peer that sent it bytes').toBeDefined();
+  }).toPass({ timeout: TIMEOUT_MS * 2 });
+  if (lender === undefined) {
+    throw new Error('the wait for a lending tab passed with no lending tab');
+  }
+  return lender;
 }
 
 // The app holds no chain, so the network panel draws no blocks for it. A connected peer keeps sending block
@@ -266,5 +292,53 @@ test('As a user whose tab that lends my light client its WebRTC dialer stops run
     expect(await firstProtocol.evaluate(() => globalThis.__dotliFreezes)).toBe(0);
   } finally {
     await suspendable.close();
+  }
+});
+
+test('As a user whose SharedWorker dies with no word to my tabs, as devtools ends it, my tabs start a new one with no new tab, one of them connects peers that keep sending data and the light client still opens a new app', async ({
+  browser,
+}) => {
+  // Given: the first tab lends its dialer and its peers send data, and a second tab of the same app has no peer yet
+  const { context, page: first } = await setupTest(browser, {
+    backend: 'smoldot-shared-worker',
+    cacheSeed: CACHES_OFF,
+  });
+  try {
+    await recordPeerConnections(context);
+    await first.goto(APP_URL);
+    await waitForRenderedSandbox(first, TIMEOUT_MS * 3);
+    const firstProtocol = await waitForFrame(first, isProtocolFrameUrl, TIMEOUT_MS);
+    await waitForPeerData(firstProtocol, 'the lending tab');
+    const second = await context.newPage();
+    await second.goto(APP_URL);
+    await waitForRenderedSandbox(second, TIMEOUT_MS);
+    const secondProtocol = await waitForFrame(second, isProtocolFrameUrl, TIMEOUT_MS);
+    expect(await readPeerConnections(secondProtocol)).toEqual([]);
+    const workers = await sharedWorkerIds(browser);
+    expect(workers).toHaveLength(1);
+    const firstRebuilt = waitForRebuiltProtocolFrame(first, firstProtocol);
+    const secondRebuilt = waitForRebuiltProtocolFrame(second, secondProtocol);
+
+    // When: devtools closes the SharedWorker
+    await closeSharedWorkers(browser, workers);
+
+    // Then: both tabs rebuild their protocol frames on a new worker, and one of them lends again
+    const rebuilt = await Promise.all([firstRebuilt, secondRebuilt]);
+    const lender = await waitForLender(rebuilt);
+    await waitForBytesToGrow(lender, 'the tab that lends again');
+    const now = await sharedWorkerIds(browser);
+    expect(now).toHaveLength(1);
+    expect(now).not.toEqual(workers);
+
+    // When: the tab that does not lend opens another name
+    const other = lender === rebuilt[0] ? second : first;
+    await other.goto(FRESH_URL);
+
+    // Then
+    await waitForRenderedSandbox(other, TIMEOUT_MS * 3);
+    await expect(other.getByTestId('error-page-title')).toHaveCount(0);
+    expect(await sharedWorkerIds(browser)).toEqual(now);
+  } finally {
+    await context.close();
   }
 });

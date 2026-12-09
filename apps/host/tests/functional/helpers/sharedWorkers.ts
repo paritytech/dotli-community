@@ -13,3 +13,19 @@ export async function sharedWorkerIds(browser: Browser): Promise<string[]> {
     await cdp.detach();
   }
 }
+
+/**
+ * Closes the SharedWorkers with `ids` as devtools does, which ends each one with no message to its tabs.
+ *
+ * Rejects when the browser cannot close one of them.
+ */
+export async function closeSharedWorkers(browser: Browser, ids: readonly string[]): Promise<void> {
+  const cdp = await browser.newBrowserCDPSession();
+  try {
+    for (const targetId of ids) {
+      await cdp.send('Target.closeTarget', { targetId });
+    }
+  } finally {
+    await cdp.detach();
+  }
+}
