@@ -59,6 +59,7 @@ import { servePoolControl } from './engine/servePoolControl.js';
 import { shareNetBytes } from './telemetry/shareNetBytes.js';
 import { SHARED_WORKER_MODE } from './kit/sharedWorkerMode.js';
 import { toLightClientDb } from './lightClient/toLightClientDb.js';
+import { watchWorkerLifetime } from './frame/watchWorkerLifetime.js';
 import { withRefusalReports } from './kit/withRefusalReports.js';
 // Imported, since Vite rewrites a `new URL` worker argument only inside `new SharedWorker(...)`, and the lend reads it too.
 import protocolWorkerUrl from './sharedWorker/protocolSharedWorker.ts?sharedworker&url';
@@ -240,6 +241,17 @@ async function initSharedWorkerMode(network: Network): Promise<void> {
   const worker = new SharedWorker(protocolWorkerUrl, {
     type: 'module',
     name: toWorkerName(network),
+  });
+  // Before the link starts the port, which holds every message until then, so the worker's lock name is never missed.
+  // A boot that already ended stays as it ended. The host drops this frame on a fatal end, which frees this page's
+  // locks, the WebRTC election's among them, and builds a frame with a fresh worker.
+  watchWorkerLifetime({
+    workerPort: worker.port,
+    locks: navigator.locks,
+    onWorkerGone() {
+      log.error(`${FRAME_LOG_TAG} SharedWorker is gone, signaling fatal`);
+      boot.fail(new ProtocolFatalError('The protocol SharedWorker is gone'));
+    },
   });
   const link = connectSharedWorker({
     worker,

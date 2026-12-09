@@ -5,14 +5,13 @@
 // browser frees a dead worker's locks, so a tab that waits on the name is granted it once the worker is gone, even when
 // the worker died without a word.
 
-import { createReporter, defineCount } from '@dotli/metrics';
+import { createReporter } from '@dotli/metrics';
 
 import { toWorkerLifetimeLock, type WorkerLifetimeLock } from '../kit/workerLifetimeLock.js';
+import { workerLifetimeLockMetric } from '../kit/workerLifetimeLockMetric.js';
 import { WORKER_LOG_TAG } from './workerLogTag.js';
 
 const report = createReporter({ flow: 'protocol' });
-
-const workerLifetimeLockMetric = defineCount<'error'>('protocol.worker_lifetime_lock');
 
 /** A tab's worker port, on which the worker names its lifetime lock. A `MessagePort` is one. */
 type TabPort = { postMessage(message: WorkerLifetimeLock): void };

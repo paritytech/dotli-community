@@ -70,6 +70,8 @@ The page entry composes the source, which is grouped by runtime responsibility:
 - The worker holds a Web Lock named for its own instance for as long as it lives, and tells each tab its name once it
   holds it. The browser frees a dead worker's locks, so a tab that waits on the name learns the worker is gone, even
   when it died without a word.
+- Each tab waits on that name. The grant fails the tab's frame as fatal, so the host rebuilds the frame, and the new
+  frame starts a fresh worker. A frame dropped this way frees its own locks, so it leaves the WebRTC election too.
 - One tab lends the worker its browser's WebRTC dialer. The tab whose iframe gets the election Web Lock makes the dialer
   and hands the worker's relay a port of its own with the dialer's certificate hash. The lock's name carries the network
   and the worker's build, since Web Locks are shared by the whole origin.
