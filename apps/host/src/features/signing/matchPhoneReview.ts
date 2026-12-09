@@ -131,6 +131,7 @@ export function matchPhoneReview(
     case 'ChatAuthority':
     case 'MainPurseChatPayment':
     case 'PreimageSubmit':
+    case 'Calling':
     case 'StatementStoreProductSign':
       return undefined;
   }
