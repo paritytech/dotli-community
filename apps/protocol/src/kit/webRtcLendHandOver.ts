@@ -1,9 +1,10 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// How a tab's protocol iframe hands the SharedWorker its WebRTC lend, and how the worker asks a tab for one. Both travel
-// on the tab's worker port beside the transport's byte frames, so only their `kind` tells them apart. Both ends ship in
-// one build, so neither has a version field and each reader trusts its shape.
+// How a tab's protocol iframe hands the SharedWorker its WebRTC lend, how the worker asks a tab for one, and how the
+// worker probes its lender, which answers. All travel on the tab's worker port beside the transport's byte frames, so
+// only their `kind` tells them apart. Both ends ship in one build, so none has a version field and each reader trusts
+// its shape.
 
 import type { WebRtcLender } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
@@ -13,6 +14,12 @@ const HAND_OVER_KIND = 'webrtc-lend';
 
 /** The tag that picks the worker's ask out of what else the tab's worker port carries. */
 const ASK_KIND = 'webrtc-lend-ask';
+
+/** The tag that picks the worker's probe of its lender out of what else the tab's worker port carries. */
+const PROBE_KIND = 'webrtc-lend-probe';
+
+/** The tag that picks the lender's answer to a probe out of what else the tab's worker port carries. */
+const PROBE_ANSWER_KIND = 'webrtc-lend-probe-answer';
 
 /** Names the lock a lender holds while its page lives. */
 const LENDER_LOCK_PREFIX = 'dotli-webrtc-lender';
@@ -44,6 +51,28 @@ export const WEBRTC_LEND_ASK: WebRtcLendAsk = { kind: ASK_KIND };
 /** Whether `data`, a message from the tab's worker port, is the worker's ask for a lend. */
 export function isWebRtcLendAsk(data: unknown): data is WebRtcLendAsk {
   return typeof data === 'object' && data !== null && 'kind' in data && data.kind === ASK_KIND;
+}
+
+/** The worker's probe of the tab that lends to it, posted on each tick while the lend holds. */
+export type WebRtcLendProbe = { kind: typeof PROBE_KIND };
+
+/** The one probe the worker posts. It carries nothing, since a lender answers each probe alike. */
+export const WEBRTC_LEND_PROBE: WebRtcLendProbe = { kind: PROBE_KIND };
+
+/** Whether `data`, a message from the tab's worker port, is the worker's probe of its lender. */
+export function isWebRtcLendProbe(data: unknown): data is WebRtcLendProbe {
+  return typeof data === 'object' && data !== null && 'kind' in data && data.kind === PROBE_KIND;
+}
+
+/** A lender's answer to the worker's probe, which tells the worker its page still runs. */
+export type WebRtcLendProbeAnswer = { kind: typeof PROBE_ANSWER_KIND };
+
+/** The one answer a lender posts. */
+export const WEBRTC_LEND_PROBE_ANSWER: WebRtcLendProbeAnswer = { kind: PROBE_ANSWER_KIND };
+
+/** Whether `data`, a message from a tab's worker port, is a lender's answer to a probe. */
+export function isWebRtcLendProbeAnswer(data: unknown): data is WebRtcLendProbeAnswer {
+  return typeof data === 'object' && data !== null && 'kind' in data && data.kind === PROBE_ANSWER_KIND;
 }
 
 /** The name of the Web Lock the lender `lenderId` holds until its page goes away. */

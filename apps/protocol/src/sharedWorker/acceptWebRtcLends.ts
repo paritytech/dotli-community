@@ -3,18 +3,23 @@
 
 // The worker's side of a WebRTC lend: it hears each tab's hand-over beside the tab's transport, lends the relay the
 // tab's dialer, and ends the lend once the lender's page goes away, which frees the lock the lender held, or once the
-// worker lets go of the port the tab handed it over on, whichever comes first. While it holds no lend, it asks the tabs
-// it serves, one in turn on each tick, to take the election by force and lend.
+// worker lets go of the port the tab handed it over on, whichever comes first. On each tick it probes its lender on the
+// tab's port, and ends the lend once a probe goes unanswered until the next tick, since a suspended page never frees
+// its lock. While it holds no lend, it asks the tabs it serves, one in turn on each tick, to take the election by force
+// and lend.
 
 import type { RelayWebRtcDialer } from '@dotli/chains';
 import { createReporter } from '@dotli/metrics';
 
 import {
   isWebRtcLendHandOver,
+  isWebRtcLendProbeAnswer,
   toLenderLockName,
   WEBRTC_LEND_ASK,
+  WEBRTC_LEND_PROBE,
   type WebRtcLendAsk,
   type WebRtcLendHandOver,
+  type WebRtcLendProbe,
 } from '../kit/webRtcLendHandOver.js';
 import { webRtcLendMetric } from '../kit/webRtcLendMetric.js';
 import type { Ticker } from '../telemetry/createIntervalTicker.js';
@@ -23,8 +28,11 @@ import { WORKER_LOG_TAG } from './workerLogTag.js';
 
 const report = createReporter({ flow: 'protocol' });
 
-/** A tab's worker port, on which the tab hands over its lend and the worker asks for one. A `MessagePort` is one. */
-type TabPort = WorkerPort & { postMessage(ask: WebRtcLendAsk): void };
+/**
+ * A tab's worker port, on which the tab hands over its lend and answers probes, and the worker asks for a lend and
+ * probes its lender. A `MessagePort` is one.
+ */
+type TabPort = WorkerPort & { postMessage(message: WebRtcLendAsk | WebRtcLendProbe): void };
 
 /** A tab that connects to the worker, with its port first. */
 type TabConnectEvent = { readonly ports: readonly TabPort[] };
@@ -39,20 +47,23 @@ type Params = {
   relay: Pick<RelayWebRtcDialer, 'lend'>;
   /** Grants the worker a lender's lock once the lender's page lets it go. */
   locks: Pick<LockManager, 'request'>;
-  /** Paces the asks for a lend. */
+  /** Paces the probes of the lender and the asks for a lend. */
   startTicker: Ticker;
 };
 
 /** A lend the relay may still hold, with the port its tab handed it over on. */
 type HeldLend = {
-  tabPort: WorkerPort;
+  tabPort: TabPort;
   release: () => boolean;
+  /** Whether the probe posted on the last tick still waits for the lender's answer. */
+  probed: boolean;
 };
 
 /**
  * Lends `relay` the dialer of each tab that hands one over, until that tab's page goes away, the worker lets go of the
- * tab's port, or another tab lends. On each tick of `startTicker` with no lend held since the tick before, asks the
- * next tab in turn for one. Throws what `startTicker` throws.
+ * tab's port, the lender leaves a probe unanswered from one tick of `startTicker` to the next, or another tab lends. On
+ * each tick with no lend held since the tick before, and on the tick that ends a silent lender's lend, asks the next tab
+ * in turn for one. Throws what `startTicker` throws.
  */
 export function acceptWebRtcLends({ scope, relay, locks, startTicker }: Params) {
   const stopHearing = new AbortController();
@@ -64,7 +75,7 @@ export function acceptWebRtcLends({ scope, relay, locks, startTicker }: Params) 
   const tabs = new Map<WorkerPort, () => void>();
 
   scope.addEventListener('connect', hearTab);
-  const stopTicker = startTicker(askForLend);
+  const stopTicker = startTicker(onTick);
 
   return { endLendOf, dispose };
 
@@ -98,12 +109,14 @@ export function acceptWebRtcLends({ scope, relay, locks, startTicker }: Params) 
     tabs.set(tabPort, () => {
       tabPort.postMessage(WEBRTC_LEND_ASK);
     });
-    // A tab's port also carries byte frames, so only a hand-over's `kind` is acted on.
+    // A tab's port also carries byte frames, so only a hand-over's or an answer's `kind` is acted on.
     tabPort.addEventListener(
       'message',
       ({ data }) => {
         if (isWebRtcLendHandOver(data)) {
           lend(tabPort, data);
+        } else if (isWebRtcLendProbeAnswer(data) && current?.tabPort === tabPort) {
+          current.probed = false;
         }
       },
       { signal: stopHearing.signal },
@@ -111,14 +124,38 @@ export function acceptWebRtcLends({ scope, relay, locks, startTicker }: Params) 
   }
 
   /**
-   * Asks the next tab in turn for a lend, unless a lend was held since the last tick. A just-chosen lender needs a moment
-   * to hand over, and an asked tab may ignore the ask, so each tick with no lend asks again.
+   * Probes the lender, or ends its lend and asks another tab once it left the last probe unanswered. With no lend held
+   * since the last tick, asks the next tab in turn. A just-chosen lender needs a moment to hand over, and an asked tab
+   * may ignore the ask, so each tick with no lend asks again.
    */
-  function askForLend(): void {
+  function onTick(): void {
     const held = heldSinceTick;
     heldSinceTick = current !== null;
-    const [next] = tabs;
-    if (held || next === undefined) {
+    if (current === null) {
+      if (!held) {
+        askNextTab(null);
+      }
+      return;
+    }
+    if (!current.probed) {
+      current.probed = true;
+      current.tabPort.postMessage(WEBRTC_LEND_PROBE);
+      return;
+    }
+    // A page that runs answers from the message event even while hidden, so a lender silent for a whole tick is
+    // suspended or stuck, and its lend is known dead.
+    const silent = current;
+    if (release(silent)) {
+      webRtcLendMetric.count({ outcome: 'ended', reason: 'lender_silent' });
+    }
+    askNextTab(silent.tabPort);
+  }
+
+  /** Asks the next tab in turn for a lend, passing over `skipped` while another tab is served. */
+  function askNextTab(skipped: WorkerPort | null): void {
+    const served = [...tabs];
+    const next = served.find(([tabPort]) => tabPort !== skipped) ?? served[0];
+    if (next === undefined) {
       return;
     }
     const [tabPort, ask] = next;
@@ -129,12 +166,12 @@ export function acceptWebRtcLends({ scope, relay, locks, startTicker }: Params) 
   }
 
   /** Lends the relay the dialer `tabPort` handed over, holds it as the current lend, and watches its lender's lock. */
-  function lend(tabPort: WorkerPort, { lenderId, port, certificateSha256 }: WebRtcLendHandOver): void {
+  function lend(tabPort: TabPort, { lenderId, port, certificateSha256 }: WebRtcLendHandOver): void {
     const { replaced, release: releaseLend } = relay.lend({
       port,
       certificateSha256: new Uint8Array(certificateSha256),
     });
-    const held: HeldLend = { tabPort, release: releaseLend };
+    const held: HeldLend = { tabPort, release: releaseLend, probed: false };
     current = held;
     heldSinceTick = true;
     if (replaced) {

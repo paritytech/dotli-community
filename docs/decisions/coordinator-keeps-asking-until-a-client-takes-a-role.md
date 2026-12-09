@@ -11,6 +11,10 @@ drives the asks:
 - events, such as the holder ending or a client joining, that schedule one delayed check and reschedule after each
   ignored ask
 
+A second question follows once the coordinator must also check that the holder is still alive: does the probe travel on
+the client's general link to the coordinator, or on the role's own dedicated channel, whose protocol another package
+owns?
+
 ## How to resolve
 
 1. Give the module that holds the role's state its own interval ticker.
@@ -20,9 +24,14 @@ drives the asks:
    quickly. The interval is a setting of the change, not part of the rule.
 4. Do not hang the asks on another module's heartbeat, and do not build an event-driven chain of delayed checks
    rescheduled after each ignored ask.
+5. When the holder's liveness must be checked too, run the probe from the same ticker. Send it, and its answer, as
+   `kind`-tagged control messages on the holder's general link to the coordinator, beside the asks, handled by the
+   coordinating module and the client's module that takes the role. An unanswered probe by the next tick ends the role.
+6. Do not put the probe into the role's dedicated channel as a message of its package's protocol with a clock passed in.
 
 The owner chose this without stating a reason. A ticker that checks the state on every tick keeps asking with no
-reschedule bookkeeping, and the module that owns the state owns its clock.
+reschedule bookkeeping, and the module that owns the state owns its clock. For the probe, the owner picked the option
+that keeps it with the module that owns the ticker and knows the holder, again without stating a reason.
 
 ## Example
 
@@ -36,6 +45,14 @@ function onTick(): void {
   if (heldSinceLastTick || clients.length === 0) return;
   askNext(); // the next client in turn
 }
+
+// probe on the holder's general link, beside the asks
+function probeHolder(): void {
+  if (holder === null) return;
+  if (holder.probePending) return endRole(holder); // unanswered since the last tick
+  holder.probePending = true;
+  holder.link.postMessage({ kind: 'probe' });
+}
 ```
 
 Not this:
@@ -47,6 +64,9 @@ pool.run(async () => {
   await delay(GRACE_MS);
   if (!held) askNextAndReschedule(); // event-driven, rescheduled after each ignored ask
 });
+
+// a probe inside the role's own channel protocol, with the app's clock passed into the package
+createRoleChannel({ port, clock, probeIntervalMs });
 ```
 
 ## Cases
@@ -55,6 +75,11 @@ pool.run(async () => {
   lend-holding module got its own interval ticker that asks the next tab in turn when no lender was held since the last
   tick, over the lifecycle module's 20 s heartbeat exposed per beat and over event-driven grace checks through the task
   pool. The owner asked for a shorter interval than the heartbeat's, around 10 s.
+  (docs/\_plans/webrtc-lend-steal-retry-design.md, branch lrubasze/webrtc-lender-tab, PR
+  paritytech/dotli-community#546)
+- The same SharedWorker probes the tab that lends it the WebRTC dialer every few seconds, and an unanswered probe by the
+  next tick ends the lend. Probe and answer went as tagged control messages on the tab's worker port, handled by the
+  worker's lend acceptor and the tab's election, over messages of the lend port's protocol in the chains package.
   (docs/\_plans/webrtc-lend-steal-retry-design.md, branch lrubasze/webrtc-lender-tab, PR
   paritytech/dotli-community#546)
 

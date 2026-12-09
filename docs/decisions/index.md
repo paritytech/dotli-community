@@ -59,7 +59,8 @@ The owner may change or remove any rule. A change here lands in the same commit 
   cap lives when the rules ban hand-rolled timers and point at the task pool.
 - [coordinator-keeps-asking-until-a-client-takes-a-role](coordinator-keeps-asking-until-a-client-takes-a-role.md): a
   long-lived context must keep asking its clients until one takes a role whose holder went silent, and the question is
-  whether its own ticker, another module's heartbeat or delayed event-driven checks drive the asks.
+  whether its own ticker, another module's heartbeat or delayed event-driven checks drive the asks, and which channel
+  carries its liveness probe of the holder.
 - [author-metadata-the-rfc-does-not-name](author-metadata-the-rfc-does-not-name.md): a product page adds a piece of the
   author's metadata the product-manifest RFC does not name, and the question is whether it is read while the product
   resolves or when the author card opens, and where it is kept.

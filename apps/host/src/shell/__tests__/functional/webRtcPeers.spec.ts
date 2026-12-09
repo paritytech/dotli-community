@@ -248,11 +248,11 @@ test('As a user whose tab that lends my light client its WebRTC dialer stops run
     await lender.send('Debugger.pause');
     await paused;
 
-    // Then: the worker drops the silent tab after its silence limit and asks the second tab to steal the lend
+    // Then: the worker ends the lend of the tab that leaves its probe unanswered, and asks the second tab to steal it
     await expect
       .poll(async () => (await readPeerConnections(secondProtocol)).length, {
         message: 'the second tab never dialed a WebRTC peer while the lending tab stood still',
-        timeout: TIMEOUT_MS * 3,
+        timeout: TIMEOUT_MS,
       })
       .toBeGreaterThan(0);
     await waitForPeerData(secondProtocol, 'the tab that took the lend');

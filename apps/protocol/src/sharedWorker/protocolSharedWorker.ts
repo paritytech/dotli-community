@@ -39,14 +39,14 @@ byteMeter.install();
 const stackReader = createStackOfferReader();
 
 // A worker has no `RTCPeerConnection`, so its light client dials WebRTC through a tab that lends its own. It hears lends
-// as long as the worker's global lives, so the `dispose` it returns goes unused. A tick is long enough for a tab just
-// asked to hand over its lend before the next tick asks again.
+// as long as the worker's global lives, so the `dispose` it returns goes unused. A tick is long enough for a running
+// lender to answer a probe, and two ticks with no lend are long enough for a tab just asked to hand over its lend.
 const webRtcRelay = createRelayWebRtcDialer();
 const webRtcLends = acceptWebRtcLends({
   scope: self,
   relay: webRtcRelay,
   locks: navigator.locks,
-  startTicker: createIntervalTicker(10_000),
+  startTicker: createIntervalTicker(5_000),
 });
 
 // The worker lives as long as its global, so the `dispose` it returns goes unused.

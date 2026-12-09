@@ -8,10 +8,13 @@ import { createDeferred } from '@dotli/shared';
 import { createManualTimers } from '@dotli/shared/testing';
 
 import {
+  isWebRtcLendProbeAnswer,
   toElectionLockName,
   toLenderLockName,
   WEBRTC_LEND_ASK,
+  WEBRTC_LEND_PROBE,
   type WebRtcLendHandOver,
+  type WebRtcLendProbeAnswer,
 } from '../kit/webRtcLendHandOver.js';
 import type { WorkerEnd } from './watchWorkerStatus.js';
 import { lendWebRtcToWorker } from './lendWebRtcToWorker.js';
@@ -58,6 +61,32 @@ describe('lendWebRtcToWorker', () => {
     // Then its lend was withdrawn, and the next tab can be elected
     expect(tab.lends.map(lend => lend.withdrawn)).toEqual([true]);
     expect(tab.locks.held()).toEqual([]);
+  });
+
+  it("As a tab elected lender, I answer the worker's probe from its message, at once", async () => {
+    // Given a tab that lends
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+
+    // When the worker probes it
+    tab.probe();
+
+    // Then it answered before any task or timer ran
+    expect(tab.answers).toBe(1);
+  });
+
+  it('As a tab whose lend the worker ended, I answer no probe while I wait to stand again', async () => {
+    // Given a tab whose lend the worker ended
+    const tab = startTab({ certificateSha256: new Uint8Array([1]) });
+    await tab.posted;
+    tab.endLend();
+    await flushTasks();
+
+    // When the worker probes it
+    tab.probe();
+
+    // Then it did not answer
+    expect(tab.answers).toBe(0);
   });
 
   it('As a tab elected lender whose lend the worker ends, I free both locks so the next tab can lend, and lend again after 5 s', async () => {
@@ -511,6 +540,7 @@ function startTab({
   const linkEnds = new Set<(end: WorkerEnd) => void>();
   let loads = 0;
   let lenders = 0;
+  let answers = 0;
 
   const lenderModule: LenderModule = {
     createWebRtcLender: () => {
@@ -556,7 +586,12 @@ function startTab({
   const done = lendWebRtcToWorker({
     locks: locks.manager,
     workerPort: {
-      postMessage: (handOver: WebRtcLendHandOver, transfer: Transferable[]) => {
+      postMessage: (message: WebRtcLendHandOver | WebRtcLendProbeAnswer, transfer: Transferable[] = []) => {
+        if (isWebRtcLendProbeAnswer(message)) {
+          answers += 1;
+          return;
+        }
+        const handOver = message;
         const post = { handOver, transfer, heldLocks: locks.held() };
         waitForPost(posts.length).resolve(post);
         posts.push(post);
@@ -609,6 +644,10 @@ function startTab({
     get lenders() {
       return lenders;
     },
+    /** How many probes the tab answered. */
+    get answers() {
+      return answers;
+    },
     /** How many times the tab loaded its lender. */
     get loads() {
       return loads;
@@ -649,6 +688,10 @@ function startTab({
     /** Posts the worker's ask for a lend on the tab's worker port. */
     ask() {
       workerMessages.dispatchEvent(new MessageEvent('message', { data: WEBRTC_LEND_ASK }));
+    },
+    /** Posts the worker's probe of its lender on the tab's worker port. */
+    probe() {
+      workerMessages.dispatchEvent(new MessageEvent('message', { data: WEBRTC_LEND_PROBE }));
     },
   };
 

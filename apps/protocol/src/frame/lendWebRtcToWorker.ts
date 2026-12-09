@@ -6,8 +6,8 @@
 // ends the lend. A stand that ends any other way than with the link stands again after a wait, which grows while its
 // attempts fail in a row. A tab whose page freezes withdraws from the election and stands again once its page resumes.
 // A tab that waits for the lock as the worker asks for a lend takes the lock by force, and a tab whose lock is taken so
-// stands again at the back of the queue. A tab makes its lender, and with it its dialer, only once it holds the lock, so
-// a tab that never lends never pays for a certificate.
+// stands again at the back of the queue. While it lends, a tab answers each of the worker's probes. A tab makes its
+// lender, and with it its dialer, only once it holds the lock, so a tab that never lends never pays for a certificate.
 
 import type { WebRtcLenderModule } from '@dotli/chains';
 import type { Network } from '@dotli/config/fixed';
@@ -24,9 +24,12 @@ import {
 import { FRAME_LOG_TAG } from '../kit/frameLogTag.js';
 import {
   isWebRtcLendAsk,
+  isWebRtcLendProbe,
   toElectionLockName,
   toLenderLockName,
+  WEBRTC_LEND_PROBE_ANSWER,
   type WebRtcLendHandOver,
+  type WebRtcLendProbeAnswer,
 } from '../kit/webRtcLendHandOver.js';
 import { webRtcLendMetric } from '../kit/webRtcLendMetric.js';
 import type { WorkerStatus } from './watchWorkerStatus.js';
@@ -75,9 +78,13 @@ type StandParams = {
 
 type Params = {
   locks: Pick<LockManager, 'request'>;
-  /** The tab's port to the worker, which the hand-over travels on and the worker's ask comes in on. */
+  /**
+   * The tab's port to the worker, which the hand-over and the answers to probes travel on, and the worker's ask and
+   * probes come in on.
+   */
   workerPort: {
     postMessage(handOver: WebRtcLendHandOver, transfer: Transferable[]): void;
+    postMessage(answer: WebRtcLendProbeAnswer): void;
     addEventListener(
       type: 'message',
       listener: (event: MessageEvent<unknown>) => void,
@@ -108,7 +115,7 @@ type Params = {
  * A tab whose page freezes withdraws, whether it waits for the lock, waits to try again, makes its lender or lends, and
  * stands again at once with a new lender once its page resumes. A tab that waits for the lock as the worker asks for a
  * lend takes the lock by force, and a tab whose lock another tab takes stops its lend and stands again at once at the
- * back of the queue.
+ * back of the queue. While it lends, the tab answers each of the worker's probes at once.
  *
  * Resolves once the link ends and the tab's stand has ended. Every failed attempt is reported.
  */
@@ -423,8 +430,24 @@ export async function lendWebRtcToWorker({
         certificateSha256: certificateSha256.slice().buffer,
         port: port2,
       };
+      // A hidden page runs its timers about once a minute but handles a message at once, so the answer comes from the
+      // probe's own event.
+      const lending = new AbortController();
+      workerPort.addEventListener(
+        'message',
+        ({ data }) => {
+          if (isWebRtcLendProbe(data)) {
+            workerPort.postMessage(WEBRTC_LEND_PROBE_ANSWER);
+          }
+        },
+        { signal: AbortSignal.any([signal, lending.signal]) },
+      );
       workerPort.postMessage(handOver, [port2, handOver.certificateSha256]);
-      await lender.lend(port1, { signal });
+      try {
+        await lender.lend(port1, { signal });
+      } finally {
+        lending.abort();
+      }
       return true;
     });
   }

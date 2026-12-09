@@ -6,7 +6,13 @@ import type { WebRtcLender } from '@dotli/chains';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 import { createDeferred } from '@dotli/shared';
 
-import { isWebRtcLendAsk, toLenderLockName, type WebRtcLendHandOver } from '../kit/webRtcLendHandOver.js';
+import {
+  isWebRtcLendAsk,
+  isWebRtcLendProbe,
+  toLenderLockName,
+  WEBRTC_LEND_PROBE_ANSWER,
+  type WebRtcLendHandOver,
+} from '../kit/webRtcLendHandOver.js';
 import { createTestTicker } from '../telemetry/createIntervalTicker.fake.js';
 import { acceptWebRtcLends } from './acceptWebRtcLends.js';
 
@@ -223,6 +229,76 @@ describe('acceptWebRtcLends', () => {
     expect(worker.asks).toEqual(['b@1', 'b@2']);
   });
 
+  it('As a SharedWorker, I probe my lender on each tick and keep its lend while it answers', () => {
+    // Given a tab that lends
+    const worker = startWorker();
+    const tab = worker.connect('a');
+    tab.post(handOver('a'));
+
+    // When three ticks pass, and the tab answers each probe before the next tick
+    for (let tick = 0; tick < 3; tick += 1) {
+      worker.tick();
+      tab.post(WEBRTC_LEND_PROBE_ANSWER);
+    }
+
+    // Then each tick probed the lender, and the lend holds
+    expect(worker.probes).toEqual(['a@1', 'a@2', 'a@3']);
+    expect(worker.calls).toEqual([{ kind: 'lend', certificateSha256: [] }]);
+  });
+
+  it('As a SharedWorker whose lender leaves a probe unanswered until the next tick, I end its lend and ask another tab on that tick', () => {
+    // Given a tab that lends, and another tab that lends nothing
+    const worker = startWorker();
+    worker.connect('a').post(handOver('a'));
+    worker.connect('b');
+
+    // When a tick probes the lender, which never answers, and the next tick passes
+    worker.tick();
+    worker.tick();
+
+    // Then the lend ended as its lender went silent, and the other tab was asked at once
+    expect(worker.calls).toEqual([
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'release', lend: 0 },
+    ]);
+    expect(worker.metrics.counted('webrtc.lend')).toEqual([
+      { outcome: 'started', reason: 'handed_over' },
+      { outcome: 'ended', reason: 'lender_silent' },
+    ]);
+    expect(worker.asks).toEqual(['b@2']);
+  });
+
+  it('As a SharedWorker whose only tab went silent as it lent, I ask that tab again', () => {
+    // Given the only tab, which lends
+    const worker = startWorker();
+    worker.connect('a').post(handOver('a'));
+
+    // When a tick probes it, which it never answers, and the next tick passes
+    worker.tick();
+    worker.tick();
+
+    // Then the silent tab was asked, since no other tab is served
+    expect(worker.asks).toEqual(['a@2']);
+  });
+
+  it('As a SharedWorker, I probe a new lender afresh, whatever the lender it replaced left unanswered', () => {
+    // Given a tab that lends and leaves a probe unanswered
+    const worker = startWorker();
+    worker.connect('a').post(handOver('a'));
+    worker.tick();
+
+    // When another tab lends, and the next tick passes
+    worker.connect('b').post(handOver('b'));
+    worker.tick();
+
+    // Then the new lender was probed and its lend holds
+    expect(worker.probes).toEqual(['a@1', 'b@2']);
+    expect(worker.calls).toEqual([
+      { kind: 'lend', certificateSha256: [] },
+      { kind: 'lend', certificateSha256: [] },
+    ]);
+  });
+
   it('As a dotli operator, I see a lender lock that cannot be watched reported and counted, and the lend released', async () => {
     // Given a worker whose lock requests fail
     const failure = new DOMException('denied', 'SecurityError');
@@ -256,6 +332,8 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
   const calls: RelayCall[] = [];
   /** Each ask, as the tab asked and the tick it was asked on. */
   const asks: string[] = [];
+  /** Each probe, as the tab probed and the tick it was probed on. */
+  const probes: string[] = [];
   const locks = createFakeLocks(lockFailure);
   const metrics = bindRecordingSentry({ onFinished: onTestFinished });
   const ticker = createTestTicker();
@@ -299,6 +377,7 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
   return {
     calls,
     asks,
+    probes,
     locks,
     metrics,
     dispose,
@@ -322,6 +401,9 @@ function startWorker({ lockFailure }: StartWorkerParams = {}) {
         postMessage: (data: unknown) => {
           if (isWebRtcLendAsk(data)) {
             asks.push(`${name}@${String(ticks)}`);
+          }
+          if (isWebRtcLendProbe(data)) {
+            probes.push(`${name}@${String(ticks)}`);
           }
         },
         start: () => undefined,
