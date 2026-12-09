@@ -82,6 +82,14 @@ The page entry composes the source, which is grouped by runtime responsibility:
   resumes.
 - The worker tells the lender on the lend's port whenever it drops a lend, such as one whose lock it cannot watch. The
   lender then stops, closes the port and frees the election lock, so the next tab lends.
+- A suspended page never frees its locks, so the worker also probes its lender on the lender's tab port on each tick.
+  The lender answers from the message event, which runs even in a hidden page. A probe still unanswered at the next tick
+  drops the lend, and that tick asks another tab for a lend.
+- Once the worker held no lend for a whole tick, it asks the next tab it serves in turn on each tick, until a lend
+  arrives. A tab that holds the election lock with no lend may be suspended or slow, or may serve a worker that is gone.
+- An asked tab that waits for the election lock takes it by force and lends. Every other asked tab ignores the ask, so a
+  lost, late or repeated ask is harmless.
+- A tab whose election lock another tab takes stops its lend, frees its lender lock and stands again at once.
 
 **Trap:** the worker core may read only the fixed services config. The runtime network config never reaches a worker
 that serves every tab. Lint enforces it.
@@ -102,7 +110,7 @@ flowchart LR
   subgraph worker[SharedWorker]
     portServing["transport per port, accepts the tab"] --> scope[engine scope per port] --> workerPool[chain pool]
     workerPool --> workerSmoldot[smoldot]
-    workerSmoldot -- dials WebRTC --> webRtcRelay["WebRTC relay, reset when the lender's lock frees or its port is let go"]
+    workerSmoldot -- dials WebRTC --> webRtcRelay["WebRTC relay, reset when the lender's lock frees, its port is let go or it goes silent"]
   end
 ```
 
