@@ -34,8 +34,8 @@
     "@dotli/stores-solid": "*",
     "@dotli/truapi-debug": "*",
     "@dotli/ui": "*",
-    "@solidjs/web": "2.0.4",
+    "@solidjs/web": "2.0.5",
     "nanostores": "1.5.5",
-    "solid-js": "2.0.4"
+    "solid-js": "2.0.5"
   }
 }

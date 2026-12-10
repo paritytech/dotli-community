@@ -34,9 +34,9 @@
     "@dotli/shared": "*",
     "@dotli/stores-solid": "*",
     "@floating-ui/dom": "1.8.0",
-    "@fontsource-variable/geist": "5.3.0",
-    "@solidjs/web": "2.0.4",
+    "@fontsource-variable/geist": "5.3.1",
+    "@solidjs/web": "2.0.5",
     "nanostores": "1.5.5",
-    "solid-js": "2.0.4"
+    "solid-js": "2.0.5"
   }
 }
