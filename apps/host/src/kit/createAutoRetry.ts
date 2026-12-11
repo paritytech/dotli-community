@@ -1,78 +1,39 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The tab's one automatic reload per app for a short-lived load failure: the claim, the screen that says so, the wait
-// and the reload.
+// The tab's one automatic reload per app for a short-lived load failure, until that app reaches the screen, and the
+// screen that says so.
 
-import { pageSessionStorage, realTimers, type Timers } from '@dotli/shared';
-import { createStoredAtom, type PersistentAtomParams } from '@dotli/stores-persistent';
+import { pageSessionStorage } from '@dotli/shared';
 import { showError } from '@dotli/ui';
-import { markAndReload, type Continuation } from './createContinuation.js';
+import { createClaimedReload, type ClaimedReloadParams } from './createClaimedReload.js';
 
-type Params = {
-  /** Where the claim is kept. Its reads and writes never throw. */
-  store: PersistentAtomParams<string>['storage'];
-  /** The timers the wait runs on. The page's own by default. */
-  timers?: Pick<Timers, 'setTimeout'>;
+type Params = Pick<ClaimedReloadParams, 'store' | 'timers' | 'reload'> & {
   /** Shows the screen that says the page reloads to try again. The page's error screen by default. */
   show?: () => void;
-  /** Records the reason and reloads the page. The page's own reload by default. */
-  reload?: (reason: Continuation) => void;
 };
 
-const KEY = 'dotli:auto-retry';
-
-/** Long enough for the user to read the screen that says the page reloads to try again. */
-const DELAY_MS = 1_000;
-
 /** Builds the automatic retry over `store`. */
-export function createAutoRetry({
-  store,
-  timers = realTimers,
-  show = showTryingAgain,
-  reload = markAndReload,
-}: Params) {
-  const claim = createStoredAtom({
-    key: KEY,
-    storage: store,
-    // No app has claimed the retry.
-    initial: '',
-    decode: raw => raw,
-    encode: claimed => claimed,
+export function createAutoRetry({ store, timers, show = showTryingAgain, reload }: Params) {
+  const claimedReload = createClaimedReload({
+    key: 'dotli:auto-retry',
+    store,
+    reason: 'auto_retry',
+    show,
+    timers,
+    reload,
   });
-
-  function start(label: string): boolean {
-    if (claim.get() === label) {
-      return false;
-    }
-    claim.set(label);
-    // A storage that drops the write leaves the claim as it was, so a tab that cannot remember it never reloads in a loop.
-    if (claim.get() !== label) {
-      return false;
-    }
-    show();
-    timers.setTimeout(() => {
-      reload('auto_retry');
-    }, DELAY_MS);
-    return true;
-  }
-
-  function settle(label: string): void {
-    if (claim.get() === label) {
-      claim.set('');
-    }
-  }
 
   return {
     /**
-     * Claims the tab's one automatic retry of the app `label` and, when the claim holds, shows the screen that says so
-     * and reloads the page about a second later. True when the claim holds. An app whose claim is not yet settled, or
-     * a tab that cannot store the claim, gets false and nothing shown. Throws what showing the screen throws, before
-     * the reload is set.
+     * Claims the tab's one automatic retry of the app with the given label and, when the claim holds, shows the screen
+     * that says so and reloads the page about a second later. True when the claim holds. An app whose claim is not yet
+     * settled, or a tab that cannot store the claim, gets false and nothing shown. Throws what showing the screen
+     * throws, before the reload is set.
      */
-    start,
-    /** Releases the claim when it is the app `label`'s, so its next failure may retry once again. Never throws. */
-    settle,
+    start: claimedReload.start,
+    /** Releases the claim when it is the given app's, so its next failure may retry once again. */
+    settle: claimedReload.release,
   };
 }
 
