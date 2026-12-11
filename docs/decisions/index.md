@@ -80,6 +80,10 @@ The owner may change or remove any rule. A change here lands in the same commit 
   or report one more value from the same events.
 - [fact-about-each-network](fact-about-each-network.md): UI depends on a fact about the network the visitor picked, such
   as whether its tokens have value, and the network table holds no field for it.
+- [failure-kind-holds-causes-handled-differently](failure-kind-holds-causes-handled-differently.md): one kind a
+  classifier sorts failures into turns out to hold two causes that need different handling, such as only one getting an
+  automatic reload, and the question is whether that cause gets a kind of its own or the difference rides a field or the
+  original error.
 - [grouping-source-into-folders](grouping-source-into-folders.md): an app's source gets folders, and the question is how
   much structure, or files that serve one feature sit in a top-level folder filed by kind, or a helper's only caller
   moves to another feature, or several features come to read through a helper built on a low feature's infrastructure.

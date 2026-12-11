@@ -14,6 +14,7 @@ export type Recovery = 'switch-backend' | 'reload' | 'landing';
 /** Stable identity for a classified failure, independent of its copy. */
 export type ErrorKind =
   | 'protocol-fatal'
+  | 'protocol-fetch-failed'
   | 'protocol-init-failed'
   | 'protocol-version-mismatch'
   | 'worker-init-timeout'
@@ -102,6 +103,12 @@ const CLASSIFIERS: readonly ((failure: Failure) => ClassifiedError | null)[] = [
           message: HOST_ERRORS.PROTOCOL_UPDATED,
           recovery: 'reload',
         }
+      : null,
+  // The protocol frame failed on a fetch, which a reload usually cures. Told apart from the config and code faults that
+  // share its error class.
+  ({ error, message }) =>
+    error instanceof ProtocolFatalError && isNetworkFailure(message)
+      ? { kind: 'protocol-fetch-failed', message: HOST_ERRORS.FATAL_PANIC, recovery: 'switch-backend' }
       : null,
   ({ error }) =>
     error instanceof ProtocolFatalError
@@ -204,6 +211,11 @@ export function isFromNewerRelease(description: ErrorDescription): boolean {
   return description.kind === 'protocol-version-mismatch';
 }
 
+/** True for a failure that a reload of the page usually cures. */
+export function isShortLived(description: ErrorDescription): boolean {
+  return description.kind === 'worker-init-timeout' || description.kind === 'protocol-fetch-failed';
+}
+
 function classifyError(failure: Failure): ClassifiedError {
   for (const classify of CLASSIFIERS) {
     const described = classify(failure);
@@ -212,6 +224,11 @@ function classifyError(failure: Failure): ClassifiedError {
     }
   }
   return { kind: 'unknown', message: failure.message, recovery: 'switch-backend' };
+}
+
+// The markers the browsers and the loaders put on a failed fetch, whatever chain or file it was for.
+function isNetworkFailure(message: string): boolean {
+  return ['Network error', 'Failed to fetch', 'Load failed', 'failed to load'].some(marker => message.includes(marker));
 }
 
 function isTimedOut(message: string): boolean {
