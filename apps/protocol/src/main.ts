@@ -32,6 +32,7 @@ import {
   getBackendOfFrameMode,
   createWireReport,
   isSharedAuthOriginAllowed,
+  PROTOCOL_ERRORS,
   ProtocolFatalError,
   ProtocolInitFailedError,
   protocolSchema,
@@ -81,7 +82,7 @@ window.addEventListener('vite:preloadError', event => {
   log.error(`${FRAME_LOG_TAG} Asset failed to load`, payload);
   // The browser's message names the chunk. Only Safari omits it.
   const message = payload === undefined ? 'no detail from the loader' : serializeError(payload);
-  boot.fail(new ProtocolFatalError(`Protocol iframe asset failed to load: ${message}`, { cause: payload }));
+  boot.fail(new ProtocolFatalError(`${PROTOCOL_ERRORS.FRAME_ASSET_FAILED}: ${message}`, { cause: payload }));
 });
 
 initSentry('protocol');

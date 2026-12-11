@@ -80,6 +80,10 @@ The owner may change or remove any rule. A change here lands in the same commit 
   or report one more value from the same events.
 - [fact-about-each-network](fact-about-each-network.md): UI depends on a fact about the network the visitor picked, such
   as whether its tokens have value, and the network table holds no field for it.
+- [failure-kind-holds-causes-handled-differently](failure-kind-holds-causes-handled-differently.md): one kind a
+  classifier sorts failures into turns out to hold two causes that need different handling, such as only one getting an
+  automatic reload, and the question is whether that cause gets a kind of its own or the difference rides a field or the
+  original error.
 - [grouping-source-into-folders](grouping-source-into-folders.md): an app's source gets folders, and the question is how
   much structure, or files that serve one feature sit in a top-level folder filed by kind, or a helper's only caller
   moves to another feature, or several features come to read through a helper built on a low feature's infrastructure.
@@ -94,6 +98,9 @@ The owner may change or remove any rule. A change here lands in the same commit 
   joins a signal an existing flow already turns into an outcome, such as a failure screen, and the question is whether
   it gets a module of its own or a state of its own, where its action runs, and where a choice that needs a call with a
   side effect, such as a one-time claim, is made.
+- [page-reloads-itself-once-for-a-failure](page-reloads-itself-once-for-a-failure.md): a page reloads itself
+  automatically when loading an item fails in a way a reload usually cures, and the question is how it avoids a reload
+  loop and when the memory of the reload ends.
 - [page-wide-behaviour-on-an-island-page](page-wide-behaviour-on-an-island-page.md): an Astro page of static markup and
   islands needs a DOM behaviour that spans the whole page, and the question is whether the entry module, an island or a
   page `<script>` starts it.

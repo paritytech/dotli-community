@@ -92,4 +92,7 @@ onFailure(error) {
   about a second so the user sees the reloading message. (docs/_plans/mismatch-reload-design.md,
   docs/_reviews/mismatch-reload-review.md finding M1)
 
+Related: [page-reloads-itself-once-for-a-failure](page-reloads-itself-once-for-a-failure.md) keys and clears the claim
+of an automatic reload for a short-lived failure.
+
 Status: active

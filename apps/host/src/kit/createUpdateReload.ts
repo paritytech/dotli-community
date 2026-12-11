@@ -1,62 +1,38 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The tab's one reload per build for a newer release: the claim, the screen that says so, the wait and the reload.
+// The tab's one reload per build for a newer release, and the screen that says so.
 
-import { pageSessionStorage, realTimers, type Timers } from '@dotli/shared';
-import { createStoredAtom, type PersistentAtomParams } from '@dotli/stores-persistent';
+import { pageSessionStorage } from '@dotli/shared';
 import { showError } from '@dotli/ui';
-import { markAndReload, type Continuation } from './createContinuation.js';
+import { createClaimedReload, type ClaimedReloadParams } from './createClaimedReload.js';
 
-type Params = {
-  /** Where the claim is kept. Its reads and writes never throw. */
-  store: PersistentAtomParams<string>['storage'];
+type Params = Pick<ClaimedReloadParams, 'store' | 'timers' | 'reload'> & {
   /** The build that claims the reload. This page's build by default, one fixed id without a commit. */
   build?: string;
-  /** The timers the wait runs on. The page's own by default. */
-  timers?: Pick<Timers, 'setTimeout'>;
   /** Shows the screen that says the page reloads for an update. The page's error screen by default. */
   show?: () => void;
-  /** Records the reason and reloads the page. The page's own reload by default. */
-  reload?: (reason: Continuation) => void;
 };
-
-const KEY = 'dotli:update-reload';
-
-/** Long enough for the user to read the screen that says the page reloads for an update. */
-const DELAY_MS = 1_000;
 
 /** Builds the update reload over `store`. */
 export function createUpdateReload({
   store,
   build = import.meta.env.VITE_COMMIT_SHA ?? 'dev',
-  timers = realTimers,
+  timers,
   show = showUpdateLoading,
-  reload = markAndReload,
+  reload,
 }: Params) {
-  const claim = createStoredAtom({
-    key: KEY,
-    storage: store,
-    // No build has claimed the reload.
-    initial: '',
-    decode: raw => raw,
-    encode: claimed => claimed,
+  const claimedReload = createClaimedReload({
+    key: 'dotli:update-reload',
+    store,
+    reason: 'app_update',
+    show,
+    timers,
+    reload,
   });
 
   function start(): boolean {
-    if (claim.get() === build) {
-      return false;
-    }
-    claim.set(build);
-    // A storage that drops the write leaves the claim as it was, so a tab that cannot remember it never reloads in a loop.
-    if (claim.get() !== build) {
-      return false;
-    }
-    show();
-    timers.setTimeout(() => {
-      reload('app_update');
-    }, DELAY_MS);
-    return true;
+    return claimedReload.start(build);
   }
 
   return {

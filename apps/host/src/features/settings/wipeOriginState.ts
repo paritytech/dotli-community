@@ -12,11 +12,11 @@ import {
   wipeOriginStores,
   type OriginStores,
   type OriginWipePart,
-  type SafeStorage,
 } from '@dotli/shared';
 import { SHARED_AUTH_KEY_PREFIX, SHARED_MODE_KEY_PREFIX } from '@dotli/protocol';
 import { SMOLDOT_DB_NAME } from '@dotli/chains';
 import { SITE_GRANTS_DB_NAME, WALLET_DB_NAME } from '@dotli/storage';
+import { JOURNEY_KEY } from '../../kit/journeyKey.js';
 import { THEME_KEY } from './themeKey.js';
 
 const report = createReporter({ flow: 'storage' });
@@ -33,11 +33,14 @@ export type WipeFailure = OriginWipePart;
 export type WipeParts = {
   stores: OriginStores;
   local: ListableStorage;
-  session: SafeStorage;
+  session: ListableStorage;
 };
 
 /** The databases other layers own on the origin the landing page shares with them, which a wipe there keeps. */
 const OTHER_LAYERS_DATABASES: readonly string[] = [WALLET_DB_NAME, SITE_GRANTS_DB_NAME, SMOLDOT_DB_NAME];
+
+/** The tab's journey, which the load that follows the reload continues. */
+const PRESERVED_SESSION_KEYS: readonly string[] = [JOURNEY_KEY];
 
 /** Survive a reset, since losing the theme would be a visible change nobody requested. */
 const PRESERVED_KEYS: readonly string[] = [THEME_KEY];
@@ -67,7 +70,11 @@ export async function wipeOriginState(parts: WipeParts = getBrowserWipeParts()):
       });
     }
   }
-  parts.session.clear();
+  for (const key of parts.session.keys()) {
+    if (!PRESERVED_SESSION_KEYS.includes(key)) {
+      parts.session.removeItem(key);
+    }
+  }
   // Removes key by key, never clearing and restoring, so a write the frame makes meanwhile is not undone.
   for (const key of parts.local.keys()) {
     if (!PRESERVED_KEYS.includes(key) && !FRAME_KEY_PREFIXES.some(prefix => key.startsWith(prefix))) {
