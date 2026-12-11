@@ -6,6 +6,7 @@
 
 import { pageSessionStorage, createRandomId, isRecord, type SafeStorage } from '@dotli/shared';
 import { continuation, type Continuation } from '../../../kit/createContinuation.js';
+import { JOURNEY_KEY } from '../../../kit/journeyKey.js';
 
 /**
  * The app's own reloads say why. Others come from the navigation, which cannot tell a typed URL from a followed link.
@@ -41,8 +42,6 @@ const pageJourney: JourneyParams = {
   takeContinuation: continuation.take,
 };
 
-const KEY = 'dotli:journey';
-
 /**
  * Starts a page load's attempt at `label`, continuing the tab's journey when its last attempt was at the same label, and
  * returns it. Throws only as `params` do.
@@ -54,17 +53,17 @@ export function beginAttempt(label: string, params: JourneyParams = pageJourney)
     stored?.label === label
       ? { ...stored, attempts: stored.attempts + 1 }
       : { id: createRandomId(), label, attempts: 1 };
-  params.session.setItem(KEY, JSON.stringify(journey));
+  params.session.setItem(JOURNEY_KEY, JSON.stringify(journey));
   return { journeyId: journey.id, attemptNumber: journey.attempts, entry };
 }
 
 /** Ends the tab's journey: the visitor reached the app, or learned there is nothing to reach. Never throws. */
 export function endJourney(params: JourneyParams = pageJourney): void {
-  params.session.removeItem(KEY);
+  params.session.removeItem(JOURNEY_KEY);
 }
 
 function readJourney(session: JourneyParams['session']): StoredJourney | null {
-  const raw = session.getItem(KEY);
+  const raw = session.getItem(JOURNEY_KEY);
   if (raw === null) {
     return null;
   }
