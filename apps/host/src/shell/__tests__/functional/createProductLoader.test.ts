@@ -725,13 +725,13 @@ describe('createProductLoader', () => {
 
   it('As a visitor whose page retried this app by itself, I see it render and its claim is released, so a later short-lived failure may retry it again', async () => {
     // Given a page that retried this app and has not shown it since
-    const { loader, retryStore } = setupLoader({ published: { doom: 'bafy-base' }, retryHeld: true });
+    const { loader, retryStore, timers } = setupLoader({ published: { doom: 'bafy-base' }, retryHeld: true });
 
     // When
     await loader.load('doom');
 
-    // Then
-    expect(retryStore.getItem('dotli:auto-retry')).toBeNull();
+    // Then the next page over the same tab may retry it once again
+    expect(createAutoRetry({ store: retryStore, timers, show: noop, reload: noop }).start('doom')).toBe(true);
   });
 
   it('As a visitor whose light client fails for a reason a reload does not cure, I open a name and see the failure screen at once with no reload', async () => {
