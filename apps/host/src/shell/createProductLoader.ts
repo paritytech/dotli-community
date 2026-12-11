@@ -68,6 +68,14 @@ type LoadRun = ReturnType<typeof startLoadRun>;
 /** How the product reaches the screen: from the CID cache, or through the name. */
 type LoadPath = 'fast' | 'slow';
 
+/** A failed load: its label, its error and that error's description, and where the load stood when it failed. */
+type FailedLoad = {
+  label: string;
+  error: unknown;
+  description: ErrorDescription;
+  stood: { kind: 'beforeScreen' } | { kind: 'onScreen'; failure: string };
+};
+
 /**
  * Where the page's load is. It starts idle and ends once. Between them it steps from the CID cache or the name to the
  * product's core and then the render, then holds the product in its frame, which is on screen once the handoff's side
@@ -101,24 +109,12 @@ type LoadState =
    * The page reloads to load a newer release, under the screen that says so, once it claims this build's reload. A
    * refused claim shows the failure's screen as the load would have where it stood.
    */
-  | {
-      kind: 'reloading';
-      label: string;
-      error: unknown;
-      description: ErrorDescription;
-      stood: { kind: 'beforeScreen' } | { kind: 'onScreen'; failure: string };
-    }
+  | ({ kind: 'reloading' } & FailedLoad)
   /**
    * The page reloads to try a short-lived failure again, under the screen that says so, once it claims this app's
    * retry. A refused claim shows the failure's screen as the load would have where it stood.
    */
-  | {
-      kind: 'retrying';
-      label: string;
-      error: unknown;
-      description: ErrorDescription;
-      stood: { kind: 'beforeScreen' } | { kind: 'onScreen'; failure: string };
-    }
+  | ({ kind: 'retrying' } & FailedLoad)
   | {
       kind: 'ended';
       /** What the first load rejects with: the setup's error, or what the failure screen threw. */
@@ -572,9 +568,6 @@ function holdCore(
     ),
   );
 }
-
-/** A failed load: its label, its error and that error's description, and where the load stood when it failed. */
-type FailedLoad = Omit<Extract<LoadState, { kind: 'reloading' }>, 'kind'>;
 
 /**
  * Reloads the page for a failure that a newer release causes, retries a short-lived one, and otherwise falls back to
