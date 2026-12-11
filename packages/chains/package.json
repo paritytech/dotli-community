@@ -19,7 +19,7 @@
     "@config/eslint": "*",
     "@config/typescript": "*",
     "@config/vite": "*",
-    "fake-indexeddb": "6.2.8"
+    "fake-indexeddb": "6.2.9"
   },
   "dependencies": {
     "@dotli/config": "*",
