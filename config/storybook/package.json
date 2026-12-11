@@ -19,11 +19,11 @@
   "devDependencies": {
     "@config/eslint": "*",
     "@config/typescript": "*",
-    "@solidjs/web": "2.0.4",
+    "@solidjs/web": "2.0.5",
     "@vitest/browser-playwright": "5.1.2",
     "playwright": "1.65.2",
-    "solid-js": "2.0.4",
-    "storybook": "11.0.2",
+    "solid-js": "2.0.5",
+    "storybook": "11.0.3",
     "storybook-solidjs-vite": "11.0.1"
   }
 }

@@ -21,8 +21,8 @@
     "@config/typescript": "*",
     "@config/vite": "*",
     "@solidjs/vite-plugin": "3.0.1",
-    "fake-indexeddb": "6.2.8",
-    "storybook": "11.0.2",
+    "fake-indexeddb": "6.2.9",
+    "storybook": "11.0.3",
     "storybook-solidjs-vite": "11.0.1"
   },
   "dependencies": {
@@ -32,9 +32,9 @@
     "@dotli/sandbox-wire": "*",
     "@dotli/shared": "*",
     "@dotli/ui": "*",
-    "@solidjs/web": "2.0.4",
+    "@solidjs/web": "2.0.5",
     "multiformats": "14.0.8",
     "nanostores": "1.5.5",
-    "solid-js": "2.0.4"
+    "solid-js": "2.0.5"
   }
 }
