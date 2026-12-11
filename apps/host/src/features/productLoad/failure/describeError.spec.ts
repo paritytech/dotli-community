@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import { ProtocolFatalError, ProtocolInitFailedError, ProtocolVersionMismatchError } from '@dotli/protocol';
+import {
+  PROTOCOL_ERRORS,
+  ProtocolFatalError,
+  ProtocolInitFailedError,
+  ProtocolVersionMismatchError,
+} from '@dotli/protocol';
 import { CHAIN_HALTED_ERROR_DATA } from '@dotli/shared';
 
 import { HOST_ERRORS } from './errorCopy.js';
@@ -70,7 +75,9 @@ describe('host error classification', () => {
     'chain 0xaa connection failed: WebAssembly compilation aborted: Network error: Response body loading was aborted',
     'chain 0xaa connection failed: The light spec of Relay (0xbb) from https://x.example/paseo-local.smol.json could not be fetched: Failed to fetch',
     'chain 0xaa connection failed: Load failed',
-    'Protocol iframe asset failed to load: Failed to fetch dynamically imported module: https://x.example/createLightClient-1.js',
+    `${PROTOCOL_ERRORS.FRAME_ASSET_FAILED}: Failed to fetch dynamically imported module: https://x.example/createLightClient-1.js`,
+    // Safari's loader rejects with no detail.
+    `${PROTOCOL_ERRORS.FRAME_ASSET_FAILED}: no detail from the loader`,
   ])('As a dotli user, I hit the protocol failure "%s" and it reads as a fetch failure', message => {
     // When
     const described = describeError(new ProtocolFatalError(message));

@@ -1,7 +1,12 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ProtocolFatalError, ProtocolInitFailedError, ProtocolVersionMismatchError } from '@dotli/protocol';
+import {
+  PROTOCOL_ERRORS,
+  ProtocolFatalError,
+  ProtocolInitFailedError,
+  ProtocolVersionMismatchError,
+} from '@dotli/protocol';
 import { getBackend, hasLightClient, hasSharedWorker, type Backend } from '@dotli/config';
 import { getErrorMessage, getErrorName, isChainHaltedRpcError } from '@dotli/shared';
 import { isApiStoppedError, type ResolverErrorName } from '@dotli/resolver';
@@ -226,9 +231,13 @@ function classifyError(failure: Failure): ClassifiedError {
   return { kind: 'unknown', message: failure.message, recovery: 'switch-backend' };
 }
 
-// The markers the browsers and the loaders put on a failed fetch, whatever chain or file it was for.
+// The markers the browsers put on a failed fetch, whatever chain or file it was for, and the protocol frame's own for a
+// module it could not load, which Safari's loader gives no detail for.
 function isNetworkFailure(message: string): boolean {
-  return ['Network error', 'Failed to fetch', 'Load failed', 'failed to load'].some(marker => message.includes(marker));
+  return (
+    message.includes(PROTOCOL_ERRORS.FRAME_ASSET_FAILED) ||
+    ['Network error', 'Failed to fetch', 'Load failed'].some(marker => message.includes(marker))
+  );
 }
 
 function isTimedOut(message: string): boolean {

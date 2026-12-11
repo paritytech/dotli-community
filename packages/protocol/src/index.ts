@@ -26,6 +26,7 @@ export { isRemoteChainSupported } from './isRemoteChainSupported.js';
 export type { RemoteChainProvider } from './createRemoteChains.js';
 export type { LocalWalletReadResult, SharedStoreStatus } from './createSharedStore.js';
 export {
+  PROTOCOL_ERRORS,
   ProtocolFatalError,
   ProtocolInitFailedError,
   ProtocolPortReleasedError,
