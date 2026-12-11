@@ -28,9 +28,56 @@ type CommonExecutableFields = {
   appVersion: AppVersion;
 };
 
-export type AppManifest = {
+type AppManifestV1 = { kind: 'app' } & CommonExecutableFields;
+
+type AppManifestV2 = {
+  $v: 2;
   kind: 'app';
-} & CommonExecutableFields;
+  appVersion: AppVersion;
+} & (
+  | { runtime: { kind: 'web'; entrypoint: string } }
+  | {
+      runtime: {
+        kind: 'polkavm';
+        abiVersion: 1;
+        entrypoint: string;
+        fallback?: { kind: 'web'; entrypoint: string } | undefined;
+      };
+      capabilities: {
+        graphics: {
+          abiVersion: 1;
+          profile: 'framebuffer' | 'tri2d' | 'webgpu-raster' | 'webgpu';
+          requiredFeatures: readonly string[];
+          requiredLimits?: Readonly<Record<string, number>> | undefined;
+        };
+        deviceInput?:
+          | {
+              abiVersion: 1;
+              controls?: readonly string[] | undefined;
+              requiredFeatures: readonly (
+                'pointer' | 'keyboard' | 'touch' | 'wheel' | 'text' | 'ime' | 'focus' | 'motion' | 'camera-ur'
+              )[];
+            }
+          | undefined;
+        audio?: { abiVersion: 1; requiredFeatures: readonly string[] } | undefined;
+        fileInput?: FileInputRequirement | undefined;
+      };
+    }
+);
+
+export type AppManifest = AppManifestV1 | AppManifestV2;
+
+export type FileInputRequirement = {
+  abiVersion: 1;
+  handlers: readonly {
+    id: string;
+    label: string;
+    extensions?: readonly string[] | undefined;
+    mediaTypes?: readonly string[] | undefined;
+    maxBytes: number;
+    mountPath: string;
+  }[];
+};
 
 export type WidgetDimensions = {
   height: readonly number[];
@@ -66,14 +113,14 @@ export type ValidationOk<T> = {
 export type ValidationErr = {
   ok: false;
   errors: string[];
-  /** Set when `$v` is not 1, in which case the fields go unchecked. */
+  /** Set for an unsupported schema version, in which case the fields go unchecked. */
   unsupportedVersion?: unknown;
 };
 export type ValidationResult<T> = ValidationOk<T> | ValidationErr;
 
 /**
  * `raw` lets a caller keep the text and revalidate it later. `unsupported` means the network has no text
- * records, `unsupported-version` a `$v` other than 1, with `version` as JSON, or `undefined` when absent.
+ * records, `unsupported-version` an unrecognized `$v`, with `version` as JSON.
  */
 export type ManifestResult<T> =
   | { kind: 'ok'; value: T; raw: string }

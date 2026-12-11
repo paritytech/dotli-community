@@ -6,7 +6,7 @@
 import { createReporter } from '@dotli/metrics';
 import { createListenerSet, noop } from '@dotli/shared';
 
-import type { DotliDebugEvent, TruapiDebugMessageEvent } from './dotliDebugTypes.js';
+import type { DotliDebugEvent, PolkaVmDebugSnapshot, TruapiDebugMessageEvent } from './dotliDebugTypes.js';
 
 const report = createReporter({ flow: 'ui' });
 
@@ -37,6 +37,10 @@ export function createDebugBus() {
   const watchers = createListenerSet<DebugBusEvent>({ onListenerError: report.listener('debug_bus.watch') });
   // Never subscribed: it delivers the boot replay to the first panel under its own owner.
   const replays = createListenerSet<DebugBusEvent>({ onListenerError: report.listener('debug_bus.replay') });
+  const runtime = createListenerSet<PolkaVmDebugSnapshot | null>({
+    onListenerError: report.listener('debug_bus.runtime'),
+  });
+  let latestRuntime: PolkaVmDebugSnapshot | null = null;
 
   return {
     /**
@@ -62,6 +66,10 @@ export function createDebugBus() {
      * does nothing.
      */
     subscribe,
+    /** Replaces the runtime sample without sending it to the event feed. */
+    setPolkaVmSnapshot,
+    /** Replays the latest sample and hears subsequent samples until unsubscribed. */
+    subscribePolkaVmSnapshot,
   };
 
   function enableBuffering(): void {
@@ -139,5 +147,21 @@ export function createDebugBus() {
       case 'live':
         return listeners.subscribe(callback);
     }
+  }
+
+  function setPolkaVmSnapshot(snapshot: PolkaVmDebugSnapshot | null): void {
+    if (phase.kind !== 'off' && snapshot !== latestRuntime) {
+      latestRuntime = snapshot;
+      runtime.emit(snapshot);
+    }
+  }
+
+  function subscribePolkaVmSnapshot(callback: (snapshot: PolkaVmDebugSnapshot | null) => void): () => void {
+    if (phase.kind === 'off') {
+      return noop;
+    }
+    const unsubscribe = runtime.subscribe(callback);
+    runtime.deliver(callback, latestRuntime);
+    return unsubscribe;
   }
 }

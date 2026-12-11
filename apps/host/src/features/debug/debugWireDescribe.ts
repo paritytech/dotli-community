@@ -3,6 +3,7 @@
 
 // Tags and decodes wire frames for the debug panel. Chain frames get `remote_chain_*` tags, the names the panel keys on.
 
+import { isRecord } from '@dotli/shared';
 import * as WIRE_TABLE from '@parity/truapi/wire-table';
 import * as generated from '@parity/truapi';
 import {
@@ -147,7 +148,11 @@ export function describeWireFrame(
  */
 function buildFrames(): Map<number, FrameEntry> {
   const frames = new Map<number, FrameEntry>();
-  for (const [exportName, ids] of Object.entries(WIRE_TABLE)) {
+  for (const [exportName, ids] of Object.entries<unknown>(WIRE_TABLE)) {
+    // Vite may include interop metadata in the namespace object during development.
+    if (!isWireMethod(ids)) {
+      continue;
+    }
     for (const [wireId, leg] of listLegs(ids)) {
       const tag = `${exportName.toLowerCase()}_${leg}`;
       const redacted = REDACTED_PREFIXES.some(prefix => tag.startsWith(prefix));
@@ -177,6 +182,15 @@ function buildFrames(): Map<number, FrameEntry> {
     }
   }
   return frames;
+}
+
+function isWireMethod(value: unknown): value is MethodIds {
+  return (
+    isRecord(value) &&
+    typeof value['trait'] === 'number' &&
+    typeof value['method'] === 'number' &&
+    (value['kind'] === 'request' || value['kind'] === 'subscription')
+  );
 }
 
 /** Each leg of a method, with the key its frames carry. */

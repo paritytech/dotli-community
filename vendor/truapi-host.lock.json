@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "upstreamRepository": "https://github.com/paritytech/trinity-user-agents",
+  "upstreamBranch": "port/033/pvm-app-runtime",
+  "upstreamRevision": "e9c66ef81c833a741483bed0f01268cb3a7587c1",
+  "packages": {
+    "vendor/truapi": {
+      "name": "@parity/truapi",
+      "version": "0.33.0",
+      "sourceArchiveSha256": "a28af43fcf806ce48a3c6ef497f998cd202f4a2bba9e6382a07ca34f4b8a9ef8",
+      "clientSha256": "18947006ab66babb8e2c0777adf7b14a7f2d81b9cff6ed20d75b1af6bdb55400"
+    },
+    "vendor/truapi-host": {
+      "name": "@parity/truapi-host",
+      "version": "0.33.0",
+      "sourceArchiveSha256": "d1de9646a9df714924ba28a8d376f6e61557f3bfebe1abc4591a1cf6c5f4ce71",
+      "dependencyOverride": "@parity/truapi=file:../truapi",
+      "wasm": {
+        "web": {
+          "sha256": "9c8a6be147b19db2843c6ca6cac3b4dcbe7ffe5fbe1250b0407310c9dc131f7b",
+          "features": ["runtime"]
+        },
+        "testing": {
+          "sha256": "be38ee38f6ae768aab6a2dedc2282a109f7a1c55e73467cbeee614d2b6cbcdd4",
+          "features": ["wasm-signing-host", "test-host"]
+        }
+      }
+    }
+  },
+  "wasmUpstreamRevision": "e9c66ef81c833a741483bed0f01268cb3a7587c1",
+  "pullRequest": "https://github.com/paritytech/trinity-user-agents/pull/540"
+}

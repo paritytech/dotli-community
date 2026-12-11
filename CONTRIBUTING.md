@@ -60,6 +60,18 @@ for other packages' tests. Never import another package's internal modules.
   (`@config/vite/build-info`, …), so a consumer loads only the one it imports. CSS is exported as `./styles.css`.
 - Each `package.json` declares `sideEffects`. List a module there if it is imported only for its effects.
 
+### Dependency auditing
+
+Run `npm audit` before promoting a browser-stack update. Check the affected API's callers too. An advisory range alone
+does not establish exposure or prove that an upgrade fixes the reported behavior.
+
+Astro uses `http-cache-semantics` only in its build-time remote-image loader, with internally constructed requests and
+`storable()`/`timeToLive()`. It does not pass client cache directives to `satisfiesWithoutRevalidation()`. The lockfile
+uses 4.3.0, outside [GHSA-ch52-4w7c-c8xp](https://github.com/advisories/GHSA-ch52-4w7c-c8xp)'s reported range, but the
+reported `max-stale` behavior remains in that version. The
+[maintainer disputes the advisory](https://github.com/kornelski/http-cache-semantics/issues/56#issuecomment-5975759591).
+Do not describe the version bump as a security patch or use this dependency as a shared authenticated-response cache.
+
 ### Styling
 
 Each component's styles live in a CSS module beside it (`Foo.module.css` next to `Foo.tsx`), imported as

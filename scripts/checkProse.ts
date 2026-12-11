@@ -11,8 +11,8 @@ import { execFileSync } from 'node:child_process';
 
 type ProseIssue = { line: number; rule: string };
 
-// Generated from the dependency tree, so its prose is not ours to shape.
-const IGNORED = new Set(['THIRD_PARTY_NOTICES.md']);
+// Generated notices and byte-pinned upstream distributions are not first-party prose.
+const DOC_PATHS = ['*.md', ':!THIRD_PARTY_NOTICES.md', ':!vendor/**', ':!apps/sandbox/public/polkavm-runtime/**'];
 
 const MARK_RULES = [
   { rule: 'an em-dash', pattern: /—/ },
@@ -57,9 +57,9 @@ export function findProseIssues(text: string): ProseIssue[] {
 }
 
 if (import.meta.main) {
-  const files = execFileSync('git', ['ls-files', '*.md'], { encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '--', ...DOC_PATHS], { encoding: 'utf8' })
     .split('\n')
-    .filter(file => file !== '' && !IGNORED.has(file));
+    .filter(Boolean);
   let count = 0;
   for (const file of files) {
     for (const { line, rule } of findProseIssues(readFileSync(file, 'utf8'))) {

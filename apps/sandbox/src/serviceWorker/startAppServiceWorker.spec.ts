@@ -325,7 +325,7 @@ describe('app service worker', () => {
     expect(handoff.pageReplies).toEqual([]);
     expect(await handoff.portReply).toEqual({
       type: 'ARCHIVE_ERROR',
-      reason: 'SET_ARCHIVE missing packed/index/directory payload',
+      reason: 'SET_ARCHIVE has invalid file ranges, reserved paths or missing payload',
     });
   });
 
@@ -341,9 +341,47 @@ describe('app service worker', () => {
     // Then nothing is kept for the page, so its request goes to the network
     expect(await handoff.portReply).toEqual({
       type: 'ARCHIVE_ERROR',
-      reason: 'SET_ARCHIVE missing packed/index/directory payload',
+      reason: 'SET_ARCHIVE has invalid file ranges, reserved paths or missing payload',
     });
     expect(await served?.text()).toBe('<!doctype html>shell');
+  });
+
+  it.each([
+    { p: 'main.js', o: 1, l: 1 },
+    { p: '/%70olkavm-runtime/polkavm-worker.js', o: 0, l: 1 },
+  ])('As a visitor, an unsafe handoff does not replace my current archive', async entry => {
+    // Given
+    const scope = startWorker(origin);
+    await setArchive(scope, { 'main.js': 'accepted' });
+
+    // When
+    const handoff = await setArchiveOnPort(scope, {
+      type: 'SET_ARCHIVE',
+      packed: new Uint8Array([1]).buffer,
+      index: [entry],
+      directory: '/',
+    });
+
+    // Then
+    expect(await handoff.portReply).toMatchObject({ type: 'ARCHIVE_ERROR' });
+    expect(await (await request(startWorker(origin), '/main.js'))?.text()).toBe('accepted');
+  });
+
+  it('As a visitor, the host runtime loads from the network after an archive worker restarts', async () => {
+    // Given
+    await setArchive(startWorker(origin), { 'main.js': 'app' });
+    const restarted = startWorker(origin);
+
+    // When
+    const workerPath = '/polkavm-runtime/polkavm-worker.js';
+    const cold = await request(restarted, workerPath);
+    const product = await request(restarted, '/main.js');
+    const warm = await request(restarted, workerPath);
+
+    // Then
+    expect(cold).toBeUndefined();
+    expect(await product?.text()).toBe('app');
+    expect(warm).toBeUndefined();
   });
 
   it('As a user, I open the sandbox page before any archive arrives and it still loads its own assets', async () => {

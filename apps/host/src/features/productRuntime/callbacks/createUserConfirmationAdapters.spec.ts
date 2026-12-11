@@ -595,6 +595,17 @@ describe('user confirmation modal', () => {
     expect(getFooterVariants()).toEqual(footer);
   });
 
+  it('As a user, I review the upload size and allow this upload without approving later uploads', async () => {
+    const decision = createPageAdapters().confirmPermission({ tag: 'PreimageSubmit', value: { size: 2048n } });
+    await waitForModal();
+
+    expect(getModalFields()).toEqual({ 'Data size': '2 kB' });
+    expect(getFooterVariants().map(([label]) => label)).toEqual(['Cancel', 'Allow']);
+    press('sign');
+
+    await expect(decision).resolves.toBe('AllowOnce');
+  });
+
   it.each<{ label: string; kind: ButtonKind; answer: string }>([
     { label: 'Allow once', kind: 'sign', answer: 'AllowOnce' },
     { label: 'Always allow', kind: 'secondary', answer: 'AllowAlways' },

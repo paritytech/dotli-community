@@ -29,6 +29,8 @@ const SECTIONS = [
   'Apache-2.0',
   'Apache-2.0 OR MIT',
   'Apache-2.0 AND MIT',
+  'Unlicense OR Apache-2.0',
+  'MIT AND BSD-3-Clause',
   'ISC',
   'BSD-2-Clause',
   'BSD-3-Clause',
@@ -55,6 +57,8 @@ const ALIASES: Record<string, string> = {
   'MIT OR Apache-2.0': 'Apache-2.0 OR MIT',
   '(Apache-2.0 OR MIT)': 'Apache-2.0 OR MIT',
   'MIT AND Apache-2.0': 'Apache-2.0 AND MIT',
+  '(Unlicense OR Apache-2.0)': 'Unlicense OR Apache-2.0',
+  '(MIT AND BSD-3-Clause)': 'MIT AND BSD-3-Clause',
   'AGPL v3': 'AGPL-3.0-only',
 };
 
@@ -66,8 +70,12 @@ license. Packages are grouped by SPDX license identifier and listed alphabetical
 each package are retained in its distribution under \`node_modules\`.
 
 GPL-family components (GPL-3.0 with the Classpath linking exception) are compatible with this project's AGPL-3.0
-outbound license. Build-time-only tooling under weak-copyleft (LGPL-3.0, MPL-2.0) or source-available (FSL-1.1-MIT,
-FSL-1.1-Apache-2.0) terms is used to build the application and is not redistributed as part of it.
+outbound license. The shipped \`@parity/polkavm-browser-runtime\` artifacts remain under MPL-2.0. Their full license,
+dependency notices, per-file hashes and source provenance are served beside the runtime. Build-time-only tooling
+under weak-copyleft or source-available terms is not redistributed as part of the application.
+
+The vendored TrUAPI distributions retain their license texts and notices. Exact package, source, and WASM provenance
+is recorded in \`vendor/truapi-host.lock.json\`.
 
 The \`AGPL-3.0-only\` and \`Limited W3 License\` packages are build-time tooling for the Storybook contrast check. apca-w3
 is used unmodified under the AGPL terms its license grants outside the W3 agreement.

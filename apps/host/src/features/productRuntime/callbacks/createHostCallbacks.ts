@@ -5,7 +5,12 @@
 // Product storage keys are opaque because the core owns product namespacing.
 
 import type { ProductId } from '@parity/truapi';
-import type { Permissions, RequiredHostCallbacks, UserConfirmation } from '@parity/truapi-host';
+import {
+  localizeTimestamps,
+  type Permissions,
+  type RequiredHostCallbacks,
+  type UserConfirmation,
+} from '@parity/truapi-host';
 import { createNavigateTo } from './createNavigateTo.js';
 import { createNotificationAdapters, type NotificationScheduler } from './createNotificationAdapters.js';
 import { createGameAdapters, type GameReminderScheduler } from './createGameAdapters.js';
@@ -85,7 +90,7 @@ export function createHostCallbacks({
     },
     userConfirmation,
     theme: { subscribeTheme: createThemeSubscribe() },
-    locale: { subscribeLocale: createLocaleSubscribe() },
+    locale: { subscribeLocale: createLocaleSubscribe(), localizeTimestamps },
     preimage: createPreimageAdapters(label),
     chain: { connect: createChainConnect() },
     // Always served, since the core serves game calls to the game product alone.

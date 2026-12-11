@@ -21,6 +21,8 @@ type Params = {
   timers?: Timers;
 };
 
+export type AuthenticatedContract = { reply: SandboxContractMessage; parentOrigin: string };
+
 /**
  * Asks the host parent for the sandbox contract and resolves with its reply. Posts the request at once and again every
  * `intervalMs`, since the host drops a request that arrives before its frame is on screen. Resolves once `parent`, at an
@@ -34,7 +36,7 @@ export function waitForContract({
   ms,
   intervalMs,
   timers = realTimers,
-}: Params): Promise<SandboxContractMessage> {
+}: Params): Promise<AuthenticatedContract> {
   return new Promise((resolve, reject) => {
     let repost: unknown;
     const stopTimeout = startActiveTimeout({
@@ -68,7 +70,7 @@ export function waitForContract({
         return;
       }
       stop();
-      resolve(reply);
+      resolve({ reply, parentOrigin: event.origin });
     }
   });
 }

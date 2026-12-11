@@ -144,6 +144,7 @@ export function createBridge({
     productFrame ??= createProductFrame({
       core: requireInitialised().core,
       createIframeHost,
+      createInputScope: createModalScope,
       channel,
       subscribePermissionChanges,
       permissions,

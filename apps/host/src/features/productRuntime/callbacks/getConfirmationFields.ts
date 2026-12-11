@@ -1,6 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { formatSize } from '@dotli/shared';
 import type {
   AccountAccessReview,
   AccountAliasReview,
@@ -51,6 +52,8 @@ export function getConfirmationFields(label: string, review: ServedReview): Moda
     case 'IdentityDisclosure':
     case 'ProductSubtree':
       return createRequestingProductFields(review.value);
+    case 'PreimageSubmit':
+      return [{ label: 'Data size', value: formatSize(Number(review.value.size)) }];
     case 'ResourceAllocation':
       return createResourceAllocationFields(review.value);
   }

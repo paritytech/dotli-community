@@ -5,12 +5,13 @@
 // on each retry the visitor asks for, up to a limit. Every failure is reported and shown.
 
 import { hasLightClient } from '@dotli/config';
-import { SandboxContractError, validateSandboxContract, type SandboxContractMessage } from '@dotli/sandbox-wire';
+import { SandboxContractError, validateSandboxContract } from '@dotli/sandbox-wire';
 import { createReporter, defineCount } from '@dotli/metrics';
 import { createStateMachine, setErrorName, type MachineTypes, type Transition } from '@dotli/shared';
 
 import { APP_LOG_TAG } from '../kit/appLogTag.js';
 import type { HostMessages } from '../hostLink/createHostMessages.js';
+import type { AuthenticatedContract } from '../hostLink/waitForContract.js';
 import type { SandboxAction, SandboxUi } from '../screens/createSandboxUi.js';
 import {
   canRetry,
@@ -52,7 +53,7 @@ export type RunSandboxDeps = {
   /** Shows a failure, with the action that recovers from it, and that a retry started. */
   ui: Pick<SandboxUi, 'showError' | 'showRetryScreen'>;
   /** Asks the host for the contract and resolves with its reply, or rejects once the handshake deadline passed. */
-  requestContract: () => Promise<SandboxContractMessage>;
+  requestContract: () => Promise<AuthenticatedContract>;
   /** The IPFS gateway's host, named when it cannot be reached. */
   getGatewayHost: () => string | undefined;
   /** The host's root domain, whose `app.` subdomains serve products. */
@@ -77,7 +78,7 @@ type FailedRun = { kind: 'failed'; params: SandboxParams; attempt: number };
 
 type RunEvent =
   | { kind: 'started'; framing: SandboxFraming }
-  | { kind: 'contractReceived'; contract: SandboxContractMessage }
+  | ({ kind: 'contractReceived' } & AuthenticatedContract)
   /** `cause` is what ended the wait: its deadline, or what the ask threw. */
   | { kind: 'contractTimedOut'; cause: unknown }
   | { kind: 'loadSettled'; outcome: LoadOutcome }
@@ -128,10 +129,10 @@ export function runSandbox(page: SandboxPage, deps: RunSandboxDeps) {
         },
       },
       awaitingContract: {
-        contractReceived(_state, { contract }, transition) {
+        contractReceived(_state, { reply, parentOrigin }, transition) {
           let params: SandboxParams;
           try {
-            params = validateSandboxContract(contract);
+            params = { ...validateSandboxContract(reply), parentOrigin };
           } catch (error) {
             if (!(error instanceof SandboxContractError)) {
               throw error;
@@ -218,7 +219,7 @@ export function runSandbox(page: SandboxPage, deps: RunSandboxDeps) {
       Promise.resolve()
         .then(() => deps.requestContract())
         .then(
-          contract => ({ kind: 'contractReceived', contract }),
+          authenticated => ({ kind: 'contractReceived', ...authenticated }),
           (cause: unknown) => ({ kind: 'contractTimedOut', cause }),
         ),
     );

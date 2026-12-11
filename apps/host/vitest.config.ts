@@ -19,7 +19,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'host:unit',
-          include: ['src/**/*.spec.{ts,tsx}'],
+          include: ['src/**/*.spec.{ts,tsx}', 'tests/e2e/helpers/*.spec.ts'],
           // The Playwright suites in __tests__ also end in .spec.ts.
           exclude: ['src/**/__tests__/**'],
           environment: 'node',

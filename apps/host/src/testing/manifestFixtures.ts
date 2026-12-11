@@ -20,12 +20,13 @@ export const APP = toExecutableManifestResult(JSON.stringify({ $v: 1, kind: 'app
 export const EMPTY = { kind: 'empty' } as const;
 /** A record on a network whose resolver has no text records. */
 export const NO_TEXT_RECORDS = { kind: 'unsupported', reason: 'TEXT_RECORDS slot not configured' } as const;
-/** What `app.doom.paseo` publishes, an app manifest in a version this host does not read. */
+/** The executable record for a published PolkaVM app. */
 export const APP_V2_TEXT = JSON.stringify({
   $v: 2,
   kind: 'app',
   appVersion: [0, 1, 9],
-  runtime: { kind: 'polkavm' },
+  runtime: { kind: 'polkavm', abiVersion: 1, entrypoint: 'app.polkavm' },
+  capabilities: { graphics: { abiVersion: 1, profile: 'framebuffer', requiredFeatures: [] } },
 });
 /** `APP_V2_TEXT` as this host reads it. */
 export const APP_V2 = toExecutableManifestResult(APP_V2_TEXT, 'app');

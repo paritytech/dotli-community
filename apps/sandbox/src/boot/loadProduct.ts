@@ -13,12 +13,13 @@ import {
   type FetchResult,
   type readArchive,
 } from '@dotli/content';
-import type { validateSandboxContract } from '@dotli/sandbox-wire';
+import type { SandboxParams as ContractParams } from '@dotli/sandbox-wire';
 import { createStateMachine, getErrorName, type HandlerOf, type MachineTypes, type Transition } from '@dotli/shared';
 import { CID } from 'multiformats/cid';
 
 import { APP_LOG_TAG } from '../kit/appLogTag.js';
 import type { BitswapBridge } from '../hostLink/createBitswapBridge.js';
+import type { ArchiveLaunch } from './prepareArchive.js';
 import type { createDecryptIfNeeded } from '../archive/createDecryptIfNeeded.js';
 import type { HostMessages } from '../hostLink/createHostMessages.js';
 
@@ -27,14 +28,14 @@ const report = createReporter({ flow: 'content' });
 /** Count. A transition of a sandbox load threw, a bug. Tagged `outcome` (error) and `reason` (the error's name). */
 const loadTransitionMetric = defineCount<'error'>('sandbox.load_transition');
 
-export type SandboxParams = ReturnType<typeof validateSandboxContract>;
+export type SandboxParams = ContractParams & { parentOrigin: string };
 
 /**
  * Each step names the failure wherever it is reported. `verify` is never entered: a content mismatch is attributed to
  * it from whichever step fetched or parsed the bytes.
  */
 export type LoadStep =
-  'init' | 'sw_register' | 'content_fetch' | 'verify' | 'decrypt' | 'sw_store' | 'archive_index' | 'render';
+  'init' | 'sw_register' | 'content_fetch' | 'verify' | 'decrypt' | 'polkavm' | 'sw_store' | 'archive_index' | 'render';
 
 export type LoadInput = {
   /** The host's contract, received over the authenticated handshake. */
@@ -66,6 +67,8 @@ export type LoadProductDeps = {
   blockSource: BitswapBridge['requestBlock'] | null;
   /** The files of encrypted content once its password is given, or null when it is not encrypted. */
   decrypt: ReturnType<typeof createDecryptIfNeeded>;
+  /** Starts a native archive or selects the verified HTML entrypoint. */
+  prepareArchive: (files: ArchiveFiles) => Promise<ArchiveLaunch>;
   /** Hands the archive to the service worker that serves its files. */
   storeArchive: (files: ArchiveFiles) => Promise<void>;
   /** The page as it is written, with anything the build injects. */
@@ -85,7 +88,8 @@ type LoadState =
   | { kind: 'purging' }
   | { kind: 'preparing' }
   | { kind: 'decrypting'; content: Uint8Array }
-  | { kind: 'storing'; files: ArchiveFiles }
+  | { kind: 'launching'; files: ArchiveFiles; single?: Uint8Array }
+  | { kind: 'storing'; files: ArchiveFiles; entrypoint: string }
   | { kind: 'rendering'; result: FetchResult }
   | { kind: 'writing'; html: string }
   | { kind: 'ended'; outcome: LoadOutcome };
@@ -95,6 +99,7 @@ type LoadEvent =
   | { kind: 'purged' }
   | { kind: 'prepared'; worker: PromiseSettledResult<WorkerReady>; content: PromiseSettledResult<ContentFetched> }
   | { kind: 'decrypted'; files: ArchiveFiles | null }
+  | { kind: 'archivePrepared'; launch: ArchiveLaunch }
   | { kind: 'archiveStored' }
   | { kind: 'htmlPrepared'; html: string }
   | { kind: 'write' }
@@ -115,6 +120,7 @@ type LoadEffect =
   | ({ kind: 'contentFetched' } & ContentFetched)
   | { kind: 'decrypted'; files: ArchiveFiles }
   | { kind: 'archiveStored'; files: ArchiveFiles }
+  | { kind: 'nativeStarted' }
   | { kind: 'writing'; result: FetchResult }
   | { kind: 'rendered' };
 
@@ -181,7 +187,7 @@ export async function loadProduct({ params, attempt }: LoadInput, deps: LoadProd
               );
               return;
             case 'archive':
-              startStoring(result.files, transition);
+              startArchive(result.files, transition);
               return;
           }
         },
@@ -189,20 +195,53 @@ export async function loadProduct({ params, attempt }: LoadInput, deps: LoadProd
       decrypting: {
         decrypted({ content }, { files }, transition) {
           if (files === null) {
+            if (params.executableManifest !== null) {
+              startArchive({ 'index.html': content }, transition, content);
+              return;
+            }
             startRendering({ type: 'single', content }, content, transition);
             return;
           }
           transition.emitSideEffect({ kind: 'decrypted', files });
-          startStoring(files, transition);
+          startArchive(files, transition);
+        },
+        stepFailed: failStep,
+      },
+      launching: {
+        archivePrepared({ files, single }, { launch }, transition) {
+          const { emitState, emitSideEffect, update } = transition;
+          if (launch.kind === 'native') {
+            try {
+              deps.hostMessages.notifyLoadingDone({ outcome: 'loaded' });
+            } catch (error) {
+              emitState(toFailure('render', error));
+              return;
+            }
+            emitSideEffect({ kind: 'nativeStarted' });
+            emitState({ kind: 'ended', outcome: { outcome: 'loaded' } });
+            return;
+          }
+          if (single !== undefined && launch.entrypoint === 'index.html') {
+            startRendering({ type: 'single', content: single }, single, transition);
+            return;
+          }
+          emitState({ kind: 'storing', files, entrypoint: launch.entrypoint });
+          update(
+            runStep(
+              'sw_store',
+              () => deps.storeArchive(files),
+              () => ({ kind: 'archiveStored' }),
+            ),
+          );
         },
         stepFailed: failStep,
       },
       storing: {
-        archiveStored({ files }, _event, transition) {
+        archiveStored({ files, entrypoint }, _event, transition) {
           transition.emitSideEffect({ kind: 'archiveStored', files });
-          const index = files['index.html'];
+          const index = Object.hasOwn(files, entrypoint) ? files[entrypoint] : undefined;
           if (index === undefined) {
-            const error = new Error('Archive missing index.html. Cannot render a sandbox without a root document.');
+            const error = new Error(`Archive missing ${entrypoint}. Cannot render a sandbox without a root document.`);
             transition.emitState(toFailure('archive_index', error));
             return;
           }
@@ -302,13 +341,17 @@ export async function loadProduct({ params, attempt }: LoadInput, deps: LoadProd
     return { result, ms: deps.measureSinceStart() };
   }
 
-  function startStoring(files: ArchiveFiles, { emitState, update }: Transition<LoadMachine>): void {
-    emitState({ kind: 'storing', files });
+  function startArchive(
+    files: ArchiveFiles,
+    { emitState, update }: Transition<LoadMachine>,
+    single?: Uint8Array,
+  ): void {
+    emitState({ kind: 'launching', files, ...(single === undefined ? {} : { single }) });
     update(
       runStep(
-        'sw_store',
-        () => deps.storeArchive(files),
-        () => ({ kind: 'archiveStored' }),
+        'polkavm',
+        () => deps.prepareArchive(files),
+        launch => ({ kind: 'archivePrepared', launch }),
       ),
     );
   }
@@ -383,6 +426,11 @@ function createLoadReports(
           ms: measureSinceStart(),
         });
         return;
+      case 'nativeStarted':
+        report.log.event('PolkaVM app started', { ms: measureSinceStart() });
+        performance.mark('dotli:app:end');
+        stopApp();
+        return;
       case 'writing': {
         const bytes = countResultBytes(effect.result);
         const totalMs = measureSinceStart();
@@ -404,11 +452,11 @@ function createLoadReports(
 }
 
 /** Ends the load at the step that failed. */
-const failStep: HandlerOf<LoadMachine, 'purging' | 'decrypting' | 'storing' | 'rendering', 'stepFailed'> = (
-  _state,
-  { step, error },
-  { emitState },
-) => {
+const failStep: HandlerOf<
+  LoadMachine,
+  'purging' | 'decrypting' | 'launching' | 'storing' | 'rendering',
+  'stepFailed'
+> = (_state, { step, error }, { emitState }) => {
   emitState(toFailure(step, error));
 };
 

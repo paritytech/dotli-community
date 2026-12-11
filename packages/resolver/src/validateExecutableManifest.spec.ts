@@ -126,18 +126,18 @@ describe('validateExecutableManifest', () => {
     expect(result.ok).toBe(false);
   });
 
-  it('As the host validating an executable manifest, I report a $v other than 1 as an unsupported version without checking its fields', () => {
+  it('As the host validating an executable manifest, I reject an unknown app version before checking its fields', () => {
     // Given
-    const v2 = { $v: 2, kind: 'app', appVersion: [0, 1, 9], runtime: { kind: 'polkavm', entrypoint: 'app.polkavm' } };
+    const unsupported = { $v: 3, kind: 'app' };
 
     // When
-    const result = validateExecutableManifest(v2);
+    const result = validateExecutableManifest(unsupported);
 
     // Then
     expect(result).toEqual({
       ok: false,
-      unsupportedVersion: 2,
-      errors: ['executable manifest $v 2 is not supported (expected 1)'],
+      unsupportedVersion: 3,
+      errors: ['executable manifest $v 3 is not supported (expected 1 or 2)'],
     });
   });
 

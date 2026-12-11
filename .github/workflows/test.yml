@@ -28,6 +28,9 @@ jobs:
       - name: Setup Node
         uses: ./.github/actions/setup-node
 
+      - name: Verify PolkaVM runtime assets
+        run: npm run check:polkavm-runtime
+
       - name: Run tests
         run: npm test
 
@@ -94,6 +97,15 @@ jobs:
         working-directory: apps/host
         run: npm run test:functional
 
+      - name: Retain functional diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: functional-results-${{ github.run_attempt }}
+          path: apps/host/tests/functional/test-results/
+          retention-days: 3
+          if-no-files-found: ignore
+
   # host-playground product tests, with pairing and signing handled headlessly by the truapi-host CLI.
   e2e-product:
     name: E2E
@@ -104,8 +116,11 @@ jobs:
     env:
       # Must match the host's `getDefaultNetwork()`.
       SIGNING_HOST_NETWORK: paseo-next-v2
+      NEXT_PUBLIC_NETWORK_GENESIS_HASH: '0x4349b00e54897e21196fd331015fc5be0f14e118beb0375ed2bb1793737bb57a'
+      E2E_PRODUCT_REPO: ${{ github.workspace }}/.build/e2e-host-playground
+      E2E_PRODUCT_URL: http://localhost:5199
     steps:
-      # The truapi-host installer runs in this job, so the token is not left in .git/config for it.
+      # Fixture and SDK tools get no checkout credentials.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,8 +129,71 @@ jobs:
       - name: Setup Playwright
         uses: ./.github/actions/setup-playwright
 
-      - name: Setup truapi-host
-        uses: ./.github/actions/setup-truapi-host
+      - name: Resolve signing-host source
+        id: signing-host-source
+        run: |
+          revision="$(jq -er '.upstreamRevision | select(type == "string") | select(test("^[0-9a-f]{40}$"))' vendor/truapi-host.lock.json)"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout matched signing-host source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: paritytech/trinity-user-agents
+          ref: ${{ steps.signing-host-source.outputs.revision }}
+          path: .signing-host-src
+          persist-credentials: false
+
+      - name: Resolve signing-host codegen toolchain
+        id: signing-host-codegen
+        run: |
+          toolchain=nightly
+          if [[ -f .signing-host-src/nightly-toolchain ]]; then
+            read -r toolchain < .signing-host-src/nightly-toolchain
+          fi
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Rust for signing-host codegen
+        uses: dtolnay/rust-toolchain@5b842231ba77f5c045dba54ac5560fed2db780e2
+        with:
+          toolchain: ${{ steps.signing-host-codegen.outputs.toolchain }}
+          components: rustfmt
+
+      - name: Setup stable Rust
+        uses: dtolnay/rust-toolchain@5b842231ba77f5c045dba54ac5560fed2db780e2
+        with:
+          toolchain: stable
+
+      - name: Cache signing-host Rust build
+        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
+        with:
+          workspaces: .signing-host-src -> target
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Checkout product fixture source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: paritytech/host-playground
+          ref: f32da97c39310853f5c927f2c242a88f1f7b306c
+          path: .build/e2e-host-playground
+          persist-credentials: false
+
+      - name: Install product fixture dependencies
+        working-directory: .build/e2e-host-playground
+        run: |
+          npm install --global yarn@1.22.22
+          yarn install --frozen-lockfile
+
+      - name: Link fixture to the vendored SDK
+        run: node scripts/linkTruapiLocal.ts --product-vendor
+
+      - name: Build the matched signing-host CLI
+        working-directory: .signing-host-src
+        run: |
+          npm ci --ignore-scripts
+          TRUAPI_SKIP_PACKAGE_BUILD=1 ./scripts/codegen.sh
+          cargo build --locked -p truapi-host-cli --bin truapi-host
+          echo "SIGNING_HOST_BIN=$PWD/target/debug/truapi-host" >> "$GITHUB_ENV"
+          ./target/debug/truapi-host --version
 
       # The artifact's root is apps/, the common folder of its paths.
       - name: Download the builds

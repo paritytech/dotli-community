@@ -54,14 +54,16 @@ export type SandboxContractRequestMessage = {
 /**
  * The host's reply to a contract request, posted only to the authenticated sandbox frame. Each field is the host-written
  * contract value as a string, exactly as the URL once carried it; `validateSandboxContract` turns the set into a
- * `SandboxParams`. A field of the wrong type is dropped on receipt and then reads as absent, so a missing required field
- * surfaces at validation rather than here.
+ * `SandboxParams`. A field of the wrong type reads as absent, except an invalid executable record rejects the reply
+ * so it cannot fall back to an undeclared runtime.
  */
 export type SandboxContractMessage = {
   type: 'dotli:sandbox-contract';
   cid?: string;
   chainBackend?: string;
   network?: string;
+  polkaVmEnabled?: string;
+  executableManifest?: string;
   fullReset?: string;
   resolutionId?: string;
   v?: string;
@@ -250,16 +252,19 @@ function parseBitswapResult(data: Record<string, unknown>): BitswapResultMessage
   };
 }
 
-// Each field rides as the string the host wrote; a non-string is dropped and reads as absent, so an incomplete contract
-// surfaces at `validateSandboxContract` as a recoverable failure, exactly as a URL missing the param once did.
-function parseContract(data: Record<string, unknown>): SandboxContractMessage {
-  const { cid, chainBackend, network, fullReset, resolutionId, v } = data;
+function parseContract(data: Record<string, unknown>): SandboxContractMessage | null {
+  const { cid, chainBackend, network, polkaVmEnabled, executableManifest, fullReset, resolutionId, v } = data;
+  if (executableManifest !== undefined && typeof executableManifest !== 'string') {
+    return null;
+  }
   return {
     type: 'dotli:sandbox-contract',
     ...(typeof cid === 'string' ? { cid } : {}),
     ...(typeof chainBackend === 'string' ? { chainBackend } : {}),
     ...(typeof network === 'string' ? { network } : {}),
+    ...(typeof polkaVmEnabled === 'string' ? { polkaVmEnabled } : {}),
     ...(typeof fullReset === 'string' ? { fullReset } : {}),
+    ...(executableManifest === undefined ? {} : { executableManifest }),
     ...(typeof resolutionId === 'string' ? { resolutionId } : {}),
     ...(typeof v === 'string' ? { v } : {}),
   };

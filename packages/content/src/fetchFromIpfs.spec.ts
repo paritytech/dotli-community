@@ -58,21 +58,16 @@ describe('fetchFromIpfs', () => {
 });
 
 describe('fetchCarFromIpfs', () => {
-  it('As the gateway fetcher, I fetch a dag-pb archive requesting format=car with the ipld.car Accept header', async () => {
+  it('As a repeat visitor, I request the cacheable CAR representation without bypassing the gateway cache', async () => {
     // Given a gateway that returns some archive bytes
     fetchMock.mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
 
     // When it fetches the archive
     await fetchCarFromIpfs(CID, { gateway: GATEWAY, fetch: fetchMock });
 
-    // Then it asks for the CAR archive as a binary type (immune to gateway
-    // text/html rewriting, same discipline as the raw block path)
-    expect(fetchMock).toHaveBeenCalledWith(
-      `${GATEWAY}/ipfs/${CID}?format=car`,
-      expect.objectContaining({
-        headers: { Accept: 'application/vnd.ipld.car' },
-      }),
-    );
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(`${GATEWAY}/ipfs/${CID}?format=car`);
+    expect(new Headers(init?.headers).has('Accept')).toBe(false);
   });
 });
 

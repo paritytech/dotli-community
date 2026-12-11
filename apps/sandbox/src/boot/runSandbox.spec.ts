@@ -74,6 +74,7 @@ function createContractMessage(overrides: Partial<SandboxContractMessage> = {}):
     cid: CID,
     chainBackend: 'rpc-gateway',
     network: 'paseo-next-v2',
+    polkaVmEnabled: '1',
     ...overrides,
   };
 }
@@ -97,7 +98,10 @@ function createHarness(outcomes: LoadOutcome[], { contract, askNavigate }: Harne
       const outcome = outcomes[loads.length - 1] ?? outcomes.at(-1) ?? { outcome: 'loaded' };
       return Promise.resolve(outcome);
     },
-    requestContract: contract ?? (() => Promise.resolve(createContractMessage())),
+    requestContract: async () => ({
+      reply: contract === undefined ? createContractMessage() : await contract(),
+      parentOrigin: 'https://localhost',
+    }),
     hostMessages: {
       notifyLoadingDone(result) {
         if (result.outcome === 'failed') {

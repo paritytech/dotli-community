@@ -77,7 +77,7 @@ describe('chat custom styles', () => {
       opacity: '0.2',
       'mix-blend-mode': 'multiply',
       'background-color': 'var(--chat-bg-surface-main)',
-      'border-radius': '0',
+      'border-radius': '0px',
     });
   });
 
@@ -86,6 +86,7 @@ describe('chat custom styles', () => {
     const style = modifierStyle([
       { tag: 'Width', value: 24 },
       { tag: 'FillWidth', value: true },
+      { tag: 'FillHeight', value: true },
       { tag: 'FillHeight', value: false },
     ]);
 

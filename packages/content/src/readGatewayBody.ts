@@ -17,8 +17,8 @@ export type GatewayLimits = {
 type Params = {
   /** The full URL to request. */
   url: string;
-  /** The Accept header value to send. */
-  accept: string;
+  /** The Accept header when the gateway needs it to leave the bytes untouched. */
+  accept?: string;
   /** The CID being read, named in failure messages. */
   cid: string;
   /** The gateway's base URL, whose host is named in failure messages. */
@@ -62,7 +62,10 @@ export async function readGatewayBody({
 
   async function sendRequest(): Promise<Response> {
     try {
-      return await fetchResource(url, { headers: { Accept: accept }, signal: transfer.signal });
+      return await fetchResource(
+        url,
+        accept === undefined ? { signal: transfer.signal } : { headers: { Accept: accept }, signal: transfer.signal },
+      );
     } catch (error) {
       // Every browser rejects a request it could not send with a TypeError, each with its own text.
       if (error instanceof TypeError) {

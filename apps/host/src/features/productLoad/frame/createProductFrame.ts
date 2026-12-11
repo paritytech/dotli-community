@@ -10,6 +10,7 @@ import type { IframeHost, IframeHostOptions } from '@parity/truapi-host/web';
 import type { SandboxChannel, SandboxContractMessage, SandboxSender } from '@dotli/sandbox-wire';
 import { createReporter, defineCount, m } from '@dotli/metrics';
 import {
+  createAsyncTaskPool,
   createRandomId,
   createStateMachine,
   nest,
@@ -21,7 +22,7 @@ import {
 } from '@dotli/shared';
 import type { CoreProvider } from '../../productRuntime/index.js';
 import { CoreRedialError } from '../../../kit/coreRedialError.js';
-import type { CoreConnection, CoreLease, PageCore, PageProduct } from '../../productRuntime/index.js';
+import type { CoreLease, PageCore, PageProduct } from '../../productRuntime/index.js';
 import type { PermissionAuthorizations } from '../../permissions/index.js';
 import { createSide, type Side } from './createSide.js';
 import { toLoadedProduct, toTitledProduct } from './describeShownProduct.js';
@@ -34,6 +35,8 @@ import type { ShowNotification } from '@dotli/ui';
 import type { ProductFacts } from '../resolve/getProductFacts.js';
 import { openLanding } from '../../../kit/getLandingUrl.js';
 import { markAndReload } from '../../../kit/createContinuation.js';
+import { startNativeFrameInput } from '../../productRuntime/index.js';
+import type { BlockingModalScope } from '../../../kit/createBlockingModalCoordinator.js';
 
 const walletReport = createReporter({ flow: 'wallet' });
 const uiReport = createReporter({ flow: 'ui' });
@@ -68,6 +71,7 @@ export type FrameProduct =
       label: string;
       cid: string;
       base?: string | undefined;
+      executableManifest?: string | undefined;
       facts: ProductFacts;
     };
 
@@ -82,6 +86,8 @@ export type ProductFrameParams = {
   core: Pick<PageCore, 'acquire' | 'setProduct'>;
   /** Builds the iframe host of one render. Rejects when the frame cannot be built, which fails that render. */
   createIframeHost: (params: FrameHostParams) => Promise<IframeHost>;
+  /** Gives a subdomain frame its own native input prompt lifetime. */
+  createInputScope?: () => BlockingModalScope;
   /** Where a reloaded sandbox asks to be rebuilt. */
   channel: SandboxChannel;
   /** Subscribes to each change of the product's permissions and returns the unsubscribe. */
@@ -137,7 +143,7 @@ export type ProductFramePage = {
 export type ProductFrame = ReturnType<typeof createProductFrame>;
 
 /** Why the frame rendered the product again on its own. */
-type RerenderReason = 'replacement' | 'permission';
+type RerenderReason = 'replacement' | 'permission' | 'document';
 
 type Reply<T> = { resolve: (value: T) => void; reject: (error: unknown) => void };
 
@@ -146,13 +152,19 @@ type Reply<T> = { resolve: (value: T) => void; reject: (error: unknown) => void 
  * that order. Ending `frame` removes the panel and the iframe, which outlive a released core, so the product stays on
  * screen once the frame gives up on its core.
  */
-type Attempt = { n: 1 | 2; core: Side; frame: Side };
+type Attempt = { n: 1 | 2; core: Side; frame: Side; nativeInput?: { renew: () => void; stop: () => void } };
 
 /** The product's connection, as its frame is built on it. */
 type Link = {
-  coreProvider: CoreProvider;
+  first: FrameExecution;
+  open: () => Promise<FrameExecution>;
   /** The id the core parsed for the product, which its connection runs under. */
   productId: ProductId;
+};
+
+type FrameExecution = {
+  provider: CoreProvider;
+  stop: () => void;
 };
 
 /** Whether the core under an attempt reported itself down, refused or stale. */
@@ -226,7 +238,7 @@ type RunOutcome =
 /** The events of a render's steps, which its nested value handles. */
 type StepEvent =
   | { kind: 'leased'; attempt: Attempt; lease: CoreLease }
-  | { kind: 'opened'; attempt: Attempt; connection: CoreConnection; coreProvider: CoreProvider }
+  | { kind: 'opened'; attempt: Attempt; link: Link }
   | { kind: 'allowRead'; attempt: Attempt; allow: string }
   | { kind: 'coreDown'; attempt: Attempt };
 
@@ -237,6 +249,7 @@ type FrameEvent =
   | { kind: 'stepFailed'; attempt: Attempt; error: unknown }
   | { kind: 'renderAsked'; product: FrameProduct; reply: Reply<void> }
   | { kind: 'permissionsChanged'; change: PermissionsChange }
+  | { kind: 'sandboxRecover'; attempt: Attempt }
   | { kind: 'replacementSpaced'; timer: unknown }
   | { kind: 'halted' }
   | { kind: 'disposed' };
@@ -248,7 +261,7 @@ type FrameEffect =
   /** Ends only the core side of `attempt`: the product stays on screen without its core. */
   | { kind: 'coreReleased'; attempt: Attempt }
   | { kind: 'spacerCleared'; timer: unknown }
-  | { kind: 'frameAttached'; iframe: HTMLIFrameElement }
+  | { kind: 'frameAttached'; iframe: HTMLIFrameElement; run: Run }
   | ({ kind: 'screensCleared' } & Parameters<ProductFrameView['clearScreens']>[0])
   | { kind: 'mountCleared' }
   | { kind: 'productShown'; product: FrameProduct; link: Link }
@@ -281,6 +294,7 @@ const BROWSER_PAGE: ProductFramePage = {
 export function createProductFrame({
   core,
   createIframeHost,
+  createInputScope,
   channel,
   subscribePermissionChanges,
   permissions,
@@ -316,27 +330,19 @@ export function createProductFrame({
               update({ kind: 'coreDown', attempt });
             }),
           );
+          const open = (): Promise<FrameExecution> => openFrameExecution({ lease, attempt, label: product.label });
           update(
-            runStepWork(
+            runStepWork(attempt, open, first => ({
+              kind: 'opened',
               attempt,
-              () => lease.connect({ executionKind: 'App' }),
-              connection => {
-                const coreProvider = lease.own(connection);
-                attempt.core.hold(() => {
-                  coreProvider.dispose();
-                });
-                // Registered before the allow attribute is read, which reads the newest registration.
-                attempt.core.hold(permissions.register(product.label, coreProvider));
-                return { kind: 'opened', attempt, connection, coreProvider };
-              },
-            ),
+              link: { first, open, productId: lease.productId },
+            })),
           );
         },
       },
       connecting: {
-        opened(run, { connection, coreProvider }, { emitState, emitSideEffect, update }) {
+        opened(run, { link }, { emitState, emitSideEffect, update }) {
           const { attempt, product, core: coreSide } = run;
-          const link: Link = { coreProvider, productId: connection.productId };
           emitState({ ...getRunParts(run), kind: 'readingAllow', attempt, link, core: coreSide });
           emitSideEffect({ kind: 'walletConnected' });
           update(
@@ -362,14 +368,13 @@ export function createProductFrame({
                   allowedOrigin: url.origin,
                   allow: `${allow}; cross-origin-isolated`,
                   sandbox: getFrameSandbox(product),
-                  onPort: port =>
-                    pipeProductPort(port, attempt, {
-                      core: link.coreProvider,
-                      flowId: flows.bridge,
-                      label: product.label,
-                      productId: link.productId,
-                      timers,
-                    }),
+                  onPort: connectProductPorts({
+                    attempt,
+                    link,
+                    flowId: flows.bridge,
+                    label: product.label,
+                    timers,
+                  }),
                 }),
               iframeHost => {
                 attempt.frame.hold(() => {
@@ -531,7 +536,7 @@ export function createProductFrame({
           const { loadCheckerPanel } = view;
           const shown: Shown = { attempt, link: run.link, iframeHost, core: run.core, contract: run.contract };
           const { iframe } = iframeHost;
-          transition.emitSideEffect({ kind: 'frameAttached', iframe });
+          transition.emitSideEffect({ kind: 'frameAttached', iframe, run });
           if (previous !== null) {
             transition.emitSideEffect({ kind: 'attemptEnded', attempt: previous.attempt });
           }
@@ -581,6 +586,13 @@ export function createProductFrame({
       connected: {
         renderAsked: renderAgain,
         permissionsChanged: changePermissions,
+        sandboxRecover(state, { attempt }, transition) {
+          if (state.shown.attempt !== attempt) {
+            return;
+          }
+          transition.emitSideEffect({ kind: 'coreReleased', attempt });
+          startRun(state, { kind: 'rerender', reason: 'document' }, transition);
+        },
         replacementSpaced: spaceReplacement,
         coreDown: hearCoreDown,
         halted: stopRendering,
@@ -624,6 +636,7 @@ export function createProductFrame({
           return;
         case 'frameAttached':
           view.attachFrame(effect.iframe);
+          attachNativeInput(effect.iframe, effect.run);
           return;
         case 'screensCleared':
           view.clearScreens({ loading: effect.loading });
@@ -715,6 +728,75 @@ export function createProductFrame({
         return;
     }
   });
+
+  async function openFrameExecution({
+    lease,
+    attempt,
+    label,
+  }: {
+    lease: CoreLease;
+    attempt: Attempt;
+    label: string;
+  }): Promise<FrameExecution> {
+    const connection = await lease.connect({ executionKind: 'App' });
+    const provider = lease.own(connection);
+    const execution = createSide();
+    execution.hold(() => provider.dispose());
+    const stop = attempt.core.hold(() => execution.end());
+    try {
+      // The current execution is registered before the initial allow attribute is read.
+      execution.hold(permissions.register(label, provider));
+      return { provider, stop };
+    } catch (error) {
+      stop();
+      throw error;
+    }
+  }
+
+  function attachNativeInput(iframe: HTMLIFrameElement, { attempt, product, url, contract }: Run): void {
+    const newScope = createInputScope;
+    if (product.mode !== 'subdomain' || newScope === undefined) {
+      return;
+    }
+    let release: (() => void) | undefined;
+    function stop(): void {
+      release?.();
+      release = undefined;
+    }
+    const renew = (): void => {
+      stop();
+      const scope = newScope();
+      const lifetime = new AbortController();
+      release = attempt.core.hold(() => {
+        lifetime.abort();
+        scope.dispose();
+      });
+      if (!lifetime.signal.aborted) {
+        startNativeFrameInput({
+          iframe,
+          origin: url.origin,
+          label: product.label,
+          scope,
+          signal: lifetime.signal,
+          recover: () => recoverCurrent(attempt),
+          native: contract?.polkaVmEnabled === '1',
+        });
+      }
+    };
+    attempt.nativeInput = { renew, stop };
+    renew();
+  }
+
+  let lastRecovery = -Infinity;
+  function recoverCurrent(attempt: Attempt): void {
+    const state = machine.state.get();
+    const now = timers.now();
+    if (state.kind !== 'connected' || state.shown.attempt !== attempt || now - lastRecovery < RECOVER_MIN_INTERVAL_MS) {
+      return;
+    }
+    lastRecovery = now;
+    machine.update({ kind: 'sandboxRecover', attempt });
+  }
 
   return {
     /**
@@ -893,6 +975,7 @@ export function createProductFrame({
     }
     switch (origin.reason) {
       case 'permission':
+      case 'document':
         return lively;
       case 'replacement': {
         const timer = timers.setTimeout(() => {
@@ -1076,18 +1159,57 @@ function runStepWork<T>(
   }).then(toEvent, (error: unknown): FrameEvent => ({ kind: 'stepFailed', attempt, error }));
 }
 
-/**
- * Pipes a product document's port to the core under `attempt`, until the attempt's core side ends or the returned stop
- * runs as a newer document takes over.
- */
-function pipeProductPort(port: MessagePort, attempt: Attempt, pipe: Omit<PipeProvidersParams, 'product'>): () => void {
-  const product = createMessagePortProvider(port);
-  const unpipe = pipeProviders({ ...pipe, product });
-  return attempt.core.hold(() => {
-    // Unpiped first, since the pipe disposes the core once the product closes, and a newer document's pipe shares it.
-    unpipe();
-    product.dispose();
-  });
+/** Retires each document's execution without replacing its iframe or the page's wallet lease. */
+function connectProductPorts({
+  attempt,
+  link,
+  ...pipe
+}: Omit<PipeProvidersParams, 'core' | 'product' | 'productId'> & { attempt: Attempt; link: Link }) {
+  let first: FrameExecution | undefined = link.first;
+  const queue = createAsyncTaskPool({ poolSize: 1, holdSlotOnAbort: true });
+  return (port: MessagePort): (() => void) => {
+    const framePort = createSide();
+    const ended = new AbortController();
+    framePort.hold(() => {
+      ended.abort();
+      port.close();
+    });
+    const retire = attempt.core.hold(() => framePort.end());
+    const bind = (execution: FrameExecution): void => {
+      framePort.hold(execution.stop);
+      if (!ended.signal.aborted) {
+        const product = createMessagePortProvider(port);
+        framePort.hold(() => product.dispose());
+        framePort.hold(pipeProviders({ ...pipe, product, core: execution.provider, productId: link.productId }));
+      }
+    };
+    if (first !== undefined) {
+      const initial = first;
+      first = undefined;
+      bind(initial);
+    } else {
+      // A promoted port may already have traffic queued. The old document has been retired.
+      attempt.nativeInput?.stop();
+      void queue
+        .call(
+          async () => {
+            const execution = await link.open();
+            bind(execution);
+            if (!ended.signal.aborted) {
+              attempt.nativeInput?.renew();
+            }
+          },
+          { signal: ended.signal },
+        )
+        .catch((error: unknown) => {
+          if (!ended.signal.aborted) {
+            reportRerenderFailure(error, 'document');
+            retire();
+          }
+        });
+    }
+    return retire;
+  };
 }
 
 /** Nobody asked for a render the frame starts on its own, so the frame is the one to report it. */

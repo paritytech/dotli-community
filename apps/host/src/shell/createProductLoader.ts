@@ -89,7 +89,7 @@ type LoadState =
   | { kind: 'idle' }
   | { kind: 'starting'; label: string }
   | { kind: 'readingCache'; run: LoadRun }
-  | { kind: 'resolvingName'; run: LoadRun; manifestsRead: Promise<ProductManifests> }
+  | { kind: 'resolvingName'; run: LoadRun; manifestsRead: Promise<ProductManifests>; cachedApp: CachedApp | null }
   | { kind: 'readingManifests'; run: LoadRun; cid: string }
   | { kind: 'holdingCore'; run: LoadRun; path: LoadPath; cid: string; manifests: ProductManifests }
   | { kind: 'rendering'; run: LoadRun; path: LoadPath; cid: string; manifests: ProductManifests }
@@ -140,6 +140,8 @@ type LoadEvent =
 
 /** What the CID cache held for the label, or why it held nothing: a miss, or settings that skip the cache. */
 type CacheRead = ({ kind: 'hit' } & CachedCid) | { kind: 'miss' | 'skipped' };
+
+type CachedApp = { cid: string; manifests: ProductManifests };
 
 /** The load's reports, and the side work it leaves behind as it moves. */
 type LoaderEffect =
@@ -257,11 +259,14 @@ export function createProductLoader(params: Params) {
           const { run } = state;
           const { label } = run;
           transition.emitSideEffect({ kind: 'cacheChecked', read });
-          if (read.kind !== 'hit') {
+          const cached = read.kind === 'hit' ? { cid: read.cid, manifests: fromCachedManifest(read.manifests) } : null;
+          const app = cached?.manifests.app;
+          if (cached === null || (app?.kind === 'ok' && app.value.$v === 2)) {
             // In parallel with the CID, and awaited before anything renders, so a refused product is never
             // downloaded. A CID failure first leaves its failure to the load's outcome.
             const manifestsRead = markHandled(params.names.readManifests(label));
-            transition.emitState({ kind: 'resolvingName', run, manifestsRead });
+            // App v2 binds the runtime manifest to its archive; check for a new pairing before launching.
+            transition.emitState({ kind: 'resolvingName', run, manifestsRead, cachedApp: cached });
             const onPhase = (phase: ResolvePhase) => {
               transition.update({ kind: 'namePhase', phase });
             };
@@ -274,18 +279,18 @@ export function createProductLoader(params: Params) {
             return;
           }
           // A copy that no longer passes is refused but kept: only a cleanup or a redeploy drops cached manifests.
-          const manifests = fromCachedManifest(read.manifests);
+          const { cid, manifests } = cached;
           try {
             assertLaunchable(manifests.root, manifests.app);
           } catch (error) {
             transition.emitSideEffect({
               kind: 'cidRevalidated',
-              copy: { label, servedCid: read.cid, onScreen: false },
+              copy: { label, servedCid: cid, onScreen: false },
             });
             transition.update({ kind: 'stepFailed', error });
             return;
           }
-          holdCore({ kind: 'holdingCore', run, path: 'fast', cid: read.cid, manifests }, transition);
+          holdCore({ kind: 'holdingCore', run, path: 'fast', cid, manifests }, transition);
         },
       },
       resolvingName: {
@@ -293,7 +298,7 @@ export function createProductLoader(params: Params) {
         namePhase(_state, { phase }, { emitSideEffect }) {
           emitSideEffect({ kind: 'namePhase', phase });
         },
-        nameResolved({ run, manifestsRead }, { cid }, { emitState, emitSideEffect, update }) {
+        nameResolved({ run, manifestsRead, cachedApp }, { cid }, { emitState, emitSideEffect, update }) {
           // Nothing to launch whatever the manifests say, so it does not wait on them.
           if (cid === null) {
             emitState({ kind: 'ended', error: null });
@@ -306,7 +311,7 @@ export function createProductLoader(params: Params) {
           emitSideEffect({ kind: 'nameResolved', cid });
           update(
             runStep(
-              () => manifestsRead,
+              () => (cachedApp?.cid === cid ? manifestsRead.catch(() => cachedApp.manifests) : manifestsRead),
               manifests => ({ kind: 'manifestsRead', manifests }),
             ),
           );
@@ -346,6 +351,8 @@ export function createProductLoader(params: Params) {
                   label: run.label,
                   cid,
                   base: params.base,
+                  executableManifest:
+                    manifests.app.kind === 'ok' && manifests.app.value.$v === 2 ? manifests.app.raw : undefined,
                   facts: getProductFacts(manifests),
                 }),
               () => ({ kind: 'rendered' }),

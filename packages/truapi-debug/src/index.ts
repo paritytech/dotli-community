@@ -5,4 +5,9 @@ export type { DebugBus, DebugBusEvent } from './createDebugBus.js';
 export { debugBus } from './debugBus.js';
 export type { DebugMode, DebugModePage } from './debugMode.js';
 export { getDebugModeUrl, isDebugModeOn, leaveDebugMode, resolveDebugMode } from './debugMode.js';
-export type { DotliDebugEvent, TruapiDebugMessageEvent } from './dotliDebugTypes.js';
+export type {
+  DotliDebugEvent,
+  PolkaVmDebugMessage,
+  PolkaVmDebugSnapshot,
+  TruapiDebugMessageEvent,
+} from './dotliDebugTypes.js';

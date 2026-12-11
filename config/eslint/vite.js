@@ -374,7 +374,7 @@ export function onlyAllowedScopes(allowed, message) {
  * spreads this after `config`. With `within`, the bans hold only in files that also match one of its globs. Spread after
  * the package's own bans, a zone repeats them, since the zone's rule replaces theirs.
  *
- * @param {(({ group: string[] } | { regex: string }) & { message: string, allowImportNames?: string[] })[]} bans
+ * @param {(({ group: string[] } | { regex: string }) & { message: string, allowImportNames?: string[], allowTypeImports?: boolean })[]} bans
  * @param {string[]} [within]
  */
 export function importBans(bans, within) {

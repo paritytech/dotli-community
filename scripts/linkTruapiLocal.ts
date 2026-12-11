@@ -16,11 +16,15 @@ const TRUAPI_ROOT = resolve(
     ) ??
     resolve(DOTLI_ROOT, '../..'),
 );
+const PRODUCT_VENDOR_ONLY = process.argv.includes('--product-vendor');
+const PRODUCT_CLIENT = PRODUCT_VENDOR_ONLY
+  ? resolve(DOTLI_ROOT, 'node_modules/@parity/truapi')
+  : resolve(TRUAPI_ROOT, 'js/packages/truapi');
 
 const PACKAGES = [
   {
     name: '@parity/truapi',
-    path: resolve(TRUAPI_ROOT, 'js/packages/truapi'),
+    path: PRODUCT_CLIENT,
   },
   {
     name: '@parity/truapi-host',
@@ -49,31 +53,35 @@ function assertPackage(expectedName: string, path: string): void {
   }
 }
 
-// What `npm link` would do, minus the global registry detour and the reinstall it triggers.
-for (const truapiPackage of PACKAGES) {
-  assertPackage(truapiPackage.name, truapiPackage.path);
-  const target = resolve(DOTLI_ROOT, 'node_modules', truapiPackage.name);
-  rmSync(target, { force: true, recursive: true });
-  mkdirSync(dirname(target), { recursive: true });
-  symlinkSync(truapiPackage.path, target, 'junction');
-}
+if (!PRODUCT_VENDOR_ONLY) {
+  // What `npm link` would do, minus the global registry detour and the reinstall it triggers.
+  for (const truapiPackage of PACKAGES) {
+    assertPackage(truapiPackage.name, truapiPackage.path);
+    const target = resolve(DOTLI_ROOT, 'node_modules', truapiPackage.name);
+    rmSync(target, { force: true, recursive: true });
+    mkdirSync(dirname(target), { recursive: true });
+    symlinkSync(truapiPackage.path, target, 'junction');
+  }
 
-// Workspace-local installs shadow the root link, so drop them.
-for (const [workspace, name] of [
-  ['apps/host', 'truapi'],
-  ['apps/host', 'truapi-host'],
-  ['packages/chains', 'truapi-provider'],
-] as const) {
-  rmSync(resolve(DOTLI_ROOT, workspace, 'node_modules/@parity', name), {
-    force: true,
-    recursive: true,
-  });
+  // Workspace-local installs shadow the root link, so drop them.
+  for (const [workspace, name] of [
+    ['apps/host', 'truapi'],
+    ['apps/host', 'truapi-host'],
+    ['packages/chains', 'truapi-provider'],
+  ] as const) {
+    rmSync(resolve(DOTLI_ROOT, workspace, 'node_modules/@parity', name), {
+      force: true,
+      recursive: true,
+    });
+  }
+} else {
+  assertPackage('@parity/truapi', PRODUCT_CLIENT);
 }
 
 // host-playground's product-sdk-host nests an older @parity/truapi. A second client over the same MessagePort
 // collides on request ids, so point the nested one at this checkout.
 const SHOULD_LINK_PRODUCT =
-  process.env['E2E_PRODUCT_REPO'] !== undefined || process.env['E2E_PRODUCT_URL'] !== undefined;
+  PRODUCT_VENDOR_ONLY || process.env['E2E_PRODUCT_REPO'] !== undefined || process.env['E2E_PRODUCT_URL'] !== undefined;
 const PRODUCT_ROOT = resolve(DOTLI_ROOT, process.env['E2E_PRODUCT_REPO'] ?? '../host-playground');
 if (SHOULD_LINK_PRODUCT && existsSync(resolve(PRODUCT_ROOT, 'package.json'))) {
   const nestedTruapi = resolve(PRODUCT_ROOT, 'node_modules/@parity/product-sdk-host/node_modules/@parity/truapi');
@@ -83,7 +91,7 @@ if (SHOULD_LINK_PRODUCT && existsSync(resolve(PRODUCT_ROOT, 'package.json'))) {
   }
   rmSync(nestedTruapi, { force: true, recursive: true });
   mkdirSync(nestedParent, { recursive: true });
-  symlinkSync(PACKAGES[0].path, nestedTruapi, 'junction');
+  symlinkSync(PRODUCT_CLIENT, nestedTruapi, 'junction');
   console.log(`Linked host-playground's nested @parity/truapi: ${PRODUCT_ROOT}`);
 } else if (SHOULD_LINK_PRODUCT) {
   throw new Error(`E2E_PRODUCT_REPO does not contain package.json: ${PRODUCT_ROOT}`);

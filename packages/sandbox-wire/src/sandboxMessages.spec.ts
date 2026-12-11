@@ -107,9 +107,11 @@ describe('sandbox messages', () => {
       cid: 'bafyX',
       chainBackend: 'smoldot-direct',
       network: 'paseo-next-v2',
+      polkaVmEnabled: '1',
+      executableManifest: '{"$v":2, "kind":"app"}\n',
       fullReset: '1',
       resolutionId: 'r-1',
-      v: '3',
+      v: '4',
     };
 
     // When
@@ -125,6 +127,17 @@ describe('sandbox messages', () => {
 
     // Then the non-string field is dropped, so a later validation sees it as absent.
     expect(received).toEqual({ type: 'dotli:sandbox-contract', cid: 'bafyX' });
+  });
+
+  it('As the sandbox, I reject a malformed executable record rather than opening an undeclared runtime', () => {
+    // Given
+    const reply = { type: 'dotli:sandbox-contract', executableManifest: { runtime: { kind: 'polkavm' } } };
+
+    // When
+    const received = parseHostToSandboxMessage(reply);
+
+    // Then
+    expect(received).toBeNull();
   });
 
   it('As the sandbox, I drop a host message of an unknown type', () => {

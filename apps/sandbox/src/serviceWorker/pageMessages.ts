@@ -8,6 +8,7 @@
 import { isRecord } from '@dotli/shared';
 import { APP_SERVICE_WORKER_MESSAGES } from './appServiceWorkerMessages.js';
 import type { SetArchiveMessage } from '../archive/handOverArchive.js';
+import { isPersistedArchive } from './archiveDb.js';
 
 /** A handoff as the worker reads it. Each field stays unchecked until it is read. */
 export type SetArchiveRequest = {
@@ -43,11 +44,11 @@ export function isPageMessage(data: unknown): data is PageMessage {
   return isRecord(data) && PAGE_MESSAGE_TYPES.some(type => type === data['type']);
 }
 
-/** Whether a `SET_ARCHIVE` message carries the packed archive, its index and the page's directory. */
+/** Whether a `SET_ARCHIVE` carries bounded file ranges and no paths reserved for the host runtime. */
 export function hasArchivePayload(
   data: SetArchiveRequest,
 ): data is SetArchiveRequest & Pick<SetArchiveMessage, 'packed' | 'index' | 'directory'> {
-  return data.packed instanceof ArrayBuffer && Array.isArray(data.index) && typeof data.directory === 'string';
+  return isPersistedArchive(data);
 }
 
 /**

@@ -5,6 +5,7 @@
 
 import { CONTENT_ERRORS } from '@dotli/content';
 import { describeGatewayUnreachable, getErrorMessage, getErrorName } from '@dotli/shared';
+import { NativeRuntimeDisabledError } from '../kit/errors.js';
 import type { LoadStep } from './loadProduct.js';
 
 /** Each step names the failure wherever it is reported. */
@@ -72,6 +73,9 @@ export function getFailureRecovery(failure: SandboxFailure): SandboxRecovery {
     case 'retryLimit':
       return 'reload';
     case 'load':
+      if (failure.error instanceof NativeRuntimeDisabledError) {
+        return 'reload';
+      }
       // A retry reads the same archive, so a missing start page sends the visitor on.
       return failure.step === 'archive_index' ? 'landing' : 'retry';
   }
@@ -106,7 +110,10 @@ export function describeSandboxFailure(
         message: `Reached ${String(failure.attempts)} failed attempts. Reload the page to start over.`,
       };
     case 'load': {
-      const { error, dependency } = failure;
+      const { error, dependency, step } = failure;
+      if (step === 'polkavm') {
+        return describeNativeFailure(error);
+      }
       // An unreachable gateway names a host the visitor can check, so it gets visitor copy.
       const message =
         dependency === 'ipfs-gateway' && getErrorName(error) === CONTENT_ERRORS.GATEWAY_UNREACHABLE
@@ -115,4 +122,23 @@ export function describeSandboxFailure(
       return { title: 'Failed to load content', message };
     }
   }
+}
+
+function describeNativeFailure(error: unknown): { title: string; message: string } {
+  if (error instanceof NativeRuntimeDisabledError) {
+    return { title: "Couldn't open the app", message: 'Allow native apps in Settings, then reload.' };
+  }
+  const unsupportedImport = /translated (?:PolkaVM|CoreVM) guest uses unsupported import ([A-Za-z][A-Za-z0-9_]*)/.exec(
+    getErrorMessage(error),
+  )?.[1];
+  if (unsupportedImport !== undefined) {
+    return {
+      title: "App version isn't supported",
+      message:
+        unsupportedImport === 'host_motion_read'
+          ? 'This app needs motion input. Update dot.li or open the app in a browser that supports it.'
+          : 'Update the app or ask its publisher for a newer version.',
+    };
+  }
+  return { title: "Couldn't open the app", message: 'Try opening the app again.' };
 }

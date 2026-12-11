@@ -181,6 +181,22 @@ describe('archive store', () => {
       expected: PAGE_A_ONLY,
     },
     {
+      record: 'a page archive with an out-of-bounds range',
+      key: 'client:page-b',
+      value: { packed: new ArrayBuffer(1), index: [{ p: 'index.html', o: 1, l: 1 }], directory: '/' },
+      expected: PAGE_A_ONLY,
+    },
+    {
+      record: 'a page archive with a host runtime path',
+      key: 'client:page-b',
+      value: {
+        packed: new ArrayBuffer(1),
+        index: [{ p: '/%70olkavm-runtime/polkavm-worker.js', o: 0, l: 1 }],
+        directory: '/',
+      },
+      expected: PAGE_A_ONLY,
+    },
+    {
       record: 'a worker page that is not an id',
       key: 'worker:worker-1',
       value: 7,

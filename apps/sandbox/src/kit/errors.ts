@@ -18,3 +18,12 @@ export class DecryptionCancelledError extends Error {
     super('User cancelled decryption');
   }
 }
+
+/** The host settings did not grant native execution for this load. */
+export class NativeRuntimeDisabledError extends Error {
+  override name = 'NativeRuntimeDisabledError';
+
+  constructor() {
+    super('Native execution is disabled.');
+  }
+}

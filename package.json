@@ -36,6 +36,10 @@
     "set-version": "node scripts/setVersion.ts",
     "link:truapi": "node scripts/linkTruapiLocal.ts",
     "unlink:truapi": "node scripts/unlinkTruapiLocal.ts",
+    "sync:polkavm-runtime": "node scripts/sync-polkavm-runtime-assets.ts",
+    "check:polkavm-runtime": "node scripts/sync-polkavm-runtime-assets.ts --check",
+    "prepare:polkavm-qualification": "node scripts/prepare-polkavm-qualification.ts",
+    "test:polkavm-qualification": "npm run check:polkavm-runtime && npm run --workspace apps/host test:polkavm-qualification",
     "clean": "find . -type d \\( -name node_modules -o -name dist \\) -prune -exec rm -rf {} +",
     "prepare": "husky"
   },
@@ -46,6 +50,7 @@
     "@config/vite": "*",
     "@dotli/config": "*",
     "@dotli/ui": "*",
+    "@parity/polkavm-browser-runtime": "https://github.com/paritytech/polkavm-host-runtime/releases/download/v0.3.2-rc.9/parity-polkavm-browser-runtime-0.3.2-rc.9.tgz",
     "@solidjs/vite-plugin": "3.0.1",
     "@storybook/addon-a11y": "11.0.2",
     "@storybook/addon-docs": "11.0.2",
@@ -74,7 +79,8 @@
     "packages/*"
   ],
   "dependencies": {
-    "@parity/truapi": "0.33.0"
+    "@parity/truapi": "file:vendor/truapi",
+    "@parity/truapi-host": "file:vendor/truapi-host"
   },
   "overrides": {
     "deepmerge-ts": "8.0.2"

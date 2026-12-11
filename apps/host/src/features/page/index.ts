@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export type { FrameBox, ProductFrameLayout } from './createProductFrameLayout.js';
-export { createProductFrameLayout, productFrameLayout } from './createProductFrameLayout.js';
+export { createProductFrameLayout, getFrameEdges, productFrameLayout } from './createProductFrameLayout.js';
 export { pageTopbarAutoHide } from './createTopbarAutoHide.js';
 export { TOPBAR_PRIORITY } from './priority.js';
 export type { ProductState } from './productState.js';

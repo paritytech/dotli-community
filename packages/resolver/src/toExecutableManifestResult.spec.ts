@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { toExecutableManifestResult } from './toExecutableManifestResult.js';
 
 const APP = JSON.stringify({ $v: 1, kind: 'app', appVersion: [0, 1, 9] });
-// What `app.doom.paseo` publishes: a schema this host does not read.
 const APP_V2 = JSON.stringify({
   $v: 2,
   kind: 'app',
   appVersion: [0, 1, 9],
   runtime: { kind: 'polkavm', abiVersion: 1, entrypoint: 'app.polkavm' },
+  capabilities: { graphics: { abiVersion: 1, profile: 'framebuffer', requiredFeatures: [] } },
 });
 
 describe('toExecutableManifestResult', () => {
@@ -22,14 +22,14 @@ describe('toExecutableManifestResult', () => {
     expect(result).toMatchObject({ kind: 'ok', value: { kind: 'app' }, raw: APP });
   });
 
-  it('As the host reading an executable manifest record, I report a v2 manifest as an unsupported version', () => {
+  it('As the host reading an executable manifest record, I accept a PolkaVM app and retain its verified manifest text', () => {
     // When
     const result = toExecutableManifestResult(APP_V2, 'app');
 
     // Then
-    expect(result).toEqual({
-      kind: 'unsupported-version',
-      version: '2',
+    expect(result).toMatchObject({
+      kind: 'ok',
+      value: { $v: 2, kind: 'app', runtime: { kind: 'polkavm', abiVersion: 1 } },
       raw: APP_V2,
     });
   });

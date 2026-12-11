@@ -128,6 +128,7 @@ export function matchPhoneReview(
     case 'AccountAlias':
     case 'CreateProof':
     case 'IdentityDisclosure':
+    case 'PreimageSubmit':
     case 'StatementStoreProductSign':
       return undefined;
   }

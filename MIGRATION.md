@@ -47,16 +47,16 @@ channels, or statement-store request routing that belongs inside the Rust core.
 
 ## Dependencies
 
-`apps/host/package.json` depends on the published TrUAPI packages:
+The root and `apps/host/package.json` resolve the matching vendored TrUAPI client and host:
 
 ```jsonc
-"@parity/truapi": "0.25.0",
-"@parity/truapi-host": "0.25.0"
+"@parity/truapi": "file:vendor/truapi",
+"@parity/truapi-host": "file:vendor/truapi-host"
 ```
 
-Standalone dotli installs and CI exercise these npm artifacts. TrUAPI's development and E2E Make targets run
-`npm run link:truapi` after building the local packages, so parent-repo work always exercises the current checkout
-instead of the npm artifacts.
+`vendor/truapi-host.lock.json` pins the native PolkaVM runtime branch revision and records the client and WebAssembly
+checksums. `scripts/build-vendored-truapi-host.sh` regenerates the matched vendor packages and both WebAssembly bundles.
+Standalone installs and CI use these artifacts. `npm run link:truapi` still points development at a local build.
 
 The runtime manifests and source must not depend on or import the removed `@novasamatech/*` runtime packages.
 

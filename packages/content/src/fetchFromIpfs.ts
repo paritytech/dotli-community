@@ -39,9 +39,9 @@ export async function fetchCarFromIpfs(
   cid: string,
   { gateway = getDefaultGateway(), fetch: fetchResource = fetch, limits }: Params = {},
 ): Promise<Uint8Array> {
+  // The URL selects the CAR. A media-specific Accept header bypasses the gateway's immutable URL cache.
   const { data } = await readGatewayBody({
     url: `${gateway}/ipfs/${cid}?format=car`,
-    accept: 'application/vnd.ipld.car',
     cid,
     gateway,
     failure: 'IPFS CAR fetch failed',

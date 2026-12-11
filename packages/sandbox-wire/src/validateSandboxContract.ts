@@ -18,6 +18,9 @@ export type SandboxParams = {
   backend: Backend;
   /** The network the host has active. */
   network: Network;
+  polkaVmEnabled: boolean;
+  /** The verified App v2 record, when present. */
+  executableManifest: string | null;
   /** True when the host asks the sandbox to drop its stored state before it loads. */
   fullReset: boolean;
   /** Telemetry only, so never required: no sandbox should fail to boot over a trace id. */
@@ -64,11 +67,17 @@ export function validateSandboxContract(contract: SandboxContractMessage): Sandb
     );
   }
 
-  const resetRaw = contract.fullReset ?? null;
-  if (resetRaw !== null && resetRaw !== '1') {
-    throw new SandboxContractError(`Invalid fullReset "${resetRaw}". Expected "1" or no value.`);
+  const polkaVmEnabled = readRequired(
+    contract.polkaVmEnabled,
+    'polkaVmEnabled',
+    'The host did not specify its runtime preference.',
+  );
+  if (polkaVmEnabled !== '0' && polkaVmEnabled !== '1') {
+    throw new SandboxContractError('Invalid polkaVmEnabled.');
   }
 
+  const executableManifest = readExecutableManifest(contract.executableManifest ?? null);
+  const fullReset = readFullReset(contract.fullReset ?? null);
   const resolutionIdRaw = contract.resolutionId ?? null;
   // Not a uuid check, because the host may fall back to a non-uuid id. An odd value degrades to untagged.
   const resolutionId = resolutionIdRaw !== null && RESOLUTION_ID_PATTERN.test(resolutionIdRaw) ? resolutionIdRaw : null;
@@ -77,9 +86,31 @@ export function validateSandboxContract(contract: SandboxContractMessage): Sandb
     cid,
     backend,
     network,
-    fullReset: resetRaw === '1',
+    polkaVmEnabled: polkaVmEnabled === '1',
+    executableManifest,
+    fullReset,
     resolutionId,
   };
+}
+
+function readExecutableManifest(value: string | null): string | null {
+  if (value === null) {
+    return null;
+  }
+  if (value.length === 0 || new TextEncoder().encode(value).byteLength > 64 * 1024) {
+    throw new SandboxContractError('Invalid executable manifest size.');
+  }
+  return value;
+}
+
+function readFullReset(value: string | null): boolean {
+  if (value === null) {
+    return false;
+  }
+  if (value !== '1') {
+    throw new SandboxContractError(`Invalid fullReset "${value}". Expected "1" or no value.`);
+  }
+  return true;
 }
 
 /** Throws a recoverable `SandboxContractError` naming `field` when the contract lacks it, with `reason` as the host's fault. */

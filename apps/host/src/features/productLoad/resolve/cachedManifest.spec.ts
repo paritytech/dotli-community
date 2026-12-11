@@ -12,10 +12,15 @@ const OWNER = parseH160Address(`0x${'ab'.repeat(20)}`);
 describe('cached manifests', () => {
   it('As a dotli user, I reload a cached app whose manifest this host does not read and it reads as unsupported again', () => {
     // When
-    const cached = fromCachedManifest({ root: ROOT_TEXT, app: APP_V2_TEXT });
+    const cached = fromCachedManifest({ root: ROOT_TEXT, app: JSON.stringify({ $v: 99, kind: 'app' }) });
 
     // Then
     expect(cached.app.kind).toBe('unsupported-version');
+  });
+
+  it('As a returning visitor, my cached native app still reads as an App v2 executable', () => {
+    const cached = fromCachedManifest({ root: ROOT_TEXT, app: APP_V2_TEXT });
+    expect(cached.app).toMatchObject({ kind: 'ok', raw: APP_V2_TEXT, value: { $v: 2, runtime: { kind: 'polkavm' } } });
   });
 
   it.each([

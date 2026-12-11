@@ -8,13 +8,15 @@ import { baseConfig, previewServer } from '../playwright.base.config.js';
 // contend for it. Raise once paritytech/devops#5734 is fixed.
 const WORKERS = Number(process.env['FUNCTIONAL_WORKERS'] ?? '1');
 
-const NETWORK_SPECS = /resolution\.spec\.ts$/;
+const NETWORK_SPECS = '**/src/**/__tests__/functional/**/resolution.spec.ts';
 
 export default defineConfig({
   ...baseConfig,
-  testDir: '../../src',
-  testMatch: '**/__tests__/functional/**/*.spec.ts',
+  testDir: '../..',
+  testMatch: ['**/src/**/__tests__/functional/**/*.spec.ts', '**/tests/functional/**/*.spec.ts'],
   globalSetup: './globalSetup.ts',
+  outputDir: './test-results',
+  use: { ...baseConfig.use, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   timeout: 900_000,
   // One preview server per worker: its metrics buffer and mode-sync store are process-wide, and tests must not
   // share them.

@@ -7,7 +7,7 @@ import { createDeferred } from '@dotli/shared';
 import { ERRORS } from '../../../kit/errors.js';
 import type { HoldSlot } from '../../../kit/createBlockingModalCoordinator.js';
 import type { ModalHandoff, ModalView } from '@dotli/ui';
-import { SignIcon } from '../../permissions/index.js';
+import { SignIcon, UploadIcon } from '../../permissions/index.js';
 import { getGrantButtons } from '../../permissions/index.js';
 import { phoneWaitingView, WAITING_BACKGROUND } from '../../signing/index.js';
 import {
@@ -53,6 +53,7 @@ const CONFIRMATION_COPY: Record<
   AccountAccess: { title: 'Account access', action: 'Allow', cancelAction: 'Deny' },
   IdentityDisclosure: { title: 'Identity disclosure', action: 'Allow', cancelAction: 'Deny' },
   ProductSubtree: { title: 'Product account', action: 'Allow', cancelAction: 'Deny' },
+  PreimageSubmit: { title: 'Upload data', action: 'Allow', cancelAction: 'Cancel', icon: UploadIcon },
   ResourceAllocation: { title: 'Approve an allowance', action: 'Allow', cancelAction: 'Cancel' },
 };
 
@@ -71,8 +72,12 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
         ...(copy.icon === undefined ? {} : { icon: copy.icon }),
         title: copy.title,
         fields: getConfirmationFields(label, review),
-        buttons: getGrantButtons({ allowOnce, allowLabel: copy.action, denyLabel: copy.cancelAction }),
-        dismissOnBackdrop: true,
+        buttons: getGrantButtons({
+          allowOnce: allowOnce && review.tag !== 'PreimageSubmit',
+          allowLabel: copy.action,
+          denyLabel: copy.cancelAction,
+        }),
+        dismissOnBackdrop: review.tag !== 'PreimageSubmit',
         dismissResult: 'dismissed',
       },
       signal,
@@ -136,8 +141,12 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
     confirmPermission: review =>
       !servedRequests.isServed(review)
         ? Promise.reject(new Error(ERRORS.UNSERVED_REQUEST))
-        : core.blockingModalScope.enqueue(async (signal, hold) =>
-            toPermissionDecision(await confirm({ review, signal, allowOnce: true, hold })),
-          ),
+        : core.blockingModalScope.enqueue(async (signal, hold) => {
+            const answer = await confirm({ review, signal, allowOnce: true, hold });
+            if (review.tag === 'PreimageSubmit') {
+              return isGranted(answer) ? 'AllowOnce' : 'Deny';
+            }
+            return toPermissionDecision(answer);
+          }),
   };
 }

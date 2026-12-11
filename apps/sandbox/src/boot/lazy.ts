@@ -5,6 +5,7 @@
 
 import type * as sandboxChecker from '../checker/injectSandboxChecker.js';
 import type * as pageUi from '../screens/pageUi.js';
+import type * as polkaVmRuntime from '../polkavm-runtime.js';
 
 /** The exports of the chunk the sandbox draws itself with. */
 export type PageUiModule = typeof pageUi;
@@ -17,4 +18,9 @@ export function loadPageUi(): Promise<PageUiModule> {
 /** The injector of the checker into a product's page. Rejects when the chunk cannot load. */
 export function loadSandboxChecker(): Promise<typeof sandboxChecker> {
   return import('../checker/injectSandboxChecker.js');
+}
+
+/** Loaded only for archives that declare a native runtime. */
+export function loadPolkaVmRuntime(): Promise<typeof polkaVmRuntime> {
+  return import('../polkavm-runtime.js');
 }

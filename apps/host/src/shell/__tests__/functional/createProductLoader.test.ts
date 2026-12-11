@@ -17,6 +17,7 @@ import type { SandboxLoadOutcome } from '@dotli/sandbox-wire';
 import { createListenerSet, noop, waitForStatus } from '@dotli/shared';
 import { createManualTimers, createMemoryStorage, resetAllStoresForTests } from '@dotli/shared/testing';
 import type { CachedManifests } from '@dotli/storage';
+import { toExecutableManifestResult } from '@dotli/resolver';
 import type { DotliDebugEvent } from '@dotli/truapi-debug';
 import { createDebugBus } from '@dotli/truapi-debug/testing';
 import { pageScreen } from '@dotli/ui';
@@ -34,6 +35,7 @@ import type { ProductFrame } from '../../../features/productLoad/index.js';
 import { SandboxSilentError, type SandboxLoad, type SandboxLoadReport } from '../../../features/productLoad/index.js';
 import { productState } from '../../../features/page/productState.js';
 import { urlPillState } from '../../../features/productIdentity/urlPillState.js';
+import { APP_V2_TEXT, ROOT, ROOT_TEXT } from '../../../testing/manifestFixtures.js';
 
 type Params = {
   backend?: Backend;
@@ -162,6 +164,23 @@ describe('createProductLoader', () => {
     expect(ports.product.render).toHaveBeenCalledWith(getRenderedDoom('bafy-cached'));
     expect(revalidated).toEqual([['doom', 'bafy-cached', true]]);
     expect(debug.at(-1)?.payload).toMatchObject({ label: 'doom', path: 'fast' });
+  });
+
+  it('As a returning visitor, a redeployed native app never receives the previous archive or manifest', async () => {
+    const { loader, names, ports } = setupLoader({
+      cached: { cid: 'bafy-cached', manifests: { root: ROOT_TEXT, app: APP_V2_TEXT } },
+      published: { 'app.doom': 'bafy-redeploy' },
+    });
+    const updated = APP_V2_TEXT.replace('app.polkavm', 'updated.polkavm');
+    vi.mocked(names.readManifests).mockResolvedValue({ root: ROOT, app: toExecutableManifestResult(updated, 'app') });
+
+    await loader.load('doom');
+
+    expect(ports.product.render).toHaveBeenCalledOnce();
+    expect(ports.product.render.mock.lastCall?.[0]).toMatchObject({
+      cid: 'bafy-redeploy',
+      executableManifest: updated,
+    });
   });
 
   it('As an operator, I see a visitor return to a cached app in one fast path span, ended at the handoff', async () => {

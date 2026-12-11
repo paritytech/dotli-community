@@ -10,6 +10,7 @@ import { SANDBOX_SCHEMA_VERSION, type SandboxContractMessage } from '@dotli/sand
 import { ERRORS } from '../../../kit/errors.js';
 import { pendingResets } from '../../../kit/createPendingResets.js';
 import { getAskedProductId, toProductId } from '../../../kit/getAskedProductId.js';
+import { readPolkaVmAppsEnabled } from '../../settings/index.js';
 import type { FrameProduct, ProductFramePage } from './createProductFrame.js';
 
 type PageLocation = ReturnType<ProductFramePage['location']>;
@@ -26,7 +27,7 @@ export type FrameTarget = { url: URL; contract: SandboxContractMessage | null };
 
 /** A host-written contract, with the fields the host always writes present. Assignable to the wire message. */
 type SandboxContract = SandboxContractMessage &
-  Required<Pick<SandboxContractMessage, 'cid' | 'chainBackend' | 'network' | 'v'>>;
+  Required<Pick<SandboxContractMessage, 'cid' | 'chainBackend' | 'network' | 'polkaVmEnabled' | 'v'>>;
 
 /**
  * The URL the frame loads `product` from and its contract. Building a subdomain's takes a scheduled sandbox reset.
@@ -53,6 +54,8 @@ function buildSandboxContract(product: Extract<FrameProduct, { mode: 'subdomain'
     v: String(SANDBOX_SCHEMA_VERSION),
     chainBackend: getBackend(),
     network: getNetwork(),
+    polkaVmEnabled: readPolkaVmAppsEnabled() ? '1' : '0',
+    ...(product.executableManifest === undefined ? {} : { executableManifest: product.executableManifest }),
     ...(pendingResets.take('sandbox') ? { fullReset: '1' } : {}),
     ...(resolutionId !== null ? { resolutionId } : {}),
   };
