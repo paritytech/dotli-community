@@ -5,13 +5,13 @@
 # iframe would be looked for on the wrong port.
 
 # The manifests alone, so the install layer below is reused until a dependency changes.
-FROM node:26-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS manifests
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS manifests
 WORKDIR /src
 COPY . .
 RUN find . -type f ! -name package.json ! -name package-lock.json -delete \
  && find . -type d -empty -delete
 
-FROM node:26-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS build
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
 WORKDIR /src
 COPY --from=manifests /src ./
 RUN npm install -g "$(node -p 'require("./package.json").packageManager')" \
@@ -31,7 +31,7 @@ RUN if [ -n "${RELEASE_VERSION:-}" ]; then node scripts/setVersion.ts "$RELEASE_
  && if [ -n "${RELEASE_COMMIT:-}" ]; then export VITE_COMMIT_SHA="$RELEASE_COMMIT"; fi \
  && npm run build:prod
 
-FROM nginx:alpine@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72
+FROM nginx:alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
 ENV DOMAIN=localhost WEBROOT=/srv/dotli PORT=5173
 
 # jq: the entrypoint validates the runtime network config before nginx starts.
