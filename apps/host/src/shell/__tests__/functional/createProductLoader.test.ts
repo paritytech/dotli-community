@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The product loader on a page. The name source, the frame and the recent list sit in other frames or origins, and the
-// CID cache and the failure screen write the page, so all five are fakes. The update reload is real over a memory store,
-// the page's timers and a counted reload. The URL pill, the product state, the journey, the resolution trace and the
+// CID cache and the failure screen write the page, so all five are fakes. The update reload and the automatic retry are
+// real over memory stores, the page's timers and a recorded reload. The URL pill, the product state, the journey, the resolution trace and the
 // debug panel's events are the page's own. The trace keeps only its last step, so the step sequence is not asserted.
 
 import { bindRecordingSentry } from '@dotli/metrics/testing';
@@ -11,7 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flush } from 'solid-js';
 import type { Backend } from '@dotli/config';
 import { bindCaptureSink, m, type CaptureContext, type SpanValue } from '@dotli/metrics';
-import { ProtocolVersionMismatchError } from '@dotli/protocol';
+import { ProtocolFatalError, ProtocolVersionMismatchError } from '@dotli/protocol';
 import type { SandboxLoadOutcome } from '@dotli/sandbox-wire';
 import { createListenerSet, noop, waitForStatus } from '@dotli/shared';
 import { createManualTimers, createMemoryStorage, resetAllStoresForTests } from '@dotli/shared/testing';
@@ -27,6 +27,7 @@ import type { NameSource } from '../../../features/productLoad/index.js';
 import { createLoadTelemetry } from '../../../features/productLoad/index.js';
 import { createProductLoader } from '../../createProductLoader.js';
 import { createUpdateReload } from '../../../kit/createUpdateReload.js';
+import { createAutoRetry } from '../../../kit/createAutoRetry.js';
 import type { PageCidCache } from '../../../features/productLoad/index.js';
 import type { ProductFrame } from '../../../features/productLoad/index.js';
 import { SandboxSilentError, type SandboxLoad, type SandboxLoadReport } from '../../../features/productLoad/index.js';
@@ -52,6 +53,8 @@ type Params = {
   outcomesUnfollowable?: Error;
   /** The page may reload for a newer release. It has already reloaded for this build without it. */
   mayReload?: boolean;
+  /** The page already retried `doom` by itself, and it has not reached the screen since. */
+  retryHeld?: boolean;
 };
 
 const NO_MANIFESTS = { root: { kind: 'empty' as const }, app: { kind: 'empty' as const } };
@@ -680,6 +683,71 @@ describe('createProductLoader', () => {
     },
   );
 
+  it.each<{ how: string; error: Error; purges: number }>([
+    { how: 'as its light client worker times out', error: new Error('worker init timed out'), purges: 1 },
+    { how: 'on a light client fetch', error: new ProtocolFatalError('Failed to fetch'), purges: 0 },
+  ])(
+    'As a visitor whose load fails $how, I open a name and see the page try again under a screen with no buttons while it reloads once, never the failure screen, with the protocol purged first only where its failure needs it',
+    async ({ error, purges }) => {
+      // Given a page that has not retried this app yet
+      const { loader, failures, retries, countPurges, timers } = setupLoader({ resolveError: error });
+
+      // When
+      await loader.load('doom');
+      flush();
+      await timers.advance(1_000);
+
+      // Then
+      expect(retries).toEqual(['auto_retry']);
+      expect(document.querySelector('[data-testid="error-page"]')).not.toBeNull();
+      expect(document.querySelector('[data-testid="error-page-actions"]')).toBeNull();
+      expect(failures).toEqual([]);
+      expect(countPurges()).toBe(purges);
+    },
+  );
+
+  it('As a visitor whose page already retried this app by itself, I open it and its worker times out again and I see the failure screen with no further reload', async () => {
+    // Given a page that retried this app and has not shown it since
+    const { loader, failures, retries, timers } = setupLoader({
+      resolveError: new Error('worker init timed out'),
+      retryHeld: true,
+    });
+
+    // When
+    await loader.load('doom');
+    await timers.advance(1_000);
+
+    // Then
+    expect(failures.map(failure => failure.error.kind)).toEqual(['worker-init-timeout']);
+    expect(retries).toEqual([]);
+  });
+
+  it('As a visitor whose page retried this app by itself, I see it render and its claim is released, so a later short-lived failure may retry it again', async () => {
+    // Given a page that retried this app and has not shown it since
+    const { loader, retryStore } = setupLoader({ published: { doom: 'bafy-base' }, retryHeld: true });
+
+    // When
+    await loader.load('doom');
+
+    // Then
+    expect(retryStore.getItem('dotli:auto-retry')).toBeNull();
+  });
+
+  it('As a visitor whose light client fails for a reason a reload does not cure, I open a name and see the failure screen at once with no reload', async () => {
+    // Given
+    const { loader, failures, retries, timers } = setupLoader({
+      resolveError: new ProtocolFatalError('no chain registered'),
+    });
+
+    // When
+    await loader.load('doom');
+    await timers.advance(1_000);
+
+    // Then
+    expect(failures.map(failure => failure.error.kind)).toEqual(['protocol-fatal']);
+    expect(retries).toEqual([]);
+  });
+
   it('As a visitor whose app frame never starts, I see the load fail and a protocol frame refusing the page later reaches no listener', async () => {
     // Given
     const { loader, timers, countMismatchListeners } = setupLoader({
@@ -811,6 +879,9 @@ function setupLoader(params: Params = {}) {
   const recents: string[] = [];
   let forgotten = 0;
   let reloads = 0;
+  const retries: string[] = [];
+  let purges = 0;
+  const retryStore = createMemoryStorage({ entries: params.retryHeld === true ? { 'dotli:auto-retry': 'doom' } : {} });
   const mismatchListeners = new Set<(error: ProtocolVersionMismatchError) => void>();
   const published = params.published ?? {};
   const releaseCore = vi.fn();
@@ -905,6 +976,9 @@ function setupLoader(params: Params = {}) {
       forget() {
         forgotten += 1;
       },
+      resetProtocolOnReload() {
+        purges += 1;
+      },
     },
     updateReload: createUpdateReload({
       // A page that already reloaded for this build holds its claim.
@@ -913,6 +987,13 @@ function setupLoader(params: Params = {}) {
       timers,
       reload() {
         reloads += 1;
+      },
+    }),
+    autoRetry: createAutoRetry({
+      store: retryStore,
+      timers,
+      reload(reason) {
+        retries.push(reason);
       },
     }),
     onProtocolVersionMismatch(listener) {
@@ -953,6 +1034,12 @@ function setupLoader(params: Params = {}) {
     listEvents: () => debug.map(event => `${event.layer}:${event.event}`),
     /** Returns how often the page reloaded for a newer release. */
     countReloads: () => reloads,
+    /** The reasons of the reloads the page made by itself to retry a short-lived failure. */
+    retries,
+    /** Where the automatic retry keeps its claim. */
+    retryStore,
+    /** Returns how often the protocol's purge was asked for the next load. */
+    countPurges: () => purges,
     /** Returns how often the failure screen forgot the previous attempt's failure. */
     countForgotten: () => forgotten,
     /** Returns how many followers still hear the sandbox's outcomes. */

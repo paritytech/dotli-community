@@ -22,7 +22,12 @@ import {
 } from '@dotli/shared';
 import type { CachedCid } from '@dotli/storage';
 import { readWorkerExecutable } from '../features/productLoad/index.js';
-import { describeError, isFromNewerRelease, type ErrorDescription } from '../features/productLoad/index.js';
+import {
+  describeError,
+  isFromNewerRelease,
+  isShortLived,
+  type ErrorDescription,
+} from '../features/productLoad/index.js';
 import { assertLaunchable } from '../features/productLoad/index.js';
 import { fromCachedManifest, toCachedManifest, type ProductManifests } from '../features/productLoad/index.js';
 import { getProductFacts } from '../features/productLoad/index.js';
@@ -44,6 +49,7 @@ import { startShieldAutoHide } from '../features/productIdentity/index.js';
 import { urlPillState } from '../features/productIdentity/index.js';
 import { pageTopbarAutoHide } from '../features/page/index.js';
 import type { UpdateReload } from '../kit/createUpdateReload.js';
+import type { AutoRetry } from '../kit/createAutoRetry.js';
 
 const resolveReport = createReporter({ flow: 'resolve' });
 
@@ -66,8 +72,9 @@ type LoadPath = 'fast' | 'slow';
  * product's core and then the render, then holds the product in its frame, which is on screen once the handoff's side
  * work is done. A failure before that shows its screen before the load ends, since the first load rejects with what
  * the screen threw. A failure once on screen ends the load and shows its screen after. A failure that a newer release
- * of dot.li causes, either before or once on screen, reloads the page instead, once per build, and falls back to that
- * screen when the page may not reload.
+ * of dot.li causes, either before or once on screen, reloads the page instead, once per build. A short-lived failure
+ * reloads it once per app, until that app reaches the screen. Either falls back to that screen when the page may not
+ * reload.
  */
 type LoadState =
   | { kind: 'idle' }
@@ -90,11 +97,12 @@ type LoadState =
   | { kind: 'onScreen'; run: LoadRun; stopListening: () => void }
   | { kind: 'failing'; label: string; error: unknown; description: ErrorDescription }
   /**
-   * The page reloads to load a newer release, under the screen that says so, once it claims this build's reload. A
-   * refused claim shows the failure's screen as the load would have where it stood.
+   * The page reloads under the screen that says so, once it claims its reload: to load a newer release, or to retry a
+   * short-lived failure. A refused claim shows the failure's screen as the load would have where it stood.
    */
   | {
       kind: 'reloading';
+      reason: 'update' | 'retry';
       label: string;
       error: unknown;
       description: ErrorDescription;
@@ -135,7 +143,7 @@ type LoaderEffect =
   | { kind: 'cidRevalidated'; copy: ServedCopy }
   | { kind: 'productShown'; label: string; manifests: ProductManifests }
   | { kind: 'noContentShown'; label: string }
-  | { kind: 'updateReloadDue' }
+  | ({ kind: 'reloadDue' } & Pick<Extract<LoadState, { kind: 'reloading' }>, 'reason' | 'label' | 'description'>)
   | {
       kind: 'failureShown';
       label: string;
@@ -169,6 +177,8 @@ type Params = {
   failureScreen: typeof loadFailureScreen;
   /** The page's one reload per build for a newer release. */
   updateReload: UpdateReload;
+  /** The page's one reload per app for a short-lived failure, released once that app reaches the screen. */
+  autoRetry: Pick<AutoRetry, 'start' | 'settle'>;
   onProtocolVersionMismatch: ProtocolClient['frame']['subscribeVersionMismatch'];
   /** Reads the product's icon. */
   bitswap: Pick<BitswapClient, 'get'>;
@@ -432,6 +442,7 @@ export function createProductLoader(params: Params) {
           return;
         case 'productShown':
           params.failureScreen.forget();
+          params.autoRetry.settle(effect.label);
           void params.recents.record(effect.label);
           void applyProductBranding({
             label: effect.label,
@@ -450,9 +461,9 @@ export function createProductLoader(params: Params) {
           // Its recent pill stays: the name may still resolve on another network.
           showNoContentError(effect.label);
           return;
-        case 'updateReloadDue':
-          // This build already reloaded the page, or the page cannot remember that it did, so a reload would not help.
-          if (!params.updateReload.start()) {
+        case 'reloadDue':
+          // The page already spent this reload, or cannot remember that it did, so another would not help.
+          if (!startReload(effect)) {
             machine.update({ kind: 'reloadRefused' });
           }
           return;
@@ -512,6 +523,26 @@ export function createProductLoader(params: Params) {
   function showFailureScreen(label: string, error: unknown, description: ErrorDescription): void {
     params.failureScreen.show({ error: description, cause: error, label, backend: params.backend });
   }
+
+  /**
+   * Claims the page's reload for its reason and sets it. False when the page may not reload. Throws what the screen
+   * that says so throws.
+   */
+  function startReload({ reason, label, description }: Extract<LoaderEffect, { kind: 'reloadDue' }>): boolean {
+    switch (reason) {
+      case 'update':
+        return params.updateReload.start();
+      case 'retry':
+        if (!params.autoRetry.start(label)) {
+          return false;
+        }
+        // Set before the reload's wait ends, so the reloaded page starts on a purged protocol.
+        if (description.resetProtocol === true) {
+          params.failureScreen.resetProtocolOnReload();
+        }
+        return true;
+    }
+  }
 }
 
 /** Moves to `next`, settles the shield as the render begins, and waits for the product's core. */
@@ -531,13 +562,22 @@ function holdCore(
 }
 
 /** A failed load: its label, its error and that error's description, and where the load stood when it failed. */
-type FailedLoad = Omit<Extract<LoadState, { kind: 'reloading' }>, 'kind'>;
+type FailedLoad = Omit<Extract<LoadState, { kind: 'reloading' }>, 'kind' | 'reason'>;
 
-/** Reloads the page for a failure that a newer release causes, and otherwise falls back to where the load stood. */
+/**
+ * Reloads the page for a failure that a newer release causes, or retries a short-lived one, and otherwise falls back
+ * to where the load stood.
+ */
 function reloadOrFallBack(failed: FailedLoad, transition: Transition<LoadMachine>): void {
-  if (isFromNewerRelease(failed.description)) {
-    transition.emitState({ kind: 'reloading', ...failed });
-    transition.emitSideEffect({ kind: 'updateReloadDue' });
+  const { label, description } = failed;
+  if (isFromNewerRelease(description)) {
+    transition.emitState({ kind: 'reloading', reason: 'update', ...failed });
+    transition.emitSideEffect({ kind: 'reloadDue', reason: 'update', label, description });
+    return;
+  }
+  if (isShortLived(description)) {
+    transition.emitState({ kind: 'reloading', reason: 'retry', ...failed });
+    transition.emitSideEffect({ kind: 'reloadDue', reason: 'retry', label, description });
     return;
   }
   fallBack(failed, transition);

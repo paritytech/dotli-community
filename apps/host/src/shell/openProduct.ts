@@ -23,6 +23,7 @@ import { createProductAuthor } from '../features/productIdentity/index.js';
 import { createProductLoader } from './createProductLoader.js';
 import type { H160Address } from '../kit/h160Address.js';
 import { updateReload } from '../kit/createUpdateReload.js';
+import { autoRetry } from '../kit/createAutoRetry.js';
 import { loadFailureScreen } from '../features/productLoad/index.js';
 import { pageNotifications } from '../features/notifications/index.js';
 import { PAGE_START } from './pageStart.js';
@@ -92,6 +93,7 @@ export async function openProduct(route: ProductToOpen, shell: Shell): Promise<v
     recents: recentLabels,
     failureScreen: loadFailureScreen,
     updateReload,
+    autoRetry,
     onProtocolVersionMismatch: protocol.frame.subscribeVersionMismatch,
   });
   await loader.load(label);

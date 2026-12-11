@@ -42,6 +42,8 @@ export const loadFailureScreen = {
   },
   /** Records that the previous attempt's failure is behind the visitor. */
   forget: sessionErrorSightings.forget,
+  /** Asks the page's next load to purge the protocol's state first. A tab that cannot store the ask is reported. */
+  resetProtocolOnReload,
 };
 
 function reloadAfterFailure(): void {
