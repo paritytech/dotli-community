@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The product loader on a page. The name source, the frame and the recent list sit in other frames or origins, and the
-// CID cache and the failure screen write the page, so all five are fakes. The update reload and the automatic retry are
-// real over memory stores, the page's timers and a recorded reload. The URL pill, the product state, the journey, the resolution trace and the
-// debug panel's events are the page's own. The trace keeps only its last step, so the step sequence is not asserted.
+// CID cache, the failure screen and the protocol's purge write the page, so all six are fakes. The update reload and the
+// automatic retry are real over memory stores, the page's timers and a recorded reload. The URL pill, the product state,
+// the journey, the resolution trace and the debug panel's events are the page's own. The trace keeps only its last step,
+// so the step sequence is not asserted.
 
 import { bindRecordingSentry } from '@dotli/metrics/testing';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -683,14 +684,14 @@ describe('createProductLoader', () => {
     },
   );
 
-  it.each<{ how: string; error: Error; purges: number }>([
-    { how: 'as its light client worker times out', error: new Error('worker init timed out'), purges: 1 },
-    { how: 'on a light client fetch', error: new ProtocolFatalError('Failed to fetch'), purges: 0 },
+  it.each<{ how: string; error: Error; purged: string[] }>([
+    { how: 'as its light client worker times out', error: new Error('worker init timed out'), purged: ['auto_retry'] },
+    { how: 'on a light client fetch', error: new ProtocolFatalError('Failed to fetch'), purged: [] },
   ])(
     'As a visitor whose load fails $how, I open a name and see the page try again under a screen with no buttons while it reloads once, never the failure screen, with the protocol purged first only where its failure needs it',
-    async ({ error, purges }) => {
+    async ({ error, purged }) => {
       // Given a page that has not retried this app yet
-      const { loader, failures, retries, countPurges, timers } = setupLoader({ resolveError: error });
+      const { loader, failures, retries, purges, timers } = setupLoader({ resolveError: error });
 
       // When
       await loader.load('doom');
@@ -702,7 +703,7 @@ describe('createProductLoader', () => {
       expect(document.querySelector('[data-testid="error-page"]')).not.toBeNull();
       expect(document.querySelector('[data-testid="error-page-actions"]')).toBeNull();
       expect(failures).toEqual([]);
-      expect(countPurges()).toBe(purges);
+      expect(purges).toEqual(purged);
     },
   );
 
@@ -880,7 +881,7 @@ function setupLoader(params: Params = {}) {
   let forgotten = 0;
   let reloads = 0;
   const retries: string[] = [];
-  let purges = 0;
+  const purges: string[] = [];
   const retryStore = createMemoryStorage({ entries: params.retryHeld === true ? { 'dotli:auto-retry': 'doom' } : {} });
   const mismatchListeners = new Set<(error: ProtocolVersionMismatchError) => void>();
   const published = params.published ?? {};
@@ -976,9 +977,6 @@ function setupLoader(params: Params = {}) {
       forget() {
         forgotten += 1;
       },
-      resetProtocolOnReload() {
-        purges += 1;
-      },
     },
     updateReload: createUpdateReload({
       // A page that already reloaded for this build holds its claim.
@@ -996,6 +994,9 @@ function setupLoader(params: Params = {}) {
         retries.push(reason);
       },
     }),
+    resetProtocolOnReload(reason) {
+      purges.push(reason);
+    },
     onProtocolVersionMismatch(listener) {
       if (params.latchedMismatch !== undefined) {
         listener(params.latchedMismatch);
@@ -1038,8 +1039,8 @@ function setupLoader(params: Params = {}) {
     retries,
     /** Where the automatic retry keeps its claim. */
     retryStore,
-    /** Returns how often the protocol's purge was asked for the next load. */
-    countPurges: () => purges,
+    /** The reasons the protocol's purge was asked for the next load under. */
+    purges,
     /** Returns how often the failure screen forgot the previous attempt's failure. */
     countForgotten: () => forgotten,
     /** Returns how many followers still hear the sandbox's outcomes. */
