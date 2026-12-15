@@ -5,7 +5,7 @@
 // how its load ended. The sandbox speaks within seconds of starting. A frame whose origin the browser blocks, or whose
 // page never runs, says nothing, and without a deadline the load would wait for it for good.
 
-import { isLoadedOutcome, type SandboxChannel, type SandboxLoadFailureReason } from '@dotli/sandbox-wire';
+import type { SandboxChannel, SandboxLoadFailureReason } from '@dotli/sandbox-wire';
 import { createReporter, defineCount } from '@dotli/metrics';
 import {
   createListenerSet,
@@ -127,13 +127,18 @@ export function watchSandboxLoad(channel: Pick<SandboxChannel, 'on'>, { timers =
             // The clear's listeners hear it first, so one that follows the outcomes from there hears this outcome once.
             // A `done` without an outcome only clears the screen for a prompt the sandbox shows before its content.
             update({ kind: 'doneHeard' });
-            if (outcome !== undefined) {
-              update({
-                kind: 'outcomeHeard',
-                report: isLoadedOutcome(outcome)
-                  ? { outcome: 'loaded' }
-                  : { outcome: 'failed', failedStep: failedStep ?? null, failedReason: failedReason ?? null },
-              });
+            switch (outcome) {
+              case undefined:
+                return;
+              case 'loaded':
+                update({ kind: 'outcomeHeard', report: { outcome } });
+                return;
+              case 'failed':
+                update({
+                  kind: 'outcomeHeard',
+                  report: { outcome, failedStep: failedStep ?? null, failedReason: failedReason ?? null },
+                });
+                return;
             }
           });
           emitState({ kind: 'unheard', stopListening });

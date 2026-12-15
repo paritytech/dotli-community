@@ -13,7 +13,6 @@ import { flush } from 'solid-js';
 import type { Backend } from '@dotli/config';
 import { bindCaptureSink, m, type CaptureContext, type SpanValue } from '@dotli/metrics';
 import { ProtocolFatalError, ProtocolVersionMismatchError } from '@dotli/protocol';
-import type { SandboxLoadFailureReason, SandboxLoadOutcome } from '@dotli/sandbox-wire';
 import { createListenerSet, noop, waitForStatus } from '@dotli/shared';
 import { createManualTimers, createMemoryStorage, resetAllStoresForTests } from '@dotli/shared/testing';
 import type { CachedManifests } from '@dotli/storage';
@@ -112,7 +111,7 @@ describe('createProductLoader', () => {
     const { loader, readResolution, reportContent } = setupLoader({
       published: { 'app.doom': 'bafy-app', doom: 'bafy-base' },
     });
-    await reportContent('loaded');
+    await reportContent({ outcome: 'loaded' });
 
     // When
     await loader.load('doom');
@@ -387,7 +386,7 @@ describe('createProductLoader', () => {
     await loader.load('doom');
 
     // When the content loads, and the name is opened again
-    await reportContent('loaded');
+    await reportContent({ outcome: 'loaded' });
     const nextAttempt = beginAttempt('doom');
 
     // Then
@@ -401,7 +400,7 @@ describe('createProductLoader', () => {
     await loader.load('doom');
 
     // When the download fails, and the name is opened again
-    await reportContent('failed', 'archive_fetch');
+    await reportContent({ outcome: 'failed', failedStep: 'archive_fetch', failedReason: null });
     const nextAttempt = beginAttempt('doom');
 
     // Then
@@ -415,7 +414,7 @@ describe('createProductLoader', () => {
     await loader.load('doom');
 
     // When the sandbox fails for the browser
-    await reportContent('failed', 'sw_store', 'unsupported_browser');
+    await reportContent({ outcome: 'failed', failedStep: 'sw_store', failedReason: 'unsupported_browser' });
 
     // Then
     expect(readResolution()).toMatchObject({ outcome: 'unsupported', failed_step: 'sw_store' });
@@ -425,10 +424,10 @@ describe('createProductLoader', () => {
     // Given a load whose content failed in the sandbox
     const { loader, reportContent, readResolution } = setupLoader({ published: { doom: 'bafy-base' } });
     await loader.load('doom');
-    await reportContent('failed', 'archive_fetch');
+    await reportContent({ outcome: 'failed', failedStep: 'archive_fetch', failedReason: null });
 
     // When the retry in the sandbox loads, and the name is opened again
-    await reportContent('loaded');
+    await reportContent({ outcome: 'loaded' });
     const nextAttempt = beginAttempt('doom');
 
     // Then
@@ -442,7 +441,7 @@ describe('createProductLoader', () => {
       published: { doom: 'bafy-base' },
     });
     ports.product.render.mockImplementation(async () => {
-      await reportContent('loaded');
+      await reportContent({ outcome: 'loaded' });
       throw new Error('The checker panel failed to load');
     });
 
@@ -494,7 +493,7 @@ describe('createProductLoader', () => {
     // Given a frame whose render resolves after the sandbox reported its content loaded
     const { loader, ports, reportContent, readResolution } = setupLoader({ published: { doom: 'bafy-base' } });
     ports.product.render.mockImplementation(async () => {
-      await reportContent('loaded');
+      await reportContent({ outcome: 'loaded' });
     });
 
     // When the name is opened, and opened again
@@ -517,7 +516,7 @@ describe('createProductLoader', () => {
 
     // When
     await timers.advance(30_000);
-    await reportContent('loaded');
+    await reportContent({ outcome: 'loaded' });
 
     // Then
     expect(failures.map(failure => failure.error.kind)).toEqual(['sandbox-silent']);
@@ -554,7 +553,7 @@ describe('createProductLoader', () => {
 
       // When
       await loader.load('doom');
-      await reportContent('loaded');
+      await reportContent({ outcome: 'loaded' });
       await timers.advance(30_000);
 
       // Then
@@ -598,7 +597,7 @@ describe('createProductLoader', () => {
 
     // When
     refuseWire(new ProtocolVersionMismatchError('the frame speaks a newer wire'));
-    await reportContent('loaded');
+    await reportContent({ outcome: 'loaded' });
     await waitForStatus(productState.store, product => product.status === 'error');
     flush();
 
@@ -1073,12 +1072,7 @@ function setupLoader(params: Params = {}) {
     }
   }
 
-  function reportContent(
-    outcome: SandboxLoadOutcome,
-    failedStep: string | null = null,
-    failedReason: SandboxLoadFailureReason | null = null,
-  ): Promise<void> {
-    const report: SandboxLoadReport = outcome === 'loaded' ? { outcome } : { outcome, failedStep, failedReason };
+  function reportContent(report: SandboxLoadReport): Promise<void> {
     latestOutcome = report;
     sandboxOutcomes.emit(report);
     return Promise.resolve();
