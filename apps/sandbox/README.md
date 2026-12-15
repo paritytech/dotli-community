@@ -8,7 +8,7 @@ The per-product origin that loads and renders a product's files inside the host'
 - **Load:** read the host's URL contract, then fetch and verify the content by CID. Write the product's page from it.
 - **Serve:** serve the product's files through a service worker.
 - **Screens:** a password prompt for encrypted content and a retry screen for failed loads. Each failure screen offers
-  the one forward action that fits its cause.
+  the one forward action that fits its cause, or none when only another browser can open the product.
 - **Checker build:** inject a script that reports each browser API the product reaches around the host.
 - **Not owned:** name resolution and chain connections. Block requests go to the host, which proxies them to the
   protocol iframe.

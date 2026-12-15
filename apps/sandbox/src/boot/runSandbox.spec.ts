@@ -3,7 +3,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import { SANDBOX_SCHEMA_VERSION, type SandboxContractMessage } from '@dotli/sandbox-wire';
+import {
+  SANDBOX_SCHEMA_VERSION,
+  type SandboxContractMessage,
+  type SandboxLoadFailureReason,
+} from '@dotli/sandbox-wire';
 import { bindCaptureSink, type CaptureContext } from '@dotli/metrics';
 import { bindRecordingSentry } from '@dotli/metrics/testing';
 import { CONTENT_ERRORS } from '@dotli/content';
@@ -14,11 +18,13 @@ import type { LoadInput, LoadOutcome } from './loadProduct.js';
 import type { SandboxPage } from './readSandboxFraming.js';
 import type { SandboxAction } from '../screens/createSandboxUi.js';
 import type { SandboxStep } from './describeSandboxFailure.js';
-import { DecryptionCancelledError } from '../kit/errors.js';
+import { DecryptionCancelledError, NoServiceWorkerError } from '../kit/errors.js';
 import { runSandbox, type RunSandboxDeps } from './runSandbox.js';
 
 type Failure = {
   step: SandboxStep;
+  /** Why the host heard the load failed, when the failure names a reason. */
+  reason: SandboxLoadFailureReason | undefined;
   title: string;
   message: string;
   action: SandboxAction | undefined;
@@ -102,7 +108,13 @@ function createHarness(outcomes: LoadOutcome[], { contract, askNavigate }: Harne
       notifyLoadingDone(result) {
         if (result.outcome === 'failed') {
           events.push(`failed ${result.failedStep}`);
-          failures.push({ step: result.failedStep, title: '', message: '', action: undefined });
+          failures.push({
+            step: result.failedStep,
+            reason: result.failedReason,
+            title: '',
+            message: '',
+            action: undefined,
+          });
         }
       },
       askNavigate:
@@ -387,6 +399,40 @@ describe('runSandbox load failures', () => {
     // Then
     expect(captured).toEqual([]);
     expect(expected).toMatchObject([{ step: 'decrypt' }]);
+  });
+
+  it('As a visitor in a browser with no service workers, I am told to open the app in a full browser with no action, and the host hears the browser is unsupported', async () => {
+    // Given a load whose archive has no service worker to serve it
+    const sandbox = createHarness([{ outcome: 'failed', step: 'sw_store', error: new NoServiceWorkerError() }]);
+
+    // When
+    await sandbox.start(toFramedPage(createSandboxUrl())).await();
+
+    // Then
+    expect(sandbox.failures).toEqual([
+      {
+        step: 'sw_store',
+        reason: 'unsupported_browser',
+        title: "This browser can't open this app",
+        message:
+          "This browser can't run the service workers that serve the app's files. Open this page in Safari, Chrome or another full browser.",
+        action: undefined,
+      },
+    ]);
+  });
+
+  it('As an operator, I see a load in a browser with no service workers counted as expected, never captured', async () => {
+    // Given a load whose archive has no service worker to serve it
+    const sandbox = createHarness([{ outcome: 'failed', step: 'sw_store', error: new NoServiceWorkerError() }]);
+    const sentry = bindRecordingSentry({ onFinished: onTestFinished });
+
+    // When
+    await sandbox.start(toFramedPage(createSandboxUrl())).await();
+
+    // Then
+    expect(expected.map(entry => entry.step)).toEqual(['sw_store']);
+    expect(sentry.counted('app.run')).toEqual([{ outcome: 'error', reason: 'no_service_worker' }]);
+    expect(captured).toEqual([]);
   });
 
   it('As a visitor leaving mid-load, I tear the frame down and the load shows and reports nothing', async () => {

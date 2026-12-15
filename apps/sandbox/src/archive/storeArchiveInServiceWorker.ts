@@ -4,7 +4,7 @@
 import { packArchive, type ArchiveFiles } from '@dotli/content';
 
 import { handOverArchive, type ArchiveWorker } from './handOverArchive.js';
-import { SANDBOX_ERRORS } from '../kit/errors.js';
+import { NoServiceWorkerError, SANDBOX_ERRORS } from '../kit/errors.js';
 
 type Params = {
   /**
@@ -20,13 +20,16 @@ type Params = {
 
 /**
  * Hands `files` to the worker that controls the page. Before document.write(), or sub-resource requests fall through
- * to nginx's HTML fallback. Rejects with `SW_NOT_CONTROLLING` when no worker controls the page, since the page written
- * without one cannot load its files, and with the handoff's own error when the worker refuses or never acknowledges the
- * archive.
+ * to nginx's HTML fallback. The page written without a worker cannot load its files, so it rejects with a
+ * `NoServiceWorkerError` when the browser has no service workers, and with `SW_NOT_CONTROLLING` when no worker controls
+ * the page. It rejects with the handoff's own error when the worker refuses or never acknowledges the archive.
  */
 export async function storeArchiveInServiceWorker({ container, files, pagePath }: Params): Promise<void> {
-  const worker = container?.controller ?? null;
-  if (!worker) {
+  if (container === null) {
+    throw new NoServiceWorkerError();
+  }
+  const worker = container.controller;
+  if (worker === null) {
     throw new Error(SANDBOX_ERRORS.SW_NOT_CONTROLLING);
   }
 

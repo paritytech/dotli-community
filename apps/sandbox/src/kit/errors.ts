@@ -18,3 +18,12 @@ export class DecryptionCancelledError extends Error {
     super('User cancelled decryption');
   }
 }
+
+/** The browser has no service workers, such as an in-app web view, which is the browser's limit, not a defect. */
+export class NoServiceWorkerError extends Error {
+  override name = 'NoServiceWorkerError';
+
+  constructor() {
+    super('This browser has no service workers, so the archive cannot be served');
+  }
+}
