@@ -8,14 +8,16 @@
 /** How the sandbox's load of the product's content ended. */
 export type SandboxLoadOutcome = 'loaded' | 'failed';
 
-/** Why a failed load could not run: the browser lacks something the load needs, so it ended for the environment, not a defect. */
+/** Why a failed load could not run: the browser lacks something the load needs, which is no defect. */
 export type SandboxLoadFailureReason = 'unsupported_browser';
 
-// The one list of reasons the type and the parser both read.
-const LOAD_FAILURE_REASONS = ['unsupported_browser'] as const satisfies readonly SandboxLoadFailureReason[];
+// Keyed by the union, so a new reason fails the type check until it is listed.
+const LOAD_FAILURE_REASONS: Record<SandboxLoadFailureReason, true> = {
+  unsupported_browser: true,
+};
 
 function isLoadFailureReason(value: unknown): value is SandboxLoadFailureReason {
-  return LOAD_FAILURE_REASONS.some(reason => reason === value);
+  return typeof value === 'string' && Object.hasOwn(LOAD_FAILURE_REASONS, value);
 }
 
 /** Whether the sandbox loaded the product's content. Never throws. */
