@@ -19,8 +19,8 @@ describe('createQuickJsWorker', () => {
   it("As a page, I post bytes to a worker's VM and hear its reply on the wire", async () => {
     // Given
     const { worker } = startWorker({
-      'main.js': `__HOST_API_PORT__.addEventListener('message', event => {
-        __HOST_API_PORT__.postMessage(event.data.map(byte => byte * 2));
+      'main.js': `__HOST_API_TRANSPORT__.subscribe(frame => {
+        __HOST_API_TRANSPORT__.postMessage(frame.map(byte => byte * 2));
       });`,
     });
     await worker.run;

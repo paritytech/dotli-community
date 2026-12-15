@@ -3,8 +3,8 @@
 ## Overview
 
 Runs an ES module in a QuickJS VM, on the release asyncify build of QuickJS. The module reaches its host through
-`__HOST_API_PORT__`, a MessagePort-like object that carries bytes. The host holds the other end, the wire. The runtime
-knows nothing of the host, products or TrUAPI. What the bytes mean is the caller's.
+`__HOST_API_TRANSPORT__`, the frame channel a product SDK built on `@parity/truapi` 0.32 or later reads. The host holds
+the other end, the wire. The runtime knows nothing of the host, products or TrUAPI. What the bytes mean is the caller's.
 
 A VM runs on the page that builds it, or in a dedicated Web Worker built from the `./worker` entry. The page drives that
 worker through `createQuickJsWorker`.
@@ -13,8 +13,8 @@ worker through `createQuickJsWorker`.
 
 - **Owns:**
   - one VM and its own WebAssembly module, and freeing them
-  - the host API port in the VM and the wire to it
-  - the globals the VM's code reads: `__HOST_WEBVIEW_MARK__`, and `top` and `window` as the global object
+  - the host transport in the VM and the wire to it
+  - the globals the VM's code reads: `__HOST_WEBVIEW_MARK__`, `top` and `window` as the global object
   - the browser globals a worker script uses:
     - `console`
     - `TextEncoder` and `TextDecoder`
@@ -105,10 +105,10 @@ function that builds it to `createQuickJsWorker`.
 
 ```mermaid
 flowchart LR
-  host[caller] -- "wire.postMessage(bytes)" --> port["__HOST_API_PORT__"]
-  port -- "message event" --> module[ES module in the VM]
-  module -- "port.postMessage(bytes)" --> port
-  port -- "wire.subscribe" --> host
+  host[caller] -- "wire.postMessage(bytes)" --> transport["__HOST_API_TRANSPORT__"]
+  transport -- "subscriber(frame)" --> module[ES module in the VM]
+  module -- "transport.postMessage(bytes)" --> transport
+  transport -- "wire.subscribe" --> host
   files[files by path] -- "module loader" --> module
   module -- "fetch(request)" --> hostFetch[caller's fetch]
   hostFetch -- "response bytes" --> module
@@ -117,9 +117,12 @@ flowchart LR
 - **One WebAssembly module per VM:** freeing a VM can abort its module when the VM's code still holds objects. The abort
   then ends that VM alone, and `dispose` reports it to `onError` rather than throwing.
 - **Bytes are copied:** a frame is copied into the VM and out of it, so neither side can change what the other holds.
-- **Jobs run after each frame:** the promise jobs the listeners queue run before `postMessage` returns.
-- **Listeners:** the port takes `onmessage` and up to 32 `message` listeners. Adding one listener twice adds it once,
-  told apart by the VM's own `===`. A listener past the cap is dropped and reported.
+- **Jobs run after each frame:** the promise jobs the subscribers queue run before `postMessage` returns.
+- **Transport:** `__HOST_API_TRANSPORT__` carries frames for a product SDK built on `@parity/truapi` 0.32 or later:
+  `postMessage` and `subscribe` for frames, `prepare` resolving at once, `subscribeReset` that never fires, and
+  `subscribeConnectionStatus` that reports `connected` at once. The channel serves one client, so a later `subscribe`
+  replaces the earlier one. The VM starts once its connection is live and ends with it, so the transport has nothing to
+  reconnect.
 - **Imports:** a relative specifier resolves against the importing module's directory. Any other specifier is a path in
   the files as written. The loader answers at once, so the VM never suspends while it loads a module.
 - **Browser marks:** `top` and `window` are the global object and cannot be replaced or deleted.

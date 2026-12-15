@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { startVm } from './testing/startVm.js';
 
 describe('createQuickJsVm', () => {
-  it('As a host, I hear the bytes a module posts on the host API port', async () => {
+  it('As a host, I hear the bytes a module posts on the host transport', async () => {
     // Given
-    const { vm, frames } = await startVm({ 'main.js': `__HOST_API_PORT__.postMessage(new Uint8Array([1, 2, 3]));` });
+    const { vm, frames } = await startVm({ 'main.js': `__HOST_API_TRANSPORT__.postMessage(new Uint8Array([1, 2, 3]));` });
 
     // When
     await vm.run();
@@ -17,11 +17,11 @@ describe('createQuickJsVm', () => {
     expect(frames).toEqual([new Uint8Array([1, 2, 3])]);
   });
 
-  it('As a host, I post bytes that reach the listener a module added, and hear its reply', async () => {
+  it('As a host, I post bytes that reach the subscriber a module added, and hear its reply', async () => {
     // Given
     const { vm, frames } = await startVm({
-      'main.js': `__HOST_API_PORT__.addEventListener('message', event => {
-        Promise.resolve().then(() => __HOST_API_PORT__.postMessage(event.data.map(byte => byte * 2)));
+      'main.js': `__HOST_API_TRANSPORT__.subscribe(frame => {
+        Promise.resolve().then(() => __HOST_API_TRANSPORT__.postMessage(frame.map(byte => byte * 2)));
       });`,
     });
     await vm.run();
@@ -39,7 +39,7 @@ describe('createQuickJsVm', () => {
       {
         'app/main.js': `import { reply } from './lib/reply.js'; reply();`,
         'app/lib/reply.js': `import { BYTE } from '../constants.js';
-          export function reply() { __HOST_API_PORT__.postMessage(new Uint8Array([BYTE])); }`,
+          export function reply() { __HOST_API_TRANSPORT__.postMessage(new Uint8Array([BYTE])); }`,
         'app/constants.js': `export const BYTE = 7;`,
       },
       { entrypoint: 'app/main.js' },
@@ -77,7 +77,7 @@ describe('createQuickJsVm', () => {
     const { vm, frames } = await startVm({
       'main.js': `const original = window;
         try { window = {}; } catch {}
-        __HOST_API_PORT__.postMessage(new Uint8Array([
+        __HOST_API_TRANSPORT__.postMessage(new Uint8Array([
           window === globalThis && top === globalThis && original === window ? 1 : 0,
           __HOST_WEBVIEW_MARK__ === true ? 1 : 0,
         ]));`,
@@ -90,10 +90,23 @@ describe('createQuickJsVm', () => {
     expect(frames).toEqual([new Uint8Array([1, 1])]);
   });
 
+  it('As a module, I find no host API port, only the transport', async () => {
+    // Given
+    const { vm, frames } = await startVm({
+      'main.js': `__HOST_API_TRANSPORT__.postMessage(new Uint8Array([typeof __HOST_API_PORT__ === 'undefined' ? 1 : 0]));`,
+    });
+
+    // When
+    await vm.run();
+
+    // Then
+    expect(frames).toEqual([new Uint8Array([1])]);
+  });
+
   it('As a host, I dispose the VM twice safely, and my bytes no longer reach the module', async () => {
     // Given
     const { vm, frames } = await startVm({
-      'main.js': `__HOST_API_PORT__.onmessage = event => __HOST_API_PORT__.postMessage(event.data);`,
+      'main.js': `__HOST_API_TRANSPORT__.subscribe(frame => __HOST_API_TRANSPORT__.postMessage(frame));`,
     });
     await vm.run();
 
@@ -106,12 +119,11 @@ describe('createQuickJsVm', () => {
     expect(frames).toEqual([]);
   });
 
-  it('As a host, I hear once of a module that adds the same listener twice', async () => {
+  it('As a host, I reach only the subscriber the module last added, as the channel serves one client', async () => {
     // Given
     const { vm, frames } = await startVm({
-      'main.js': `const echo = event => __HOST_API_PORT__.postMessage(event.data);
-        __HOST_API_PORT__.addEventListener('message', echo);
-        __HOST_API_PORT__.addEventListener('message', echo);`,
+      'main.js': `__HOST_API_TRANSPORT__.subscribe(frame => __HOST_API_TRANSPORT__.postMessage(new Uint8Array([1, frame[0]])));
+        __HOST_API_TRANSPORT__.subscribe(frame => __HOST_API_TRANSPORT__.postMessage(new Uint8Array([2, frame[0]])));`,
     });
     await vm.run();
 
@@ -119,14 +131,14 @@ describe('createQuickJsVm', () => {
     vm.wire.postMessage(new Uint8Array([9]));
 
     // Then
-    expect(frames).toEqual([new Uint8Array([9])]);
+    expect(frames).toEqual([new Uint8Array([2, 9])]);
   });
 
-  it('As a host, I am told of a listener in the module that throws, and the next listener still hears', async () => {
+  it('As a host, I am told of a subscriber in the module that throws', async () => {
     // Given
     const { vm, frames, errors } = await startVm({
-      'main.js': `__HOST_API_PORT__.onmessage = () => { throw new RangeError('bad frame'); };
-        __HOST_API_PORT__.addEventListener('message', event => __HOST_API_PORT__.postMessage(event.data));`,
+      'main.js': `__HOST_API_TRANSPORT__.subscribe(() => { throw new RangeError('bad frame'); });
+        __HOST_API_TRANSPORT__.postMessage(new Uint8Array([0]));`,
     });
     await vm.run();
 
@@ -135,27 +147,45 @@ describe('createQuickJsVm', () => {
 
     // Then
     expect({ frames, errors: errors.map(error => error.message) }).toEqual({
-      frames: [new Uint8Array([3])],
-      errors: ['A message listener in the VM threw: RangeError: bad frame'],
+      frames: [new Uint8Array([0])],
+      errors: ['A host transport subscriber in the VM threw: RangeError: bad frame'],
     });
   });
 
-  it('As a host, I am told when a module adds listeners past the cap, and the extra ones never hear', async () => {
+  it('As a product SDK, I hear the transport is connected at once and once a method is ready to send', async () => {
     // Given
-    const { vm, frames, errors } = await startVm({
-      'main.js': `for (let index = 0; index < 33; index += 1) {
-          __HOST_API_PORT__.addEventListener('message', () => __HOST_API_PORT__.postMessage(new Uint8Array([index])));
-        }`,
+    const { vm, frames } = await startVm({
+      'main.js': `const transport = __HOST_API_TRANSPORT__;
+        const seen = [];
+        transport.subscribeConnectionStatus(status => seen.push(status));
+        transport.prepare({ trait: 7, method: 0 }).then(() => {
+          transport.postMessage(new Uint8Array([seen.length, seen[0] === 'connected' ? 1 : 0]));
+        });`,
+    });
+
+    // When
+    await vm.run();
+
+    // Then
+    expect(frames).toEqual([new Uint8Array([1, 1])]);
+  });
+
+  it('As a product SDK, I stop hearing frames once I unsubscribe from the transport', async () => {
+    // Given
+    const { vm, frames } = await startVm({
+      'main.js': `const transport = __HOST_API_TRANSPORT__;
+        let heard = 0;
+        const unsubscribe = transport.subscribe(() => { heard += 1; });
+        transport.postMessage(new Uint8Array([0]));
+        unsubscribe();
+        transport.subscribe(() => transport.postMessage(new Uint8Array([heard])));`,
     });
     await vm.run();
 
     // When
-    vm.wire.postMessage(new Uint8Array([0]));
+    vm.wire.postMessage(new Uint8Array([1]));
 
     // Then
-    expect({ heard: frames.length, errors: errors.map(error => error.message) }).toEqual({
-      heard: 32,
-      errors: ['The VM added more than 32 message listeners'],
-    });
+    expect(frames).toEqual([new Uint8Array([0]), new Uint8Array([0])]);
   });
 });

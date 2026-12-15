@@ -7,7 +7,7 @@ import releaseAsyncify from '@jitl/quickjs-wasmfile-release-asyncify';
 import type { QuickJSAsyncContext, QuickJSHandle } from 'quickjs-emscripten-core';
 import { newQuickJSAsyncWASMModuleFromVariant } from 'quickjs-emscripten-core';
 
-import { createHostApiPort } from './createHostApiPort.js';
+import { createHostApiTransport } from './createHostApiTransport.js';
 import type { ModuleFiles } from './createModuleLoader.js';
 import { createModuleLoader } from './createModuleLoader.js';
 import type { VmBytes } from './createVmBytes.js';
@@ -53,7 +53,7 @@ export type QuickJsVm = Awaited<ReturnType<typeof createQuickJsVm>>;
 const DEFAULT_MAX_FETCH_BODY_BYTES = 100 * 1024 * 1024;
 
 /**
- * Builds one QuickJS VM, with the host API port and the browser marks a worker script looks for, ready to run its
+ * Builds one QuickJS VM, with the host transport and the browser marks a worker script looks for, ready to run its
  * entrypoint. Subscribe to `wire` before `run`, so no frame the module posts as it starts is missed.
  *
  * Rejects when the WebAssembly module fails to load or the VM cannot be set up.
@@ -76,7 +76,7 @@ export async function createQuickJsVm({
   const loader = createModuleLoader(files);
   vm.runtime.setModuleLoader(loader.load, loader.normalize);
   const bytes = createVmBytes({ vm });
-  const port = createHostApiPort({ vm, bytes, onError });
+  const transport = createHostApiTransport({ vm, bytes, onError });
   const globals = injectGlobals({
     vm,
     bytes,
@@ -91,7 +91,7 @@ export async function createQuickJsVm({
   let disposed = false;
 
   return {
-    wire: port.wire,
+    wire: transport.wire,
     /**
      * Evaluates the entrypoint and resolves once the module and its top-level await finish. A repeated call returns
      * the first run.
@@ -111,7 +111,7 @@ export async function createQuickJsVm({
       }
       disposed = true;
       globals.dispose();
-      port.dispose();
+      transport.dispose();
       bytes.dispose();
       try {
         vm.runtime.executePendingJobs();
