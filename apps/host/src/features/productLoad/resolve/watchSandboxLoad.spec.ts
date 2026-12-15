@@ -44,7 +44,7 @@ describe('watchSandboxLoad', () => {
     frame.postStatus({ done: true, outcome: 'loaded' });
 
     // Then
-    expect(heard).toEqual(['cleared', { outcome: 'loaded', failedStep: undefined }]);
+    expect(heard).toEqual(['cleared', { outcome: 'loaded' }]);
   });
 
   it('As a visitor, my app frame clears the screen for its password prompt and later fails, and I hear the clear first and then failed with its step', () => {
@@ -58,7 +58,7 @@ describe('watchSandboxLoad', () => {
     frame.postStatus({ done: true, outcome: 'failed', failedStep: 'archive_password' });
 
     // Then
-    expect(heard).toEqual(['cleared', { outcome: 'failed', failedStep: 'archive_password' }]);
+    expect(heard).toEqual(['cleared', { outcome: 'failed', failedStep: 'archive_password', failedReason: null }]);
   });
 
   it('As a visitor, my app frame reports twice and I hear the screen cleared once and both outcomes', () => {
@@ -74,8 +74,8 @@ describe('watchSandboxLoad', () => {
     // Then
     expect(heard).toEqual([
       'cleared',
-      { outcome: 'loaded', failedStep: undefined },
-      { outcome: 'failed', failedStep: 'content_fetch' },
+      { outcome: 'loaded' },
+      { outcome: 'failed', failedStep: 'content_fetch', failedReason: null },
     ]);
   });
 
@@ -107,7 +107,7 @@ describe('watchSandboxLoad', () => {
     frame.postStatus({ done: true, outcome: 'loaded' });
 
     // Then
-    expect(heard).toEqual([{ outcome: 'loaded', failedStep: undefined }]);
+    expect(heard).toEqual([{ outcome: 'loaded' }]);
   });
 
   it('As a visitor, I start following my app frame after it reported twice and hear its latest outcome at once, then the next one', () => {
@@ -124,8 +124,8 @@ describe('watchSandboxLoad', () => {
 
     // Then it heard the latest outcome first and then the new one
     expect(heard).toEqual([
-      { outcome: 'loaded', failedStep: undefined },
-      { outcome: 'failed', failedStep: 'content_fetch' },
+      { outcome: 'loaded' },
+      { outcome: 'failed', failedStep: 'content_fetch', failedReason: null },
     ]);
   });
 
@@ -161,7 +161,7 @@ describe('watchSandboxLoad', () => {
 
     // Then the throw was reported as a listener's and the other follower heard the outcome
     expect(captures.exception.mock.calls.map(([, context]) => context.step)).toEqual(['listener']);
-    expect(heard).toEqual([{ outcome: 'loaded', failedStep: undefined }]);
+    expect(heard).toEqual([{ outcome: 'loaded' }]);
   });
 
   it('As an operator, I watch a follower of the screen clear throw and see it reported as a clear listener while the other followers still hear the clear', () => {

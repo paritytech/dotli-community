@@ -98,6 +98,9 @@ The owner may change or remove any rule. A change here lands in the same commit 
   joins a signal an existing flow already turns into an outcome, such as a failure screen, and the question is whether
   it gets a module of its own or a state of its own, where its action runs, and where a choice that needs a call with a
   side effect, such as a one-time claim, is made.
+- [new-result-kind-on-a-cross-release-message](new-result-kind-on-a-cross-release-message.md): a message between two
+  sides that deploy apart reports its result in a closed string union, and a new kind of end must be told apart by the
+  receiver, so the question is whether the union widens or an optional field classifies an existing value.
 - [page-reloads-itself-once-for-a-failure](page-reloads-itself-once-for-a-failure.md): a page reloads itself
   automatically when loading an item fails in a way a reload usually cures, and the question is how it avoids a reload
   loop and when the memory of the reload ends.

@@ -15,6 +15,10 @@ const SANDBOX_SENDS: [string, SandboxToHostMessage][] = [
   ['progress text', { type: 'dotli:loading-status', message: 'Fetching via bitswap...' }],
   ['a loaded content', { type: 'dotli:loading-status', done: true, outcome: 'loaded' }],
   ['a failed load', { type: 'dotli:loading-status', done: true, outcome: 'failed', failedStep: 'content_fetch' }],
+  [
+    'a failed load for an unsupported browser',
+    { type: 'dotli:loading-status', done: true, outcome: 'failed', failedReason: 'unsupported_browser' },
+  ],
   ['an early prompt', { type: 'dotli:loading-status', done: true }],
   [
     'a debug event',
@@ -87,6 +91,18 @@ describe('sandbox messages', () => {
 
     // Then
     expect(received).not.toHaveProperty('failedStep');
+  });
+
+  it.each([
+    ['a reason I do not know', { outcome: 'failed', failedReason: 'cosmic_rays' }],
+    ['a reason that is not a string', { outcome: 'failed', failedReason: 1 }],
+    ['a reason beside a loaded outcome', { outcome: 'loaded', failedReason: 'unsupported_browser' }],
+  ])('As the host, I drop %s from a loading status', (_name, fields) => {
+    // When
+    const received = parseSandboxToHostMessage({ type: 'dotli:loading-status', done: true, ...fields });
+
+    // Then
+    expect(received).not.toHaveProperty('failedReason');
   });
 
   it('As the sandbox, I read a block the host fetched with its bytes', () => {

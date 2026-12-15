@@ -3,7 +3,7 @@
 
 // What the sandbox tells its host.
 
-import { postToHost, type SandboxNavigateMessage } from '@dotli/sandbox-wire';
+import { postToHost, type SandboxLoadFailureReason, type SandboxNavigateMessage } from '@dotli/sandbox-wire';
 import { realTimers, type Timers } from '@dotli/shared';
 
 import type { SandboxStep } from '../boot/describeSandboxFailure.js';
@@ -31,7 +31,10 @@ export function createHostMessages({ parent, timers = realTimers }: Params) {
   return {
     /** Puts `message` on the host's loading screen as progress text. Throws what posting to the host throws. */
     showStatus,
-    /** Ends the host's loading screen with the load's outcome. Throws what posting to the host throws. */
+    /**
+     * Ends the host's loading screen with the load's outcome, and for a failure the browser caused, its reason. Throws
+     * what posting to the host throws.
+     */
     notifyLoadingDone,
     /** Ends the host's loading screen with no outcome. Throws what posting to the host throws. */
     dismissLoading,
@@ -48,7 +51,10 @@ export function createHostMessages({ parent, timers = realTimers }: Params) {
     postToHost(parent, { type: 'dotli:loading-status', message });
   }
 
-  function notifyLoadingDone(result: { outcome: 'loaded' } | { outcome: 'failed'; failedStep: SandboxStep }): void {
+  function notifyLoadingDone(
+    result:
+      { outcome: 'loaded' } | { outcome: 'failed'; failedStep: SandboxStep; failedReason?: SandboxLoadFailureReason },
+  ): void {
     postToHost(parent, { type: 'dotli:loading-status', done: true, ...result });
   }
 

@@ -25,7 +25,7 @@ delivers over an authenticated reply. It also holds the host's listener.
 - **Messages:** `parseHostToSandboxMessage`, `postToHost`, `HostToSandboxMessage`, `SandboxToHostMessage`,
   `BitswapResultMessage`, `SandboxNavigateMessage`, `SandboxContractRequestMessage`, `SandboxContractMessage`.
 - **Violation report:** `parseApiViolationMessage`, `ApiViolationMessage`.
-- **Load outcome:** `SandboxLoadOutcome`, `isLoadedOutcome`.
+- **Load outcome:** `SandboxLoadOutcome`, `SandboxLoadFailureReason`, `isLoadedOutcome`.
 - **Channel:** `startSandboxChannel`, `StartedSandboxChannel`, `SandboxChannel` (without `stop`), `SandboxSender`,
   `SandboxMessageType`, `SandboxMessageOf`.
 
