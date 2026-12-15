@@ -5,7 +5,6 @@ import type { DotnsContracts } from '@dotli/config';
 import type { Api } from './createRawApi.js';
 import type { ExecutableKind, ExecutableManifest, ManifestResult } from './manifestTypes.js';
 import { readManifestText } from './readManifestText.js';
-import { computeNamehash } from './storageSlots.js';
 import { toExecutableManifestResult } from './toExecutableManifestResult.js';
 
 type Params = {
@@ -30,7 +29,7 @@ export function readExecutableManifest({
   return readManifestText({
     api,
     dotns,
-    node: computeNamehash(`${kind}.${label}.${dotns.TLD}`),
+    name: `${kind}.${label}.${dotns.TLD}`,
     key: EXECUTABLE_MANIFEST_KEY,
     metricKind: kind,
     judge: raw => toExecutableManifestResult(raw, kind),

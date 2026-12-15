@@ -5,7 +5,6 @@ import type { DotnsContracts } from '@dotli/config';
 import type { Api } from './createRawApi.js';
 import type { ManifestResult, RootManifest } from './manifestTypes.js';
 import { readManifestText } from './readManifestText.js';
-import { computeNamehash } from './storageSlots.js';
 import { toRootManifestResult } from './toRootManifestResult.js';
 
 type Params = {
@@ -24,7 +23,7 @@ export function readRootManifest({ api, dotns, label }: Params): Promise<Manifes
   return readManifestText({
     api,
     dotns,
-    node: computeNamehash(`${label}.${dotns.TLD}`),
+    name: `${label}.${dotns.TLD}`,
     key: ROOT_MANIFEST_KEY,
     metricKind: 'root',
     judge: toRootManifestResult,

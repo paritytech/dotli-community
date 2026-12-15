@@ -78,7 +78,8 @@ function createFakeClients(shapes: ApiShape[] = []): {
         return answer;
       },
       resolveTrieIds: () => Promise.resolve(new Map()),
-      readSlots: (_contract, keys) => Promise.resolve(keys.map(() => null)),
+      readSlots: (contractAddress, slotKeys, at) =>
+        Promise.all(slotKeys.map(slotKey => api.readSlot(contractAddress, slotKey, at))),
       onStop: (callback: () => void) => {
         if (stopped) {
           callback();
