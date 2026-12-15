@@ -8,6 +8,16 @@
 /** How the sandbox's load of the product's content ended. */
 export type SandboxLoadOutcome = 'loaded' | 'failed';
 
+/** Why a failed load could not run: the browser lacks something the load needs, so it ended for the environment, not a defect. */
+export type SandboxLoadFailureReason = 'unsupported_browser';
+
+// The one list of reasons the type and the parser both read.
+const LOAD_FAILURE_REASONS = ['unsupported_browser'] as const satisfies readonly SandboxLoadFailureReason[];
+
+function isLoadFailureReason(value: unknown): value is SandboxLoadFailureReason {
+  return LOAD_FAILURE_REASONS.some(reason => reason === value);
+}
+
 /** Whether the sandbox loaded the product's content. Never throws. */
 export function isLoadedOutcome(outcome: SandboxLoadOutcome): boolean {
   switch (outcome) {
@@ -27,6 +37,8 @@ export type LoadingStatusMessage = {
   outcome?: SandboxLoadOutcome;
   /** The step a failed load stopped at, as a short snake_case token. Read only beside a `failed` outcome. */
   failedStep?: string;
+  /** Why the load failed, when the cause is the browser. Read only beside a `failed` outcome. */
+  failedReason?: SandboxLoadFailureReason;
 };
 
 /** The debug panel's own event union lives in `@dotli/truapi-debug`, which this package does not import. */
@@ -141,7 +153,7 @@ function isNonEmptyString(value: unknown): value is string {
 const FAILED_STEP_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
 function parseLoadingStatus(data: Record<string, unknown>): LoadingStatusMessage {
-  const { message, done, outcome, failedStep } = data;
+  const { message, done, outcome, failedStep, failedReason } = data;
   return {
     type: 'dotli:loading-status',
     ...(typeof message === 'string' ? { message } : {}),
@@ -150,6 +162,7 @@ function parseLoadingStatus(data: Record<string, unknown>): LoadingStatusMessage
     ...(outcome === 'failed' && typeof failedStep === 'string' && FAILED_STEP_RE.test(failedStep)
       ? { failedStep }
       : {}),
+    ...(outcome === 'failed' && isLoadFailureReason(failedReason) ? { failedReason } : {}),
   };
 }
 

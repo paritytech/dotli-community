@@ -19,6 +19,7 @@ export type {
   HostToSandboxMessage,
   SandboxContractMessage,
   SandboxContractRequestMessage,
+  SandboxLoadFailureReason,
   SandboxLoadOutcome,
   SandboxNavigateMessage,
   SandboxToHostMessage,
