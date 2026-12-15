@@ -46,6 +46,12 @@ const retriesOnce = (failure) => failure.kind === 'engine-fatal' && failure.tran
 const retriesOnce = (failure) => failure.kind === 'engine-fatal' && isNetworkMessage(failure.error.message);
 ```
 
+## Not when
+
+- The kind travels in a message between two sides that deploy apart and can run different releases, and the field
+  that carries it is a closed union the wire may not retype. Keep the existing value and classify the new cause in an
+  optional field, as [new-result-kind-on-a-cross-release-message](new-result-kind-on-a-cross-release-message.md) says.
+
 ## Cases
 
 - A page's load failure kind for its background protocol engine covered both a network failure while the engine
