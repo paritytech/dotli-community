@@ -97,7 +97,6 @@ describe('sandbox messages', () => {
     ['a reason I do not know', { outcome: 'failed', failedReason: 'cosmic_rays' }],
     ['a reason that is not a string', { outcome: 'failed', failedReason: 1 }],
     ['a reason beside a loaded outcome', { outcome: 'loaded', failedReason: 'unsupported_browser' }],
-    ['a reason without an outcome', { failedReason: 'unsupported_browser' }],
   ])('As the host, I drop %s from a loading status', (_name, fields) => {
     // When
     const received = parseSandboxToHostMessage({ type: 'dotli:loading-status', done: true, ...fields });

@@ -1075,10 +1075,10 @@ function setupLoader(params: Params = {}) {
 
   function reportContent(
     outcome: SandboxLoadOutcome,
-    failedStep?: string,
-    failedReason?: SandboxLoadFailureReason,
+    failedStep: string | null = null,
+    failedReason: SandboxLoadFailureReason | null = null,
   ): Promise<void> {
-    const report = { outcome, failedStep, failedReason };
+    const report: SandboxLoadReport = outcome === 'loaded' ? { outcome } : { outcome, failedStep, failedReason };
     latestOutcome = report;
     sandboxOutcomes.emit(report);
     return Promise.resolve();
