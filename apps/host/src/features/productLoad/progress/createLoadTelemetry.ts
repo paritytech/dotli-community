@@ -367,7 +367,7 @@ export function createLoadTelemetry({
       },
       content: {
         failed: fail,
-        contentSettled({ traced: { trace } }, { report: { outcome, failedStep } }) {
+        contentSettled({ traced: { trace } }, { report: { outcome, failedStep, failedReason } }) {
           // The content fetch outlives the handoff, so each of its outcomes is heard, while the trace keeps the first.
           if (isLoadedOutcome(outcome)) {
             contentReport.log.event('Content loaded');
@@ -375,8 +375,17 @@ export function createLoadTelemetry({
             trace.finish('rendered');
             return;
           }
-          contentReport.log.event('Content failed', { failed_step: failedStep ?? 'unknown' });
-          trace.finish('content_error', { failedStep });
+          // A sandbox on an older release sends no reason, so each of its failures is a content error.
+          switch (failedReason) {
+            case 'unsupported_browser':
+              contentReport.log.event('Content unsupported by the browser', { failed_step: failedStep ?? 'unknown' });
+              trace.finish('unsupported', { failedStep });
+              return;
+            case undefined:
+              contentReport.log.event('Content failed', { failed_step: failedStep ?? 'unknown' });
+              trace.finish('content_error', { failedStep });
+              return;
+          }
         },
       },
       ended: null,

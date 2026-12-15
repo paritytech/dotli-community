@@ -5,7 +5,7 @@
 // how its load ended. The sandbox speaks within seconds of starting. A frame whose origin the browser blocks, or whose
 // page never runs, says nothing, and without a deadline the load would wait for it for good.
 
-import type { SandboxChannel, SandboxLoadOutcome } from '@dotli/sandbox-wire';
+import type { SandboxChannel, SandboxLoadFailureReason, SandboxLoadOutcome } from '@dotli/sandbox-wire';
 import { createReporter, defineCount } from '@dotli/metrics';
 import {
   createListenerSet,
@@ -18,7 +18,11 @@ import {
 } from '@dotli/shared';
 
 /** What the sandbox reported about how its load ended. */
-export type SandboxLoadReport = { outcome: SandboxLoadOutcome; failedStep: string | undefined };
+export type SandboxLoadReport = {
+  outcome: SandboxLoadOutcome;
+  failedStep: string | undefined;
+  failedReason: SandboxLoadFailureReason | undefined;
+};
 
 export type SandboxLoad = ReturnType<typeof watchSandboxLoad>;
 
@@ -117,7 +121,7 @@ export function watchSandboxLoad(channel: Pick<SandboxChannel, 'on'>, { timers =
     handlers: {
       idle: {
         started(_state, _event, { emitState, update }) {
-          const stopListening = channel.on('dotli:loading-status', ({ done, outcome, failedStep }) => {
+          const stopListening = channel.on('dotli:loading-status', ({ done, outcome, failedStep, failedReason }) => {
             if (done !== true) {
               update({ kind: 'spoke' });
               return;
@@ -126,7 +130,7 @@ export function watchSandboxLoad(channel: Pick<SandboxChannel, 'on'>, { timers =
             // A `done` without an outcome only clears the screen for a prompt the sandbox shows before its content.
             update({ kind: 'doneHeard' });
             if (outcome !== undefined) {
-              update({ kind: 'outcomeHeard', report: { outcome, failedStep } });
+              update({ kind: 'outcomeHeard', report: { outcome, failedStep, failedReason } });
             }
           });
           emitState({ kind: 'unheard', stopListening });

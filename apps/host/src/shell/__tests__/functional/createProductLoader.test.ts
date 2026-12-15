@@ -13,7 +13,7 @@ import { flush } from 'solid-js';
 import type { Backend } from '@dotli/config';
 import { bindCaptureSink, m, type CaptureContext, type SpanValue } from '@dotli/metrics';
 import { ProtocolFatalError, ProtocolVersionMismatchError } from '@dotli/protocol';
-import type { SandboxLoadOutcome } from '@dotli/sandbox-wire';
+import type { SandboxLoadFailureReason, SandboxLoadOutcome } from '@dotli/sandbox-wire';
 import { createListenerSet, noop, waitForStatus } from '@dotli/shared';
 import { createManualTimers, createMemoryStorage, resetAllStoresForTests } from '@dotli/shared/testing';
 import type { CachedManifests } from '@dotli/storage';
@@ -407,6 +407,18 @@ describe('createProductLoader', () => {
     // Then
     expect(nextAttempt.attemptNumber).toBe(2);
     expect(readResolution()).toMatchObject({ outcome: 'content_error', failed_step: 'archive_fetch' });
+  });
+
+  it('As an operator, I see a load whose sandbox found the browser unable to run the app traced as unsupported, with the trace naming the failed step', async () => {
+    // Given
+    const { loader, reportContent, readResolution } = setupLoader({ published: { doom: 'bafy-base' } });
+    await loader.load('doom');
+
+    // When the sandbox fails for the browser
+    await reportContent('failed', 'sw_store', 'unsupported_browser');
+
+    // Then
+    expect(readResolution()).toMatchObject({ outcome: 'unsupported', failed_step: 'sw_store' });
   });
 
   it('As a visitor whose app failed in the sandbox, I retry it there and once it loads my journey ends, with the trace keeping the first failure', async () => {
@@ -1061,8 +1073,12 @@ function setupLoader(params: Params = {}) {
     }
   }
 
-  function reportContent(outcome: SandboxLoadOutcome, failedStep?: string): Promise<void> {
-    const report = { outcome, failedStep };
+  function reportContent(
+    outcome: SandboxLoadOutcome,
+    failedStep?: string,
+    failedReason?: SandboxLoadFailureReason,
+  ): Promise<void> {
+    const report = { outcome, failedStep, failedReason };
     latestOutcome = report;
     sandboxOutcomes.emit(report);
     return Promise.resolve();

@@ -61,6 +61,22 @@ describe('watchSandboxLoad', () => {
     expect(heard).toEqual(['cleared', { outcome: 'failed', failedStep: 'archive_password' }]);
   });
 
+  it('As a visitor whose browser cannot run my app, my app frame fails and I hear failed with its step and the browser as its reason', () => {
+    // Given
+    const frame = createSandboxFrame();
+    const load = watchSandboxLoad(frame.channel, { timers: createManualTimers() });
+    const heard = recordInOrder(load);
+
+    // When
+    frame.postStatus({ done: true, outcome: 'failed', failedStep: 'sw_store', failedReason: 'unsupported_browser' });
+
+    // Then
+    expect(heard).toEqual([
+      'cleared',
+      { outcome: 'failed', failedStep: 'sw_store', failedReason: 'unsupported_browser' },
+    ]);
+  });
+
   it('As a visitor, my app frame reports twice and I hear the screen cleared once and both outcomes', () => {
     // Given a watch that records what it hears, in order
     const frame = createSandboxFrame();
