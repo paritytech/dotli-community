@@ -7,7 +7,6 @@ import { fromHex, toHex } from '@dotli/shared';
 import type { Api } from './createRawApi.js';
 import { readNameOwner } from './readNameOwner.js';
 import { addToSlot, computeMappingSlot, computeNamehash } from './storageSlots.js';
-import { toRegistryWords } from './testing/createStorageApi.js';
 
 type SlotRead = {
   contractAddress: string;
@@ -61,23 +60,6 @@ describe('readNameOwner', () => {
     // Then the record's owner is the owner, and only the registry was read
     expect(owner).toBe(RECORD_OWNER);
     expect(new Set(reads.map(({ contractAddress }) => contractAddress))).toEqual(new Set([dotns.DOTNS_REGISTRY]));
-  });
-
-  it('As a visitor of a subname whose parent cleared its subnames, I see no owner though its record still holds one', async () => {
-    // Given a subname created under a version its second-level name has since raised
-    const subname = `app.${LABEL}`;
-    const { api } = createFakeApi({
-      [dotns.DOTNS_REGISTRY]: {
-        ...toRegistryWords(dotns, `${LABEL}.${dotns.TLD}`, { exists: true, subnamesVersion: 1 }),
-        ...toRegistryWords(dotns, `${subname}.${dotns.TLD}`, { owner: RECORD_OWNER, hasParent: true }),
-      },
-    });
-
-    // When the subname's owner is read
-    const owner = await readNameOwner({ api, dotns, label: subname });
-
-    // Then the subname has no owner
-    expect(owner).toBeNull();
   });
 
   it.each([

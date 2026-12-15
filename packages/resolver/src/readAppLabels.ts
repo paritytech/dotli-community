@@ -32,37 +32,42 @@ export async function readAppLabels({ api, dotns, labels }: Params): Promise<Set
       };
     }),
   );
-  const [records, words] = await api.withBestBlock(async atHash => {
+  return api.withBestBlock(async atHash => {
+    const values = await api.readSlots(
+      dotns.DOTNS_CONTENT_RESOLVER,
+      names.map(({ valueSlotKey }) => valueSlotKey),
+      { atHash },
+    );
+    // Most names hold no contenthash, so only the few that do are checked against the Registry.
+    const stored = names.filter(({ valueSlotKey }, index) => {
+      const word = values[index] ?? null;
+      return word !== null && decodeBytesSlot(word, valueSlotKey) !== null;
+    });
+    if (stored.length === 0) {
+      return new Set<string>();
+    }
     // Both reads settle before either result is used, so the pin outlives them.
-    const [recordsRead, wordsRead] = await Promise.allSettled([
-      readLiveRecords({ api, dotns, names: names.map(({ name }) => name), atHash }),
+    const [records, versions] = await Promise.allSettled([
+      readLiveRecords({ api, dotns, names: stored.map(({ name }) => name), atHash }),
       api.readSlots(
         dotns.DOTNS_CONTENT_RESOLVER,
-        names.flatMap(({ valueSlotKey, versionSlotKey }) => [valueSlotKey, versionSlotKey]),
+        stored.map(({ versionSlotKey }) => versionSlotKey),
         { atHash },
       ),
     ]);
-    if (recordsRead.status === 'rejected') {
-      throw recordsRead.reason;
+    if (records.status === 'rejected') {
+      throw records.reason;
     }
-    if (wordsRead.status === 'rejected') {
-      throw wordsRead.reason;
+    if (versions.status === 'rejected') {
+      throw versions.reason;
     }
-    return [recordsRead.value, wordsRead.value] as const;
+    const appLabels = new Set<string>();
+    for (const [index, { label }] of stored.entries()) {
+      // A name that does not resolve has no version, so nothing matches it.
+      if (records.value[index]?.recordsVersion === decodeUint64(versions.value[index] ?? null)) {
+        appLabels.add(label);
+      }
+    }
+    return appLabels;
   });
-  const appLabels = new Set<string>();
-  for (const [index, { label, valueSlotKey }] of names.entries()) {
-    const record = records[index] ?? null;
-    const valueWord = words[index * 2] ?? null;
-    const versionWord = words[index * 2 + 1] ?? null;
-    if (
-      record !== null &&
-      valueWord !== null &&
-      decodeBytesSlot(valueWord, valueSlotKey) !== null &&
-      decodeUint64(versionWord) === record.recordsVersion
-    ) {
-      appLabels.add(label);
-    }
-  }
-  return appLabels;
 }

@@ -5,6 +5,7 @@ import type { DotnsContracts } from '@dotli/config';
 import { fromHex } from '@dotli/shared';
 import type { Api } from '../createRawApi.js';
 import { addToSlot, computeMappingSlot, computeNamehash } from '../storageSlots.js';
+import { BLOCK_HASH } from './constants.js';
 
 /** The words each contract holds, by slot key. */
 export type Storage = Record<string, Record<string, Uint8Array>>;
@@ -25,8 +26,6 @@ export type RegistryName = {
   /** The parent's subnames version when the name was created. */
   createdUnder?: number;
 };
-
-export const BLOCK_HASH = '0x0b';
 
 /**
  * An `Api` that answers every read from `storage` at `BLOCK_HASH`, or rejects every slot read with `failure`. `reads`
@@ -64,9 +63,9 @@ export function toRegistryWords(dotns: DotnsContracts, name: string, held: Regis
   const flags = new Uint8Array(32);
   flags[11] = held.exists === true ? 1 : 0;
   const versions = new Uint8Array(32);
-  versions[31] = held.recordsVersion ?? 0;
-  versions[23] = held.subnamesVersion ?? 0;
-  versions[15] = held.createdUnder ?? 0;
+  setUint64(versions, 0, held.recordsVersion ?? 0);
+  setUint64(versions, 8, held.subnamesVersion ?? 0);
+  setUint64(versions, 16, held.createdUnder ?? 0);
   const parent = new Uint8Array(32).fill(held.hasParent === true ? 1 : 0);
   return {
     [ownerSlot]: toAddressWord(held.owner),
@@ -79,7 +78,7 @@ export function toRegistryWords(dotns: DotnsContracts, name: string, held: Regis
 /** The word of a version a record was written under. */
 export function toVersionWord(version: number): Uint8Array {
   const word = new Uint8Array(32);
-  word[31] = version;
+  setUint64(word, 0, version);
   return word;
 }
 
@@ -97,4 +96,9 @@ function toAddressWord(address: string | undefined): Uint8Array {
     word.set(fromHex(address), 12);
   }
   return word;
+}
+
+/** Writes `value` as a `uint64` that ends `offset` bytes above the word's low end, where Solidity packs a field. */
+function setUint64(word: Uint8Array, offset: number, value: number): void {
+  new DataView(word.buffer).setBigUint64(word.length - offset - 8, BigInt(value));
 }

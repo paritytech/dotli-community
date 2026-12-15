@@ -9,6 +9,7 @@ import {
   addToSlot,
   readWordAsBigInt,
   decodeBytesSlot,
+  decodeUint64,
   computeArrayElementSlot,
 } from './storageSlots.js';
 
@@ -166,6 +167,27 @@ describe('readWordAsBigInt', () => {
 
     // Then
     expect(value).toBe(expected);
+  });
+});
+
+describe('decodeUint64', () => {
+  it('As the resolver reading dotNS storage, I read each uint64 packed in one word at its own offset', () => {
+    // Given a word that packs three fields from its low end: 0x0102030405060708, then 0x1112131415161718, then 0x21
+    const word = fromHex('0x0000000000000000000000000000002111121314151617180102030405060708');
+
+    // When
+    const fields = [decodeUint64(word), decodeUint64(word, 8), decodeUint64(word, 16)];
+
+    // Then
+    expect(fields).toEqual([0x0102030405060708n, 0x1112131415161718n, 0x21n]);
+  });
+
+  it('As the resolver reading dotNS storage, I read an unset word as zero', () => {
+    // When
+    const value = decodeUint64(null);
+
+    // Then
+    expect(value).toBe(0n);
   });
 });
 

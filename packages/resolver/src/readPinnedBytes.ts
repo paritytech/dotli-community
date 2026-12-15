@@ -37,6 +37,33 @@ async function readBytesAt(
     return null;
   }
   const baseData = await api.readSlot(contractAddress, baseSlotKey, { atHash: hash, trieId });
+  return readBytesData({ api, contractAddress, baseSlotKey, context, baseData, atHash: hash, trieId });
+}
+
+type DataParams = Params & {
+  /** The word at `baseSlotKey`, or `null` when it is unset. */
+  baseData: Uint8Array | null;
+  /** A block a `withBestBlock` read holds. */
+  atHash: string;
+  /** The contract's `trie_id` at that block. */
+  trieId: Uint8Array;
+};
+
+/**
+ * Reads the rest of a Solidity `bytes` value whose base word a caller already holds, resolving `null` when it is unset.
+ * Rejects with `CorruptBytesSlotError` when the stored length needs more data slots than an array can hold, before any
+ * data slot is read. Rejects with `PartialStorageReadError` when a data slot is missing, and otherwise with
+ * `Api.readSlot`'s error.
+ */
+export async function readBytesData({
+  api,
+  contractAddress,
+  baseSlotKey,
+  context,
+  baseData,
+  atHash,
+  trieId,
+}: DataParams): Promise<Uint8Array | null> {
   if (baseData === null) {
     return null;
   }
@@ -52,7 +79,7 @@ async function readBytesAt(
     throw new CorruptBytesSlotError({ contractAddress, length: decoded.length, context });
   }
   const reads = Array.from({ length: slotsNeeded }, (_, index) =>
-    api.readSlot(contractAddress, addToSlot(decoded.dataSlot, index), { atHash: hash, trieId }),
+    api.readSlot(contractAddress, addToSlot(decoded.dataSlot, index), { atHash, trieId }),
   );
   // Every read settles before the walk, so the lowest failing slot decides the error and the pin outlives every read.
   const settled = await Promise.allSettled(reads);

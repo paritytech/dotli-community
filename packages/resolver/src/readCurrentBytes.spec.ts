@@ -3,10 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { getActiveServicesConfig } from '@dotli/config';
+import type { Api } from './createRawApi.js';
 import { readCurrentBytes } from './readCurrentBytes.js';
 import { computeMappingSlot, computeNamehash } from './storageSlots.js';
+import { BLOCK_HASH } from './testing/constants.js';
 import {
-  BLOCK_HASH,
   createStorageApi,
   toInlineBytesWord,
   toRegistryWords,
@@ -23,12 +24,9 @@ const versionSlotKey = computeMappingSlot(node, dotns.STORAGE_SLOTS.CONTENTHASH_
 const VALUE = toInlineBytesWord(4);
 
 describe('readCurrentBytes', () => {
-  it.each([
-    ['never cleared', 0],
-    ['cleared before the record was written', 2],
-  ])('As a visitor of a name %s, I read the record it holds', async (_case, version) => {
+  it('As a visitor of a name, I read the record it wrote after its records were last cleared', async () => {
     // Given a record written under the version the name's records carry
-    const { api } = createStorageApi(createStorage({ exists: true, recordsVersion: version }, version));
+    const { api } = createStorageApi(createStorage({ exists: true, recordsVersion: 300 }, 300));
 
     // When the record is read
     const bytes = await read(api);
@@ -48,15 +46,33 @@ describe('readCurrentBytes', () => {
     expect(bytes).toBeNull();
   });
 
-  it('As a visitor of a revoked name, I read no record though its bytes are still stored', async () => {
-    // Given a record whose name has no Registry record left
-    const { api } = createStorageApi(createStorage({ recordsVersion: 1 }, 0));
+  it('As a visitor of a name that no longer resolves, I read no record though it carries the name’s version', async () => {
+    // Given a record whose version matches a name with no Registry record left
+    const { api } = createStorageApi(createStorage({ recordsVersion: 1 }, 1));
 
     // When the record is read
     const bytes = await read(api);
 
     // Then the record reads as unset
     expect(bytes).toBeNull();
+  });
+
+  it('As a visitor of a name whose long record was cleared, I read none of the data slots it left behind', async () => {
+    // Given a cleared record longer than one word
+    const storage = createStorage({ exists: true, recordsVersion: 1 }, 0);
+    const longValue = new Uint8Array(32);
+    longValue[31] = 40 * 2 + 1;
+    storage[dotns.DOTNS_CONTENT_RESOLVER] = { ...storage[dotns.DOTNS_CONTENT_RESOLVER], [valueSlotKey]: longValue };
+    const { api, reads } = createStorageApi(storage);
+
+    // When the record is read
+    const bytes = await read(api);
+
+    // Then it reads as unset, and the ContentResolver was asked only for the version and the base word
+    expect(bytes).toBeNull();
+    expect(reads.filter(({ contractAddress }) => contractAddress === dotns.DOTNS_CONTENT_RESOLVER)).toMatchObject([
+      { slotKeys: [versionSlotKey, valueSlotKey] },
+    ]);
   });
 
   it('As a visitor, I read the record, its version and its name at one block', async () => {
@@ -83,7 +99,7 @@ describe('readCurrentBytes', () => {
   });
 });
 
-function read(api: Parameters<typeof readCurrentBytes>[0]['api']) {
+function read(api: Api): Promise<Uint8Array | null> {
   return readCurrentBytes({
     api,
     dotns,

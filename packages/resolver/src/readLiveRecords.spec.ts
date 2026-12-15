@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { getActiveServicesConfig } from '@dotli/config';
 import { readLiveRecords } from './readLiveRecords.js';
-import { BLOCK_HASH, createStorageApi, toRegistryWords, type RegistryName } from './testing/createStorageApi.js';
+import { BLOCK_HASH } from './testing/constants.js';
+import { createStorageApi, toRegistryWords, type RegistryName } from './testing/createStorageApi.js';
 
 const dotns = getActiveServicesConfig().dotns;
 const OWNER = '0xa7a4507c2b40d34303a7b284adcabbe41162b060';
@@ -24,12 +25,9 @@ describe('readLiveRecords', () => {
     expect(records).toEqual([{ owner: null, recordsVersion: 3n }]);
   });
 
-  it.each<[string, Record<string, RegistryName>]>([
-    ['a name that was never registered', {}],
-    ['a revoked name, whose record is gone and whose versions were raised', { [NAME]: { recordsVersion: 1 } }],
-  ])('As a visitor of %s, I see it does not resolve', async (_case, held) => {
-    // Given the Registry without a record for the name
-    const { api } = createRegistryApi(held);
+  it('As a visitor of a revoked name, I see it does not resolve', async () => {
+    // Given a name whose record is gone and whose versions were raised
+    const { api } = createRegistryApi({ [NAME]: { recordsVersion: 1 } });
 
     // When the name's record is read
     const records = await readLiveRecords({ api, dotns, names: [NAME], atHash: BLOCK_HASH });

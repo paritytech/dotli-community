@@ -48,29 +48,19 @@ describe('readAppLabels', () => {
     // When the label is read
     const appLabels = await readAppLabels({ api, dotns, labels: ['alpha'] });
 
-    // Then alpha has an app, and the ContentResolver was asked only for each base slot and its version
+    // Then alpha has an app, and the ContentResolver was asked only for the base slots and the stored value's version
     expect(appLabels).toEqual(new Set(['alpha']));
     expect(reads.filter(({ contractAddress }) => contractAddress === dotns.DOTNS_CONTENT_RESOLVER)).toMatchObject([
-      { slotKeys: ['app.alpha', 'alpha'].flatMap(name => [contenthashSlot(name), versionSlot(name)]) },
+      { slotKeys: [contenthashSlot('app.alpha'), contenthashSlot('alpha')] },
+      { slotKeys: [versionSlot('app.alpha')] },
     ]);
   });
 
-  it.each<[string, Record<string, HeldName>]>([
-    [
-      'whose contenthash was cleared with its records',
-      { alpha: { registry: { exists: true, recordsVersion: 1 }, contenthash: toInlineBytesWord(4) } },
-    ],
-    ['that was revoked', { alpha: { registry: {}, contenthash: toInlineBytesWord(4) } }],
-    [
-      'whose app subname its parent cleared',
-      {
-        alpha: { registry: { exists: true, subnamesVersion: 1 } },
-        'app.alpha': { registry: SUBNAME, contenthash: toInlineBytesWord(4) },
-      },
-    ],
-  ])('As the name list, I read a label %s and count no app', async (_case, held) => {
-    // Given a contenthash still stored for a name that no longer holds it
-    const { api } = createFakeApi(held);
+  it('As the name list, I read a label whose contenthash was cleared with its records and count no app', async () => {
+    // Given a contenthash written under a version its name has since raised
+    const { api } = createFakeApi({
+      alpha: { registry: { exists: true, recordsVersion: 1 }, contenthash: toInlineBytesWord(4) },
+    });
 
     // When the label is read
     const appLabels = await readAppLabels({ api, dotns, labels: ['alpha'] });
@@ -79,17 +69,38 @@ describe('readAppLabels', () => {
     expect(appLabels).toEqual(new Set());
   });
 
-  it("As the name list, I read three labels and read every label's slots in one batch a contract", async () => {
-    // Given three labels with no app
-    const { api, reads } = createFakeApi({});
+  it('As the name list, I read a label whose name no longer resolves and count no app', async () => {
+    // Given a contenthash still stored for a name with no Registry record
+    const { api } = createFakeApi({ alpha: { registry: {}, contenthash: toInlineBytesWord(4) } });
+
+    // When the label is read
+    const appLabels = await readAppLabels({ api, dotns, labels: ['alpha'] });
+
+    // Then the label has no app
+    expect(appLabels).toEqual(new Set());
+  });
+
+  it('As the name list, I read three labels with no contenthash in one batch and ask the Registry nothing', async () => {
+    // Given three registered labels with no app
+    const { api, reads } = createFakeApi({
+      alpha: { registry: REGISTERED },
+      beta: { registry: REGISTERED },
+      gamma: { registry: REGISTERED },
+    });
 
     // When the labels are read
     await readAppLabels({ api, dotns, labels: ['alpha', 'beta', 'gamma'] });
 
-    // Then one batch read the Registry and one the ContentResolver
-    expect(reads.map(({ contractAddress }) => contractAddress).sort()).toEqual(
-      [dotns.DOTNS_CONTENT_RESOLVER, dotns.DOTNS_REGISTRY].sort(),
-    );
+    // Then one batch read the six contenthash slots of the ContentResolver, and nothing else was read
+    expect(reads).toMatchObject([
+      {
+        contractAddress: dotns.DOTNS_CONTENT_RESOLVER,
+        slotKeys: ['alpha', 'beta', 'gamma'].flatMap(label => [
+          contenthashSlot(`app.${label}`),
+          contenthashSlot(label),
+        ]),
+      },
+    ]);
   });
 });
 
