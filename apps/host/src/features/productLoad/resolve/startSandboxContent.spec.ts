@@ -166,7 +166,7 @@ describe('startSandboxContent', () => {
 function startContent({ cached, emitError, onListenerError, outcomeCame = false }: Params): ContentStand {
   const debug: DotliDebugEvent[] = [];
   const outcomes = createListenerSet<SandboxLoadReport>({ onListenerError: onListenerError ?? rethrow });
-  let latest: SandboxLoadReport | null = outcomeCame ? { outcome: 'loaded', failedStep: undefined } : null;
+  let latest: SandboxLoadReport | null = outcomeCame ? { outcome: 'loaded' } : null;
   const idle: (() => void)[] = [];
   const served = new Set<(from: BlockOrigin) => void>();
   const params: SandboxContentParams = {
@@ -207,7 +207,7 @@ function startContent({ cached, emitError, onListenerError, outcomeCame = false 
       }
     },
     finishSandbox() {
-      latest = { outcome: 'loaded', failedStep: undefined };
+      latest = { outcome: 'loaded' };
       outcomes.emit(latest);
     },
     runIdle() {

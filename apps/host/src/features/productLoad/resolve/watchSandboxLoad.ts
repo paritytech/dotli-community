@@ -5,7 +5,7 @@
 // how its load ended. The sandbox speaks within seconds of starting. A frame whose origin the browser blocks, or whose
 // page never runs, says nothing, and without a deadline the load would wait for it for good.
 
-import type { SandboxChannel, SandboxLoadOutcome } from '@dotli/sandbox-wire';
+import type { SandboxChannel, SandboxLoadFailureReason } from '@dotli/sandbox-wire';
 import { createReporter, defineCount } from '@dotli/metrics';
 import {
   createListenerSet,
@@ -17,8 +17,10 @@ import {
   type Timers,
 } from '@dotli/shared';
 
-/** What the sandbox reported about how its load ended. */
-export type SandboxLoadReport = { outcome: SandboxLoadOutcome; failedStep: string | undefined };
+/** What the sandbox reported about how its load ended. A failure's step and reason are null when the sandbox sent none. */
+export type SandboxLoadReport =
+  | { outcome: 'loaded' }
+  | { outcome: 'failed'; failedStep: string | null; failedReason: SandboxLoadFailureReason | null };
 
 export type SandboxLoad = ReturnType<typeof watchSandboxLoad>;
 
@@ -117,7 +119,7 @@ export function watchSandboxLoad(channel: Pick<SandboxChannel, 'on'>, { timers =
     handlers: {
       idle: {
         started(_state, _event, { emitState, update }) {
-          const stopListening = channel.on('dotli:loading-status', ({ done, outcome, failedStep }) => {
+          const stopListening = channel.on('dotli:loading-status', ({ done, outcome, failedStep, failedReason }) => {
             if (done !== true) {
               update({ kind: 'spoke' });
               return;
@@ -125,8 +127,18 @@ export function watchSandboxLoad(channel: Pick<SandboxChannel, 'on'>, { timers =
             // The clear's listeners hear it first, so one that follows the outcomes from there hears this outcome once.
             // A `done` without an outcome only clears the screen for a prompt the sandbox shows before its content.
             update({ kind: 'doneHeard' });
-            if (outcome !== undefined) {
-              update({ kind: 'outcomeHeard', report: { outcome, failedStep } });
+            switch (outcome) {
+              case undefined:
+                return;
+              case 'loaded':
+                update({ kind: 'outcomeHeard', report: { outcome } });
+                return;
+              case 'failed':
+                update({
+                  kind: 'outcomeHeard',
+                  report: { outcome, failedStep: failedStep ?? null, failedReason: failedReason ?? null },
+                });
+                return;
             }
           });
           emitState({ kind: 'unheard', stopListening });

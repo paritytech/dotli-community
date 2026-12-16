@@ -4,7 +4,9 @@
 // How each way the sandbox run can fail is named and worded for the host and the visitor.
 
 import { CONTENT_ERRORS } from '@dotli/content';
+import type { SandboxLoadFailureReason } from '@dotli/sandbox-wire';
 import { describeGatewayUnreachable, getErrorMessage, getErrorName } from '@dotli/shared';
+import type { NoServiceWorkerError } from '../kit/errors.js';
 import type { LoadStep } from './loadProduct.js';
 
 /** Each step names the failure wherever it is reported. */
@@ -37,7 +39,9 @@ export type SandboxFailure =
   /** The visitor asked for more than `attempts` loads. */
   | { kind: 'retryLimit'; attempts: number }
   /** A load failed at `step`. */
-  | { kind: 'load'; step: LoadStep; error: unknown; dependency: LoadDependency };
+  | { kind: 'load'; step: LoadStep; error: unknown; dependency: LoadDependency }
+  /** The browser has no service workers to serve the archive, which no retry changes. */
+  | { kind: 'noServiceWorker'; error: NoServiceWorkerError };
 
 type DescribeParams = {
   /** The host's root domain, named where the visitor should open the product. */
@@ -58,11 +62,13 @@ export function getFailureStep(failure: SandboxFailure): SandboxStep {
       return failure.step;
     case 'retryLimit':
       return 'retry_limit';
+    case 'noServiceWorker':
+      return 'sw_store';
   }
 }
 
-/** What the visitor can do next after `failure`. */
-export function getFailureRecovery(failure: SandboxFailure): SandboxRecovery {
+/** What the visitor can do next after `failure`, or `null` when nothing on this page can help. */
+export function getFailureRecovery(failure: SandboxFailure): SandboxRecovery | null {
   switch (failure.kind) {
     case 'topLevel':
       return 'open-app';
@@ -74,6 +80,23 @@ export function getFailureRecovery(failure: SandboxFailure): SandboxRecovery {
     case 'load':
       // A retry reads the same archive, so a missing start page sends the visitor on.
       return failure.step === 'archive_index' ? 'landing' : 'retry';
+    case 'noServiceWorker':
+      // Only another browser helps, and the page cannot open one.
+      return null;
+  }
+}
+
+/** Why `failure` happened, for the host, or `null` for a failure the host reads by its step alone. */
+export function getFailureReason(failure: SandboxFailure): SandboxLoadFailureReason | null {
+  switch (failure.kind) {
+    case 'topLevel':
+    case 'offOrigin':
+    case 'unreadable':
+    case 'retryLimit':
+    case 'load':
+      return null;
+    case 'noServiceWorker':
+      return 'unsupported_browser';
   }
 }
 
@@ -114,5 +137,11 @@ export function describeSandboxFailure(
           : `${getErrorMessage(error)} (via ${dependency})`;
       return { title: 'Failed to load content', message };
     }
+    case 'noServiceWorker':
+      return {
+        title: "This browser can't open this app",
+        message:
+          "This browser can't run the service workers that serve the app's files. Open this page in Safari, Chrome or another full browser.",
+      };
   }
 }

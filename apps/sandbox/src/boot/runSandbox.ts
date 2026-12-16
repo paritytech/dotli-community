@@ -15,10 +15,10 @@ import type { SandboxAction, SandboxUi } from '../screens/createSandboxUi.js';
 import {
   canRetry,
   describeSandboxFailure,
+  getFailureReason,
   getFailureRecovery,
   getFailureStep,
   RECOVERY_LABELS,
-  type LoadDependency,
   type SandboxFailure,
   type SandboxStep,
   type SandboxRecovery,
@@ -26,7 +26,7 @@ import {
 import type { LoadInput, LoadOutcome, LoadStep, SandboxParams } from './loadProduct.js';
 import { readSandboxFraming, type SandboxFraming, type SandboxPage } from './readSandboxFraming.js';
 import { appRunMetric } from '../kit/appRunMetric.js';
-import { DecryptionCancelledError } from '../kit/errors.js';
+import { DecryptionCancelledError, NoServiceWorkerError } from '../kit/errors.js';
 
 const report = createReporter({ flow: 'content' });
 
@@ -62,6 +62,9 @@ export type RunSandboxDeps = {
 /** A contract this sandbox cannot use, reported as the host's fault. */
 type ContractFailure = Extract<SandboxFailure, { kind: 'offOrigin' | 'unreadable' }>;
 
+/** A failed load attempt, sorted by its cause. */
+type AttemptFailure = Extract<SandboxFailure, { kind: 'load' | 'noServiceWorker' }>;
+
 /**
  * Where the run is. It starts with the framing self-check, asks the host for the contract, then loads, and waits for a
  * retry after each failed attempt. It ends once a load ends or nothing more can run.
@@ -93,7 +96,7 @@ type RunEffect =
   | { kind: 'contractFailed'; failure: ContractFailure; cause: unknown }
   | { kind: 'contractRequested' }
   | { kind: 'loadRejected'; error: unknown }
-  | { kind: 'loadFailed'; step: LoadStep; error: unknown; attempt: number; dependency: LoadDependency }
+  | { kind: 'loadFailed'; failure: AttemptFailure; attempt: number }
   | { kind: 'retryRefused' }
   /** Offers `retry` with the failure when given. */
   | { kind: 'showFailure'; failure: SandboxFailure; retry?: (() => void) | undefined }
@@ -250,13 +253,20 @@ export function runSandbox(page: SandboxPage, deps: RunSandboxDeps) {
     { step, error }: { step: LoadStep; error: unknown },
     { emitState, emitSideEffect, update }: Transition<RunMachine>,
   ): void {
-    const dependency = hasLightClient(params.backend) ? 'smoldot-bitswap' : 'ipfs-gateway';
-    const failure: SandboxFailure = { kind: 'load', step, error, dependency };
+    const failure: AttemptFailure =
+      error instanceof NoServiceWorkerError
+        ? { kind: 'noServiceWorker', error }
+        : {
+            kind: 'load',
+            step,
+            error,
+            dependency: hasLightClient(params.backend) ? 'smoldot-bitswap' : 'ipfs-gateway',
+          };
     const retryable = canRetry(failure);
     const failedState: FailedRun = { kind: 'failed', params, attempt };
     // A failure no retry fixes ends the run.
     emitState(retryable ? failedState : { kind: 'ended' });
-    emitSideEffect({ kind: 'loadFailed', step, error, attempt, dependency });
+    emitSideEffect({ kind: 'loadFailed', failure, attempt });
     emitSideEffect({
       kind: 'showFailure',
       failure,
@@ -313,14 +323,7 @@ export function runSandbox(page: SandboxPage, deps: RunSandboxDeps) {
         appRunMetric.count({ outcome: 'error', reason: 'load_rejected' });
         return;
       case 'loadFailed':
-        if (effect.error instanceof DecryptionCancelledError) {
-          report.expected(effect.error, { step: effect.step, metric: appRunMetric, reason: 'decrypt_cancelled' });
-          return;
-        }
-        report.capture(effect.error, {
-          step: effect.step,
-          tags: { surface: 'sandbox_main', dependency: effect.dependency, attempt: String(effect.attempt) },
-        });
+        reportAttemptFailure(effect.failure, effect.attempt);
         return;
       case 'retryRefused':
         report.log.warn(`${APP_LOG_TAG} Retry refused after ${String(MAX_ATTEMPTS)} failed attempts`);
@@ -328,11 +331,39 @@ export function runSandbox(page: SandboxPage, deps: RunSandboxDeps) {
     }
   }
 
+  function reportAttemptFailure(failure: AttemptFailure, attempt: number): void {
+    switch (failure.kind) {
+      case 'noServiceWorker':
+        // The visitor's browser cannot serve the app, which no fix in the app changes, so it is no defect.
+        report.expected(failure.error, {
+          step: getFailureStep(failure),
+          metric: appRunMetric,
+          reason: 'no_service_worker',
+        });
+        return;
+      case 'load':
+        if (failure.error instanceof DecryptionCancelledError) {
+          report.expected(failure.error, { step: failure.step, metric: appRunMetric, reason: 'decrypt_cancelled' });
+          return;
+        }
+        report.capture(failure.error, {
+          step: failure.step,
+          tags: { surface: 'sandbox_main', dependency: failure.dependency, attempt: String(attempt) },
+        });
+        return;
+    }
+  }
+
   /** The host is told first, so a failure that cannot be worded or shown still ends its loading screen. */
   function showFailure(failure: SandboxFailure, retry: (() => void) | undefined): void {
     const step = getFailureStep(failure);
+    const reason = getFailureReason(failure);
     try {
-      deps.hostMessages.notifyLoadingDone({ outcome: 'failed', failedStep: step });
+      deps.hostMessages.notifyLoadingDone({
+        outcome: 'failed',
+        failedStep: step,
+        ...(reason === null ? {} : { failedReason: reason }),
+      });
       const { title, message } = describeSandboxFailure(failure, deps);
       deps.ui.showError(title, message, { action: buildAction(getFailureRecovery(failure), retry, step) });
     } catch (error) {
@@ -346,12 +377,18 @@ export function runSandbox(page: SandboxPage, deps: RunSandboxDeps) {
     }
   }
 
-  /** The failure's action with its defect wrapper, or none for a retry recovery that came without its retry. */
+  /**
+   * The failure's action with its defect wrapper, or none for a failure with no recovery or a retry recovery that came
+   * without its retry.
+   */
   function buildAction(
-    recovery: SandboxRecovery,
+    recovery: SandboxRecovery | null,
     retry: (() => void) | undefined,
     step: SandboxStep,
   ): SandboxAction | undefined {
+    if (recovery === null) {
+      return undefined;
+    }
     const recover = getRecover(recovery, retry);
     if (recover === undefined) {
       return undefined;

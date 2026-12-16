@@ -18,9 +18,10 @@ import { readPageClock } from '../../../kit/readPageClock.js';
 
 /**
  * Judged by what the visitor got: `rendered` is content on screen, not a mounted iframe. `no_content` is a name with
- * nothing published on this network, `content_error` a sandbox that could not load what is.
+ * nothing published on this network, `content_error` a sandbox that could not load what is, `unsupported` a browser
+ * that lacks what the product's content needs.
  */
-export type ResolutionOutcome = 'rendered' | 'no_content' | 'error' | 'content_error' | 'abandoned';
+export type ResolutionOutcome = 'rendered' | 'no_content' | 'error' | 'content_error' | 'unsupported' | 'abandoned';
 
 export type CacheResult = 'hit' | 'miss';
 
