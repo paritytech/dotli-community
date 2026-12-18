@@ -572,8 +572,11 @@ function coreProductStorageKey(stored) {
   const afterId = rest.slice(separator + 1 + length);
   return afterId.startsWith(":") ? afterId.slice(1) : void 0;
 }
-function hex(bytes) {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+function normalizeHash(hash) {
+  if (typeof hash !== "string") {
+    return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return hash.replace(/^0x/i, "").toLowerCase();
 }
 var MOCK_GENESIS = {
   people: "0x1111111111111111111111111111111111111111111111111111111111111111",
@@ -592,7 +595,7 @@ function mockTestStack() {
   };
 }
 function withChainsGeneration(stack) {
-  const genesis = (chain) => chain === void 0 ? "none" : typeof chain.genesisHash === "string" ? chain.genesisHash.toLowerCase() : `0x${hex(chain.genesisHash)}`;
+  const genesis = (chain) => chain === void 0 ? "none" : `0x${normalizeHash(chain.genesisHash)}`;
   const chainsOf = ({ relay, assetHub, people, bulletin }) => [relay, assetHub, people, bulletin].map(genesis).join(":");
   const mock = mockTestStack();
   const chains = chainsOf(stack);
@@ -713,7 +716,8 @@ async function productAccountAddress(query) {
     value: checkDerivationIndex(query.index ?? 0)
   });
   const core = await derivation();
-  const subtree = core.deriveProductSubtreePublicKey(entropy, query.productId);
+  const served = core.testStackServedProductId(query.testStack ?? mockTestStack(), query.productId);
+  const subtree = core.deriveProductSubtreePublicKey(entropy, served);
   return core.productAccountAddress(core.deriveProductAccountPublicKey(subtree, index));
 }
 

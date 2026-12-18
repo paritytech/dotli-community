@@ -356,6 +356,28 @@ export const WIRE_DECODE_TABLE = {
         0: (payload) => T.VersionedHostSignRawWithLegacyAccountRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostSignRawWithLegacyAccountResponse, S.CallError(T.VersionedHostSignRawWithLegacyAccountError)).dec(payload),
     },
+    [W.SIGNING_CREATE_AND_SUBMIT_TRANSACTION.trait * 256 + W.SIGNING_CREATE_AND_SUBMIT_TRANSACTION.method]: {
+        0: (payload) => T.VersionedHostCreateAndSubmitTransactionRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostCreateAndSubmitTransactionResponse, S.CallError(T.VersionedHostCreateAndSubmitTransactionError)).dec(payload),
+    },
+    [W.SIGNING_SUBMIT_TRANSACTION.trait * 256 + W.SIGNING_SUBMIT_TRANSACTION.method]: {
+        0: (payload) => T.VersionedHostSubmitTransactionRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostSubmitTransactionResponse, S.CallError(T.VersionedHostSubmitTransactionError)).dec(payload),
+    },
+    [W.SIGNING_QUERY_GROUP.trait * 256 + W.SIGNING_QUERY_GROUP.method]: {
+        0: (payload) => T.VersionedHostDurableGroupRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostDurableGroupResponse, S.CallError(T.VersionedHostDurableGroupError)).dec(payload),
+    },
+    [W.SIGNING_OBSERVE_GROUP.trait * 256 + W.SIGNING_OBSERVE_GROUP.method]: {
+        0: (payload) => T.VersionedHostDurableGroupRequest.dec(payload),
+        1: (payload) => T.VersionedHostDurableGroupItem.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostDurableGroupError)).dec(payload),
+        3: () => undefined,
+    },
+    [W.SIGNING_LIST_GROUPS.trait * 256 + W.SIGNING_LIST_GROUPS.method]: {
+        0: (payload) => T.VersionedHostListDurableGroupsRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostListDurableGroupsResponse, S.CallError(T.VersionedHostDurableListError)).dec(payload),
+    },
     [W.STATEMENT_STORE_SUBSCRIBE.trait * 256 + W.STATEMENT_STORE_SUBSCRIBE.method]: {
         0: (payload) => T.VersionedRemoteStatementStoreSubscribeRequest.dec(payload),
         1: (payload) => T.VersionedRemoteStatementStoreSubscribeItem.dec(payload),
@@ -418,14 +440,6 @@ export const WIRE_DECODE_TABLE = {
         0: (payload) => T.VersionedHostPocketRemoveCardRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostPocketRemoveCardResponse, S.CallError(T.VersionedHostPocketRemoveCardError)).dec(payload),
     },
-    [W.WORKER_BEGIN_OPERATION.trait * 256 + W.WORKER_BEGIN_OPERATION.method]: {
-        0: (payload) => T.VersionedHostWorkerBeginOperationRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostWorkerBeginOperationResponse, S.CallError(T.VersionedHostWorkerBeginOperationError)).dec(payload),
-    },
-    [W.WORKER_END_OPERATION.trait * 256 + W.WORKER_END_OPERATION.method]: {
-        0: (payload) => T.VersionedHostWorkerEndOperationRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostWorkerEndOperationResponse, S.CallError(T.VersionedHostWorkerEndOperationError)).dec(payload),
-    },
     [W.CONTACTS_PICK.trait * 256 + W.CONTACTS_PICK.method]: {
         0: (payload) => T.VersionedHostContactsPickRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostContactsPickResponse, S.CallError(T.VersionedHostContactsPickError)).dec(payload),
@@ -452,13 +466,13 @@ export const WIRE_DECODE_TABLE = {
         2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostFundingStatusSubscribeError)).dec(payload),
         3: () => undefined,
     },
-    [W.EXPANDED_CARD_SET_FACE_SHOWN.trait * 256 + W.EXPANDED_CARD_SET_FACE_SHOWN.method]: {
-        0: (payload) => T.VersionedHostExpandedCardSetFaceShownRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostExpandedCardSetFaceShownResponse, S.CallError(T.VersionedHostExpandedCardSetFaceShownError)).dec(payload),
+    [W.EXPANDED_CARD_SET_CARD_COVERED.trait * 256 + W.EXPANDED_CARD_SET_CARD_COVERED.method]: {
+        0: (payload) => T.VersionedHostExpandedCardSetCardCoveredRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostExpandedCardSetCardCoveredResponse, S.CallError(T.VersionedHostExpandedCardSetCardCoveredError)).dec(payload),
     },
-    [W.EXPANDED_CARD_SET_BACK_SHOWN.trait * 256 + W.EXPANDED_CARD_SET_BACK_SHOWN.method]: {
-        0: (payload) => T.VersionedHostExpandedCardSetBackShownRequest.dec(payload),
-        1: (payload) => S.Result(T.VersionedHostExpandedCardSetBackShownResponse, S.CallError(T.VersionedHostExpandedCardSetBackShownError)).dec(payload),
+    [W.EXPANDED_CARD_TURN_CARD.trait * 256 + W.EXPANDED_CARD_TURN_CARD.method]: {
+        0: (payload) => T.VersionedHostExpandedCardTurnCardRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostExpandedCardTurnCardResponse, S.CallError(T.VersionedHostExpandedCardTurnCardError)).dec(payload),
     },
     [W.FUNDING_PROVIDER_QUOTE.trait * 256 + W.FUNDING_PROVIDER_QUOTE.method]: {
         0: (payload) => T.VersionedProductFundingQuoteRequest.dec(payload),
@@ -569,5 +583,19 @@ export const WIRE_DECODE_TABLE = {
     [W.NFT_PURSE_LIST_CHEQUES.trait * 256 + W.NFT_PURSE_LIST_CHEQUES.method]: {
         0: (payload) => T.VersionedHostNftPurseListChequesRequest.dec(payload),
         1: (payload) => S.Result(T.VersionedHostNftPurseListChequesResponse, S.CallError(T.VersionedHostNftPurseListChequesError)).dec(payload),
+    },
+    [W.HONOUR_VOTE.trait * 256 + W.HONOUR_VOTE.method]: {
+        0: (payload) => T.VersionedHostHonourVoteRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostHonourVoteResponse, S.CallError(T.VersionedHostHonourVoteError)).dec(payload),
+    },
+    [W.HONOUR_CLEAR.trait * 256 + W.HONOUR_CLEAR.method]: {
+        0: (payload) => T.VersionedHostHonourClearRequest.dec(payload),
+        1: (payload) => S.Result(T.VersionedHostHonourClearResponse, S.CallError(T.VersionedHostHonourClearError)).dec(payload),
+    },
+    [W.HONOUR_STATUS_SUBSCRIBE.trait * 256 + W.HONOUR_STATUS_SUBSCRIBE.method]: {
+        0: (payload) => T.VersionedHostHonourStatusSubscribeRequest.dec(payload),
+        1: (payload) => T.VersionedHostHonourStatusSubscribeItem.dec(payload),
+        2: (payload) => S.Result(S._void, S.CallError(T.VersionedHostHonourStatusSubscribeError)).dec(payload),
+        3: () => undefined,
     },
 };

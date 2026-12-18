@@ -547,7 +547,7 @@ var require_index_cjs = __commonJS({
 });
 
 // dist/generated/host-callbacks.js
-var S, import_truapi4, AccountAccessReview, AccountAliasReview, AuthState, ChainExtensionVersion, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardFaceOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HostContactLookup, HostContactMatches, HostContactPick, HostContactUsernames, HostScan, IdentityDisclosureReview, LegacySigningAccount, LoginFailureKind, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductContext, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
+var S, import_truapi4, AccountAccessReview, AccountAliasReview, AuthState, BulletinCid, ChainExtensionVersion, ChatFeedOutcome, ChatRoomChangeOutcome, ChatRoomState, ConfirmationBlock, ConfirmationOrigin, ConfirmationRequester, ConfirmationTitle, ContentReview, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardCoverOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HonourNotice, HonourReview, HonourSheet, HonourVoteRemoval, HostContactPick, HostContactUsernames, HostScan, IdentityDisclosureReview, ImageFormat, ImageReference, LegacySigningAccount, LoginFailureKind, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductBrand, ProductContext, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
 var init_host_callbacks = __esm({
   "dist/generated/host-callbacks.js"() {
     "use strict";
@@ -556,13 +556,22 @@ var init_host_callbacks = __esm({
     AccountAccessReview = S.lazy(() => S.Struct({ requestingProductId: import_truapi4.ProductId, targetProductId: import_truapi4.ProductId }));
     AccountAliasReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, context: import_truapi4.ProductProofContext, ringLocation: import_truapi4.RingLocation }));
     AuthState = S.lazy(() => S.TaggedUnion({ Disconnected: S._void, Pairing: S.Struct({ deeplink: S.str }), Connected: SessionUiInfo, LoginFailed: S.Struct({ kind: LoginFailureKind, reason: S.str }), Authenticating: S._void }));
+    BulletinCid = S.lazy(() => S.Struct({ digest: S.Bytes(32) }));
     ChainExtensionVersion = S.lazy(() => S.Struct({ genesisHash: import_truapi4.Bytes32, extensionVersion: S.u8 }));
-    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi4.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi4.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })] }));
+    ChatFeedOutcome = S.lazy(() => S.TaggedUnion({ Applied: S._void, Refused: S.Struct({ error: import_truapi4.HostChatUpdateFeedError }), Unsupported: S._void }));
+    ChatRoomChangeOutcome = S.lazy(() => S.Status("Applied", "Unsupported"));
+    ChatRoomState = S.lazy(() => S.TaggedUnion({ Unknown: S._void, Bot: S._void, Hosted: S.Struct({ config: import_truapi4.ChatRoomConfig }) }));
+    ConfirmationBlock = S.lazy(() => S.TaggedUnion({ Text: S.str }));
+    ConfirmationOrigin = S.lazy(() => S.TaggedUnion({ ProductAccount: import_truapi4.ProductAccountId }));
+    ConfirmationRequester = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId, brand: S.Option(ProductBrand) }));
+    ConfirmationTitle = S.lazy(() => S.TaggedUnion({ Call: S.Struct({ palletName: S.str, callName: S.str }) }));
+    ContentReview = S.lazy(() => S.Struct({ requester: ConfirmationRequester, origin: ConfirmationOrigin, title: ConfirmationTitle, blocks: S.Vector(ConfirmationBlock) }));
+    CoreStorageKey = S.lazy(() => S.indexedTaggedUnion({ AuthSession: [0, S._void], PairingDeviceIdentity: [1, S._void], PermissionAuthorization: [2, S.Struct({ scope: S.str, request: StoredPermissionRequest })], AllowanceKeys: [3, S.Struct({ sessionId: S.str })], LastProcessedPairingStatement: [4, S._void], AutoSigningKey: [5, S.Struct({ productId: import_truapi4.ProductId })], AutoSigningKeys: [6, S._void], RingVrfRegistry: [7, S.Struct({ rootPublicKey: S.Bytes(32) })], StatementRenewalTargets: [8, S._void], DeviceEncryptionKey: [9, S._void], ProductSubtree: [10, S.Struct({ sessionId: S.str, productId: import_truapi4.ProductId })], SsoResponderRequestLedger: [11, S.Struct({ rootPublicKey: S.Bytes(32), peerStatementAccountId: S.Bytes(32), peerEncryptionPublicKey: S.Bytes(32) })], ProductManifest: [12, S.Struct({ productLabel: S.str })], WorkerManifest: [14, S.Struct({ productLabel: S.str })], FundingSupport: [15, S._void], AppManifest: [16, S.Struct({ productLabel: S.str })], StackRecord: [17, S.Struct({ stackId: S.str })], SessionTimes: [18, S._void], PendingSessionRotation: [19, S._void], UndeliveredGrants: [20, S._void] }));
     CreateProofReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, context: import_truapi4.ProductProofContext, ringLocation: import_truapi4.RingLocation, message: S.Bytes() }));
     CreateTransactionReview = S.lazy(() => S.TaggedUnion({ Product: S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), payload: import_truapi4.ProductAccountTxPayload }), LegacyAccount: S.Struct({ account: LegacySigningAccount, payload: import_truapi4.LegacyAccountTxPayload }) }));
     CrossProductSignatureKind = S.lazy(() => S.Status("Payload", "Transaction", "Raw", "StatementProof"));
     DevicePermissionStatus = S.lazy(() => S.Status("Granted", "Denied", "NotDetermined", "NotApplicable"));
-    ExpandedCardFaceOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported"));
+    ExpandedCardCoverOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported"));
     ExpandedCardTurnOutcome = S.lazy(() => S.Status("Applied", "NotPresented", "UserMoving", "Unsupported", "NoBack"));
     ExtensionVersionMap = S.lazy(() => S.Struct({ chains: S.Vector(ChainExtensionVersion) }));
     FundingAmountIssue = S.lazy(() => S.TaggedUnion({ NotEnoughBalance: S._void, BelowMinimum: S.Struct({ min: S.u128 }), AboveMaximum: S.Struct({ max: S.u128 }) }));
@@ -572,12 +581,16 @@ var init_host_callbacks = __esm({
     FundingQuoteRow = S.lazy(() => S.Struct({ providerId: import_truapi4.ProductId, state: FundingQuoteState }));
     FundingQuoteState = S.lazy(() => S.TaggedUnion({ Pending: S._void, Quoted: S.Struct({ quote: import_truapi4.FundingQuote }), Unavailable: S.Struct({ reason: FundingQuoteUnavailable }) }));
     FundingQuoteUnavailable = S.lazy(() => S.TaggedUnion({ Refused: S.Struct({ reason: import_truapi4.FundingQuoteRefusal }), Timeout: S._void }));
-    HostContactLookup = S.lazy(() => S.Struct({ handleKey: import_truapi4.Bytes32, handles: S.Vector(import_truapi4.Bytes32) }));
-    HostContactMatches = S.lazy(() => S.Struct({ accounts: S.Vector(S.Option(import_truapi4.Bytes32)) }));
+    HonourNotice = S.lazy(() => S.TaggedUnion({ AlreadyVoted: S._void, ChangeTooSoon: S.Struct({ availableAt: S.u64 }), NoPointAvailable: S.Struct({ availableAt: S.u64 }), NotVoted: S._void, ClearTooSoon: S.Struct({ availableAt: S.u64 }), InProgress: S._void, NotEligible: S._void }));
+    HonourReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, subject: import_truapi4.HonourSubject, action: import_truapi4.HonourAction, sheet: HonourSheet }));
+    HonourSheet = S.lazy(() => S.TaggedUnion({ Confirm: S.Struct({ removal: S.Option(HonourVoteRemoval) }), Notice: S.Struct({ reason: HonourNotice }) }));
+    HonourVoteRemoval = S.lazy(() => S.TaggedUnion({ SameSubject: S.Struct({ direction: import_truapi4.HonourDirection, voteTime: S.u64 }), OtherSubject: S.Struct({ direction: import_truapi4.HonourDirection, voteTime: S.u64 }) }));
     HostContactPick = S.lazy(() => S.TaggedUnion({ Picked: S.Struct({ account: import_truapi4.Bytes32 }), Dismissed: S._void, NoContacts: S._void, Unsupported: S._void }));
     HostContactUsernames = S.lazy(() => S.TaggedUnion({ Listed: S.Struct({ usernames: S.Vector(S.str) }), Unsupported: S._void }));
     HostScan = S.lazy(() => S.TaggedUnion({ Scanned: S.Struct({ text: S.str, format: import_truapi4.CodeFormat }), Dismissed: S._void, CameraUnavailable: S._void, NotVisible: S._void }));
     IdentityDisclosureReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
+    ImageFormat = S.lazy(() => S.Status("Png", "Jpeg", "Webp", "Gif"));
+    ImageReference = S.lazy(() => S.TaggedUnion({ Bulletin: S.Struct({ cid: BulletinCid, declaredFormat: S.Option(ImageFormat) }) }));
     LegacySigningAccount = S.lazy(() => S.TaggedUnion({ Identity: S._void, Product: import_truapi4.ProductAccountId }));
     LoginFailureKind = S.lazy(() => S.Status("NoFreeAllowanceSlots", "Other"));
     NftPurseDrainDestination = S.lazy(() => S.TaggedUnion({ Purse: S.Struct({ purse: S.u32 }), ExternalKey: S.Struct({ key: import_truapi4.Bytes32 }), Cheque: S._void, Refund: S._void }));
@@ -585,7 +598,8 @@ var init_host_callbacks = __esm({
     PermissionAuthorizationRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi4.HostDevicePermissionRequest, Remote: import_truapi4.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ targetProductId: import_truapi4.ProductId }), CrossProductSignature: S.Struct({ targetProductId: import_truapi4.ProductId, kind: CrossProductSignatureKind }) }));
     PermissionAuthorizationStatus = S.lazy(() => S.Status("NotDetermined", "Denied", "Authorized"));
     PermissionDecision = S.lazy(() => S.Status("AllowOnce", "AllowAlways", "Deny"));
-    PreimageSubmitReview = S.lazy(() => S.Struct({ size: S.u64 }));
+    PreimageSubmitReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, size: S.u64 }));
+    ProductBrand = S.lazy(() => S.Struct({ displayName: S.str, icon: S.Option(ImageReference) }));
     ProductContext = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId, executionKind: import_truapi4.ExecutableKind }));
     ProductSubtreeReview = S.lazy(() => S.Struct({ productId: import_truapi4.ProductId }));
     ResourceAllocationReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, resources: S.Vector(import_truapi4.AllocatableResource) }));
@@ -595,7 +609,7 @@ var init_host_callbacks = __esm({
     SignVrfReview = S.lazy(() => S.Struct({ callingProductId: import_truapi4.ProductId, request: import_truapi4.HostAccountSignVrfRequest }));
     StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(import_truapi4.ProductId), account: import_truapi4.ProductAccountId, payload: S.Bytes() }));
     StoredPermissionRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi4.HostDevicePermissionRequest, Remote: import_truapi4.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ target: S.str }), CrossProductSignature: S.Struct({ target: S.str, kind: CrossProductSignatureKind }) }));
-    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview }));
+    UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, Honour: HonourReview, Content: ContentReview }));
   }
 });
 
@@ -708,10 +722,14 @@ function createWasmRawCallbacks(callbacks) {
       registerChatBot: async (product, request) => import_truapi5.HostChatRegisterBotResponse.enc(await chat.registerChatBot(ProductContext.dec(product), import_truapi5.HostChatRegisterBotRequest.dec(request))),
       postChatMessage: async (product, request) => import_truapi5.HostChatPostMessageResponse.enc(await chat.postChatMessage(ProductContext.dec(product), import_truapi5.HostChatPostMessageRequest.dec(request))),
       setChatRoomFooter: async (product, request) => await chat.setChatRoomFooter(ProductContext.dec(product), import_truapi5.HostChatSetRoomFooterRequest.dec(request)),
-      subscribeChatRooms: (product, sendItem, sendError) => driveResultStream(chat.subscribeChatRooms(ProductContext.dec(product)), (item) => sendItem(import_truapi5.HostChatListSubscribeItem.enc(item)), sendError)
+      subscribeChatRooms: (product, sendItem, sendError) => driveResultStream(chat.subscribeChatRooms(ProductContext.dec(product)), (item) => sendItem(import_truapi5.HostChatListSubscribeItem.enc(item)), sendError),
+      chatRoom: async (product, roomId) => ChatRoomState.enc(await chat.chatRoom(ProductContext.dec(product), roomId)),
+      setChatRoomMetadata: async (product, request) => ChatRoomChangeOutcome.enc(await chat.setChatRoomMetadata(ProductContext.dec(product), import_truapi5.HostChatSetRoomMetadataRequest.dec(request))),
+      setChatRoomPreview: async (product, request) => ChatRoomChangeOutcome.enc(await chat.setChatRoomPreview(ProductContext.dec(product), import_truapi5.HostChatSetRoomPreviewRequest.dec(request))),
+      deleteChatRoom: async (product, request) => ChatRoomChangeOutcome.enc(await chat.deleteChatRoom(ProductContext.dec(product), import_truapi5.HostChatDeleteRoomRequest.dec(request))),
+      updateChatFeed: async (product, request, persist) => ChatFeedOutcome.enc(await chat.updateChatFeed(ProductContext.dec(product), import_truapi5.HostChatUpdateFeedRequest.dec(request), persist))
     } : {},
     ...contacts ? {
-      contacts: async (lookup) => HostContactMatches.enc(await contacts.contacts(HostContactLookup.dec(lookup))),
       pickContact: async (product) => HostContactPick.enc(await contacts.pickContact(ProductContext.dec(product))),
       contactUsernames: async (product) => HostContactUsernames.enc(await contacts.contactUsernames(ProductContext.dec(product)))
     } : {},
@@ -721,7 +739,7 @@ function createWasmRawCallbacks(callbacks) {
     transactionExtensionVersions: async () => ExtensionVersionMap.enc(await callbacks.extrinsicVersion.transactionExtensionVersions()),
     featureSupported: async (request) => import_truapi5.HostFeatureSupportedResponse.enc(await callbacks.features.featureSupported(import_truapi5.HostFeatureSupportedRequest.dec(request))),
     ...game ? {
-      scheduleGameReminder: async (product, startsAt) => await game.scheduleGameReminder(ProductContext.dec(product), startsAt),
+      scheduleGameReminder: async (product, startsAt) => import_truapi5.HostRemindNextGameResponse.enc(await game.scheduleGameReminder(ProductContext.dec(product), startsAt)),
       cancelGameReminder: async (product) => await game.cancelGameReminder(ProductContext.dec(product))
     } : {},
     subscribeLocale: (sendItem, sendError) => driveResultStream(callbacks.locale.subscribeLocale(), (item) => sendItem(import_truapi5.HostLocaleSubscribeItem.enc(item)), sendError),
@@ -739,8 +757,6 @@ function createWasmRawCallbacks(callbacks) {
       removePocketCard: async (product, request) => await pocket.removePocketCard(ProductContext.dec(product), import_truapi5.HostPocketRemoveCardRequest.dec(request))
     } : {},
     lookupPreimage: (key, sendItem, sendError) => driveResultStream(callbacks.preimage.lookupPreimage(key), sendItem, sendError),
-    beginOperation: async (product, label) => import_truapi5.HostWorkerBeginOperationResponse.enc(await callbacks.productOperations.beginOperation(ProductContext.dec(product), label)),
-    endOperation: async (product, id) => await callbacks.productOperations.endOperation(ProductContext.dec(product), id),
     read: async (key) => await callbacks.productStorage.read(key),
     write: async (key, value) => await callbacks.productStorage.write(key, value),
     clear: async (key) => await callbacks.productStorage.clear(key),
@@ -1932,12 +1948,24 @@ function createMockHost(config = {}) {
   const reviews = [];
   const cancelledNotifications = [];
   const permissionLog = [];
-  const openOperations = [];
-  let nextOperationId = 0;
   const permissionDecisions = /* @__PURE__ */ new Map();
   const chatRooms = /* @__PURE__ */ new Map();
+  const chatDeclarations = /* @__PURE__ */ new Map();
+  const declareChatRoom = (roomId, change) => {
+    if (faults.chatError)
+      throw new Error(faults.chatError);
+    if (!chatRooms.has(roomId))
+      return;
+    const room = chatDeclarations.get(roomId) ?? { feed: [] };
+    change(room);
+    chatDeclarations.set(roomId, room);
+  };
   const chatBots = /* @__PURE__ */ new Map();
   const chatMessages = [];
+  const dropChatMessages = (roomId) => {
+    const kept = chatMessages.filter((message) => message.roomId !== roomId);
+    chatMessages.splice(0, chatMessages.length, ...kept);
+  };
   let nextNotificationId = 1;
   let nextChatMessageId = 0;
   let devicePermissions = devicePermissionsInitial;
@@ -2064,18 +2092,6 @@ function createMockHost(config = {}) {
         });
       }
     },
-    productOperations: {
-      async beginOperation(product, label) {
-        const id = nextOperationId++;
-        openOperations.push({ productId: product.productId, id, label });
-        return { id };
-      },
-      async endOperation(product, id) {
-        const at = openOperations.findIndex((open) => open.id === id && open.productId === product.productId);
-        if (at !== -1)
-          openOperations.splice(at, 1);
-      }
-    },
     coreStorage: {
       async readCoreStorage(key) {
         if (faults.storageError)
@@ -2125,6 +2141,11 @@ function createMockHost(config = {}) {
     },
     game: {
       async scheduleGameReminder() {
+        return {
+          alarm: "NotAsked",
+          notifications: "NotAsked",
+          calendar: "NotAsked"
+        };
       },
       async cancelGameReminder() {
       }
@@ -2236,19 +2257,30 @@ function createMockHost(config = {}) {
       }
     },
     chat: {
-      async createChatRoom(_product, roomId) {
+      async createChatRoom(_product, roomId, request) {
         if (faults.chatError)
           throw new Error(faults.chatError);
-        if (chatRooms.has(roomId))
-          return "Exists";
-        chatRooms.set(roomId, {
-          roomId,
-          // A product that creates a room hosts it; a product reaching a room
-          // as a bot registers the bot instead.
-          participatingAs: "RoomHost"
-        });
-        publishChatRooms();
-        return "New";
+        const status = chatRooms.has(roomId) ? "Exists" : "New";
+        if (status === "New") {
+          chatRooms.set(roomId, {
+            roomId,
+            // A product that creates a room hosts it; a product reaching a room
+            // as a bot registers the bot instead.
+            participatingAs: "RoomHost"
+          });
+        }
+        const room = chatDeclarations.get(roomId) ?? { feed: [] };
+        const productSource = room.config?.productSource ?? false;
+        if (productSource !== request.config.productSource) {
+          room.feed = [];
+          delete room.preview;
+          dropChatMessages(roomId);
+        }
+        room.config = structuredClone(request.config);
+        chatDeclarations.set(roomId, room);
+        if (status === "New")
+          publishChatRooms();
+        return status;
       },
       async registerChatBot(_product, request) {
         if (faults.chatError)
@@ -2276,6 +2308,33 @@ function createMockHost(config = {}) {
         if (faults.chatError)
           throw new Error(faults.chatError);
       },
+      async setChatRoomMetadata(_product, request) {
+        declareChatRoom(request.roomId, (room) => {
+          room.metadata = structuredClone(request.metadata);
+        });
+        return "Applied";
+      },
+      async setChatRoomPreview(_product, request) {
+        declareChatRoom(request.roomId, (room) => {
+          room.preview = structuredClone(request.preview);
+        });
+        return "Applied";
+      },
+      async deleteChatRoom(_product, request) {
+        if (faults.chatError)
+          throw new Error(faults.chatError);
+        chatDeclarations.delete(request.roomId);
+        dropChatMessages(request.roomId);
+        if (chatRooms.delete(request.roomId))
+          publishChatRooms();
+        return "Applied";
+      },
+      async updateChatFeed(_product, request, persist) {
+        declareChatRoom(request.roomId, (room) => {
+          room.feed.push({ update: structuredClone(request.update), persist });
+        });
+        return { tag: "Applied" };
+      },
       subscribeChatRooms() {
         if (faults.chatError) {
           return failedSubscription(faults.chatError);
@@ -2284,6 +2343,24 @@ function createMockHost(config = {}) {
           chatRoomSubscribers.add(push);
           return () => chatRoomSubscribers.delete(push);
         });
+      },
+      async chatRoom(_product, roomId) {
+        if (faults.chatError)
+          throw new Error(faults.chatError);
+        const room = chatRooms.get(roomId);
+        if (!room)
+          return { tag: "Unknown" };
+        if (room.participatingAs === "Bot")
+          return { tag: "Bot" };
+        return {
+          tag: "Hosted",
+          value: {
+            config: structuredClone(chatDeclarations.get(roomId)?.config) ?? {
+              productSource: false,
+              reactionDetails: false
+            }
+          }
+        };
       }
     },
     locale: {
@@ -2417,10 +2494,12 @@ function createMockHost(config = {}) {
     simulateReconnect: () => {
       chainStatus = "Idle";
     },
-    getOpenOperations: () => [...openOperations],
     getChatRooms: () => byKey(chatRooms),
     getChatBots: () => byKey(chatBots),
     getChatMessageLog: () => [...chatMessages],
+    // A copy, as the Rust mock clones: a test that keeps it does not see
+    // later calls, and cannot change the mock through it.
+    chatRoomDeclarations: (roomId) => structuredClone(chatDeclarations.get(roomId)),
     seedPreimage(value) {
       const key = preimageKey(value);
       const id = hex2(key);
@@ -2486,6 +2565,7 @@ function createMockHost(config = {}) {
     clearStorage: () => storage.clear(),
     clearChatState: () => {
       chatRooms.clear();
+      chatDeclarations.clear();
       chatBots.clear();
       chatMessages.length = 0;
       publishChatRooms();
@@ -2502,8 +2582,6 @@ function createMockHost(config = {}) {
       this.clearStorage();
       this.clearChatState();
       this.clearStatements();
-      openOperations.length = 0;
-      nextOperationId = 0;
       this.setTheme(theme);
       devicePermissions = devicePermissionsInitial;
       remotePermissions = remotePermissionsInitial;
@@ -2536,8 +2614,9 @@ function mockTestStack() {
   };
 }
 function mockRuntimeConfig(overrides = {}) {
+  const testStack = overrides.testStack ?? mockTestStack();
   return {
-    productId: (0, import_truapi2.asProductId)("mock.dot"),
+    productId: (0, import_truapi2.asProductId)(`mock.${testStack.tld}`),
     host: {
       name: "Mock Host",
       icon: "https://example.invalid/mock.png",
@@ -2547,7 +2626,7 @@ function mockRuntimeConfig(overrides = {}) {
       type: "node",
       version: "0"
     },
-    testStack: mockTestStack(),
+    testStack,
     pairing: {
       deeplinkScheme: "polkadotapp"
     },
@@ -2628,7 +2707,7 @@ async function createMockClient(options = {}) {
   );
   await glue.default();
   const { createWasmRawCallbacks: createWasmRawCallbacks2 } = await Promise.resolve().then(() => (init_host_callbacks_adapter(), host_callbacks_adapter_exports));
-  const { productId, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
+  const { productId: requestedProduct, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
   const host = createMockHost({
     servedChains: stackGenesisHashes(hostConfig.testStack),
     ...options.mock
@@ -2641,8 +2720,9 @@ async function createMockClient(options = {}) {
   }, hostConfig);
   const account = resolveAccount(options.account ?? "alice");
   await runtime.activateLocalSession(account.entropy);
+  const productId = runtime.parseProductId(requestedProduct);
   const channel = new MessageChannel();
-  const core = runtime.productRuntime({ productId }, {
+  const core = runtime.productRuntime({ productId, executionKind: options.executionKind }, {
     emitFrame(frame) {
       channel.port1.postMessage(frame);
     }

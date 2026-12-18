@@ -855,6 +855,27 @@ export interface ChatFile {
     text?: string;
 }
 export const ChatFile: Codec<ChatFile>;
+/** What a metadata change does to the icon of a room. */
+export type ChatIconChange = 
+/** The room keeps its icon. */
+{
+    tag: "Keep";
+    value?: undefined;
+}
+/** The room shows no icon. */
+ | {
+    tag: "Remove";
+    value?: undefined;
+}
+/**
+ * The room shows this icon, with the sources and limits of the icon of
+ * \`create_room\`.
+ */
+ | {
+    tag: "Set";
+    value: ImageSource;
+};
+export const ChatIconChange: Codec<ChatIconChange>;
 /** A media attachment. */
 export interface ChatMedia {
     /** Media URL. */
@@ -1086,7 +1107,11 @@ export interface ChatPreviewMessage {
 export const ChatPreviewMessage: Codec<ChatPreviewMessage>;
 /** The newest event of a room when it is a reaction. */
 export interface ChatPreviewReaction {
-    /** The emoji. */
+    /**
+     * The emoji: one emoji or emoji sequence of the Unicode emoji data, not
+     * text. The host receives its fully qualified spelling, so a bare U+2764
+     * and U+2764 U+FE0F are the same reaction.
+     */
     emoji: string;
     /** \`true\`: the user reacted. \`false\`: the contact of the room did. */
     byUser: boolean;
@@ -1116,7 +1141,11 @@ export interface ChatReactionDetail {
 export const ChatReactionDetail: Codec<ChatReactionDetail>;
 /** How many participants reacted to a message with one emoji. */
 export interface ChatReactionSummary {
-    /** The emoji. */
+    /**
+     * The emoji: one emoji or emoji sequence of the Unicode emoji data, not
+     * text. The host receives its fully qualified spelling, and two summaries
+     * of one message that name the same emoji in any spelling are refused.
+     */
     emoji: string;
     /** Number of participants that reacted with this emoji. */
     count: number;
@@ -1202,11 +1231,11 @@ export type ChatRoomBadge =
         count: number;
     };
 }
-/** An image, with the rules of the icon of \`create_room\`. */
+/** An image, with the sources and limits of the icon of \`create_room\`. */
  | {
     tag: "Image";
     value: {
-        icon: string;
+        icon: ImageSource;
     };
 };
 export const ChatRoomBadge: Codec<ChatRoomBadge>;
@@ -1217,17 +1246,15 @@ export const ChatRoomBadge: Codec<ChatRoomBadge>;
 export interface ChatRoomConfig {
     /**
      * \`true\`: the product keeps the messages and answers \`messages_query\` and
-     * \`user_action\`, and the host keeps only a page cache.
+     * \`user_action\`, and the host keeps only a page cache. The host sends a
+     * \`Seen\` user action when the user sees the newest message.
      * \`false\`: the host stores the messages.
+     * A \`create_room\` that changes it discards the stored messages or the
+     * cached pages of the room, and its preview.
      */
     productSource: boolean;
     /** \`true\`: the host shows who reacted, and asks \`reactions_query\`. */
     reactionDetails: boolean;
-    /**
-     * \`true\`: the host sends a \`Seen\` user action when the user sees the
-     * newest message.
-     */
-    reportSeen: boolean;
 }
 export const ChatRoomConfig: Codec<ChatRoomConfig>;
 /** The name, description, icon and empty-room text of a room. */
@@ -1236,11 +1263,8 @@ export interface ChatRoomMetadata {
     name: string;
     /** One or more lines the host shows in the room header. */
     description?: string;
-    /**
-     * An icon that replaces the icon of \`create_room\`, with the same rules.
-     * An empty string removes the icon. \`None\` keeps the current icon.
-     */
-    icon?: string;
+    /** Whether the icon of \`create_room\` stays, goes, or is replaced. */
+    icon: ChatIconChange;
     /**
      * The text that the room shows while it has no messages. \`None\` shows
      * nothing.
@@ -1553,6 +1577,83 @@ export interface Dimensions {
     start?: Size;
 }
 export const Dimensions: Codec<Dimensions>;
+/** The transactions of one of the caller's groups. */
+export interface DurableGroup {
+    /** In registration order. */
+    transactions: Array<DurableTransactionState>;
+}
+export const DurableGroup: Codec<DurableGroup>;
+/** Why a durable transaction can no longer take effect. */
+export type DurableTransactionFailure = "Expired" | "DispatchFailed" | "Rejected" | "Abandoned";
+export const DurableTransactionFailure: Codec<DurableTransactionFailure>;
+/** The caller's name for a durable transaction. */
+export interface DurableTransactionName {
+    /**
+     * The caller's name for transactions it reads together. At most 64 bytes
+     * of UTF-8, without "/".
+     */
+    group: string;
+    /**
+     * The caller's name for this transaction within \`group\`. Unique per
+     * product across chains. At most 64 bytes of UTF-8, without "/".
+     */
+    key: string;
+}
+export const DurableTransactionName: Codec<DurableTransactionName>;
+/** Where one transaction of a group stands. */
+export interface DurableTransactionState {
+    /** The caller's key for the transaction within its group. */
+    key: string;
+    /** Where the transaction stands. */
+    status: DurableTransactionStatus;
+    /** Attempts so far. Always 1 for a signed transaction. */
+    attempts: number;
+    /**
+     * Hash of the latest attempt's extrinsic. \`None\` until the host builds
+     * the first attempt of a call.
+     */
+    txHash?: HexString;
+}
+export const DurableTransactionState: Codec<DurableTransactionState>;
+/** Where a durable transaction stands. */
+export type DurableTransactionStatus = 
+/**
+ * No verdict yet. The latest attempt is submitted with no evidence either
+ * way, or the host is building an attempt. A failure the host retries
+ * keeps the transaction here.
+ */
+{
+    tag: "Pending";
+    value?: undefined;
+}
+/**
+ * The latest attempt took effect at a block that is not finalized.
+ * Returns to \`Pending\` when a reorg removes the block.
+ */
+ | {
+    tag: "InBestBlock";
+    value: {
+        blockHash: HexString;
+        blockNumber: bigint;
+    };
+}
+/**
+ * Terminal. Took effect at a finalized block. The host names the block
+ * only if it saw it.
+ */
+ | {
+    tag: "Finalized";
+    value: {
+        blockHash?: HexString;
+        blockNumber?: bigint;
+    };
+}
+/** Terminal. Can no longer take effect. */
+ | {
+    tag: "Failed";
+    value: DurableTransactionFailure;
+};
+export const DurableTransactionStatus: Codec<DurableTransactionStatus>;
 /**
  * Trusted kind of product executable attached to a TrUAPI connection.
  *
@@ -2213,6 +2314,9 @@ export type FundingUpdate =
     };
 };
 export const FundingUpdate: Codec<FundingUpdate>;
+/** What the OS answered for one permission a game reminder relies on. */
+export type GameReminderPermission = "Granted" | "Refused" | "NotAsked";
+export const GameReminderPermission: Codec<GameReminderPermission>;
 /**
  * Generic error payload carrying a human-readable reason string. Used by many
  * methods as a catch-all error type.
@@ -2222,6 +2326,64 @@ export interface GenericError {
     reason: string;
 }
 export const GenericError: Codec<GenericError>;
+/** What a vote or clear does. */
+export type HonourAction = 
+/** Casts a vote, or changes its direction. */
+{
+    tag: "Vote";
+    value: HonourDirection;
+}
+/** Withdraws the vote. */
+ | {
+    tag: "Clear";
+    value?: undefined;
+};
+export const HonourAction: Codec<HonourAction>;
+/** Which way a vote moves a subject's score. */
+export type HonourDirection = "Up" | "Down";
+export const HonourDirection: Codec<HonourDirection>;
+/** Why a vote or clear can no longer take effect. */
+export type HonourFailure = "Expired" | "Rejected" | "DispatchFailed";
+export const HonourFailure: Codec<HonourFailure>;
+/**
+ * What an Honour vote is about. The host shows it on the sheet.
+ *
+ * The host reads each dotNS name under the stack's TLD, as it reads every
+ * product name a product writes: on a \`paseo\` stack \`chess.dot\` is
+ * \`chess.paseo\`, and a name under another TLD is not a subject. The subject
+ * id on chain is the \`blake2_256\` of \`"honour/subject/dotns:" ++ name\`,
+ * \`"honour/subject/tag:" ++ tag\` or \`"honour/subject/item:" ++ scope ++ "/"
+ * ++ id\`, with each name as the host reads it.
+ */
+export type HonourSubject = 
+/**
+ * A product or a person, by their dotNS name, such as \`chess.dot\` or
+ * \`alice.dot\`. A development \`localhost\` id is not a subject.
+ */
+{
+    tag: "DotNs";
+    value: ProductId;
+}
+/**
+ * A word anyone can vote on, shared by every product, such as \`rust\`: 1
+ * to 128 bytes of \`a-z\`, \`0-9\`, \`-\` and \`_\`.
+ */
+ | {
+    tag: "Tag";
+    value: string;
+}
+/**
+ * Something that belongs to \`scope\`, by the scope's own \`id\`, such as item
+ * \`item-8f3a\` of \`market.dot\`.
+ */
+ | {
+    tag: "Item";
+    value: {
+        scope: ProductId;
+        id: string;
+    };
+};
+export const HonourSubject: Codec<HonourSubject>;
 /** Cross-axis alignment of \`Column\` children. */
 export type HorizontalAlignment = "Start" | "Center" | "End";
 export const HorizontalAlignment: Codec<HorizontalAlignment>;
@@ -2945,19 +3107,43 @@ export type VersionedHostContactsUsernamesResponse =
     value: HostContactsUsernamesResponse;
 };
 export const VersionedHostContactsUsernamesResponse: Codec<VersionedHostContactsUsernamesResponse>;
+/** Versioned envelope for [\`HostCreateAndSubmitTransactionError\`]. */
+export type VersionedHostCreateAndSubmitTransactionError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostCreateAndSubmitTransactionError;
+};
+export const VersionedHostCreateAndSubmitTransactionError: Codec<VersionedHostCreateAndSubmitTransactionError>;
+/** Versioned envelope for [\`HostCreateAndSubmitTransactionRequest\`]. */
+export type VersionedHostCreateAndSubmitTransactionRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostCreateAndSubmitTransactionRequest;
+};
+export const VersionedHostCreateAndSubmitTransactionRequest: Codec<VersionedHostCreateAndSubmitTransactionRequest>;
+/** Versioned envelope for [\`HostCreateAndSubmitTransactionResponse\`]. */
+export type VersionedHostCreateAndSubmitTransactionResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostCreateAndSubmitTransactionResponse: Codec<VersionedHostCreateAndSubmitTransactionResponse>;
 /** Versioned envelope for [\`HostCreateTransactionError\`]. */
 export type VersionedHostCreateTransactionError = 
-/** Version 2 payload. */
+/** Version 3 payload. */
 {
-    tag: "V2";
+    tag: "V3";
     value: HostCreateTransactionError;
 };
 export const VersionedHostCreateTransactionError: Codec<VersionedHostCreateTransactionError>;
 /** Versioned envelope for [\`HostCreateTransactionResponse\`]. */
 export type VersionedHostCreateTransactionResponse = 
-/** Version 2 payload. */
+/** Version 3 payload. */
 {
-    tag: "V2";
+    tag: "V3";
     value: HostCreateTransactionResponse;
 };
 export const VersionedHostCreateTransactionResponse: Codec<VersionedHostCreateTransactionResponse>;
@@ -3025,54 +3211,94 @@ export type VersionedHostDevicePermissionResponse =
     value: HostDevicePermissionResponse;
 };
 export const VersionedHostDevicePermissionResponse: Codec<VersionedHostDevicePermissionResponse>;
-/** Versioned envelope for [\`HostExpandedCardSetBackShownError\`]. */
-export type VersionedHostExpandedCardSetBackShownError = 
+/** Versioned envelope for [\`HostDurableGroupError\`]. */
+export type VersionedHostDurableGroupError = 
 /** Version 1 payload. */
 {
     tag: "V1";
-    value: HostExpandedCardSetBackShownError;
+    value: HostDurableGroupError;
 };
-export const VersionedHostExpandedCardSetBackShownError: Codec<VersionedHostExpandedCardSetBackShownError>;
-/** Versioned envelope for [\`HostExpandedCardSetBackShownRequest\`]. */
-export type VersionedHostExpandedCardSetBackShownRequest = 
+export const VersionedHostDurableGroupError: Codec<VersionedHostDurableGroupError>;
+/** Versioned envelope for [\`HostDurableGroupItem\`]. */
+export type VersionedHostDurableGroupItem = 
 /** Version 1 payload. */
 {
     tag: "V1";
-    value: HostExpandedCardSetBackShownRequest;
+    value: DurableGroup;
 };
-export const VersionedHostExpandedCardSetBackShownRequest: Codec<VersionedHostExpandedCardSetBackShownRequest>;
-/** Versioned envelope for [\`HostExpandedCardSetBackShownResponse\`]. */
-export type VersionedHostExpandedCardSetBackShownResponse = 
+export const VersionedHostDurableGroupItem: Codec<VersionedHostDurableGroupItem>;
+/** Versioned envelope for [\`HostDurableGroupRequest\`]. */
+export type VersionedHostDurableGroupRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostDurableGroupRequest;
+};
+export const VersionedHostDurableGroupRequest: Codec<VersionedHostDurableGroupRequest>;
+/** Versioned envelope for [\`HostDurableGroupResponse\`]. */
+export type VersionedHostDurableGroupResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: DurableGroup;
+};
+export const VersionedHostDurableGroupResponse: Codec<VersionedHostDurableGroupResponse>;
+/** Versioned envelope for [\`HostDurableListError\`]. */
+export type VersionedHostDurableListError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostDurableListError;
+};
+export const VersionedHostDurableListError: Codec<VersionedHostDurableListError>;
+/** Versioned envelope for [\`HostExpandedCardSetCardCoveredError\`]. */
+export type VersionedHostExpandedCardSetCardCoveredError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostExpandedCardSetCardCoveredError;
+};
+export const VersionedHostExpandedCardSetCardCoveredError: Codec<VersionedHostExpandedCardSetCardCoveredError>;
+/** Versioned envelope for [\`HostExpandedCardSetCardCoveredRequest\`]. */
+export type VersionedHostExpandedCardSetCardCoveredRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostExpandedCardSetCardCoveredRequest;
+};
+export const VersionedHostExpandedCardSetCardCoveredRequest: Codec<VersionedHostExpandedCardSetCardCoveredRequest>;
+/** Versioned envelope for [\`HostExpandedCardSetCardCoveredResponse\`]. */
+export type VersionedHostExpandedCardSetCardCoveredResponse = 
 /** Version 1 (no payload). */
 {
     tag: "V1";
     value?: undefined;
 };
-export const VersionedHostExpandedCardSetBackShownResponse: Codec<VersionedHostExpandedCardSetBackShownResponse>;
-/** Versioned envelope for [\`HostExpandedCardSetFaceShownError\`]. */
-export type VersionedHostExpandedCardSetFaceShownError = 
+export const VersionedHostExpandedCardSetCardCoveredResponse: Codec<VersionedHostExpandedCardSetCardCoveredResponse>;
+/** Versioned envelope for [\`HostExpandedCardTurnCardError\`]. */
+export type VersionedHostExpandedCardTurnCardError = 
 /** Version 1 payload. */
 {
     tag: "V1";
-    value: HostExpandedCardSetFaceShownError;
+    value: HostExpandedCardTurnCardError;
 };
-export const VersionedHostExpandedCardSetFaceShownError: Codec<VersionedHostExpandedCardSetFaceShownError>;
-/** Versioned envelope for [\`HostExpandedCardSetFaceShownRequest\`]. */
-export type VersionedHostExpandedCardSetFaceShownRequest = 
+export const VersionedHostExpandedCardTurnCardError: Codec<VersionedHostExpandedCardTurnCardError>;
+/** Versioned envelope for [\`HostExpandedCardTurnCardRequest\`]. */
+export type VersionedHostExpandedCardTurnCardRequest = 
 /** Version 1 payload. */
 {
     tag: "V1";
-    value: HostExpandedCardSetFaceShownRequest;
+    value: HostExpandedCardTurnCardRequest;
 };
-export const VersionedHostExpandedCardSetFaceShownRequest: Codec<VersionedHostExpandedCardSetFaceShownRequest>;
-/** Versioned envelope for [\`HostExpandedCardSetFaceShownResponse\`]. */
-export type VersionedHostExpandedCardSetFaceShownResponse = 
+export const VersionedHostExpandedCardTurnCardRequest: Codec<VersionedHostExpandedCardTurnCardRequest>;
+/** Versioned envelope for [\`HostExpandedCardTurnCardResponse\`]. */
+export type VersionedHostExpandedCardTurnCardResponse = 
 /** Version 1 (no payload). */
 {
     tag: "V1";
     value?: undefined;
 };
-export const VersionedHostExpandedCardSetFaceShownResponse: Codec<VersionedHostExpandedCardSetFaceShownResponse>;
+export const VersionedHostExpandedCardTurnCardResponse: Codec<VersionedHostExpandedCardTurnCardResponse>;
 /** Versioned envelope for [\`HostFeatureSupportedError\`]. */
 export type VersionedHostFeatureSupportedError = 
 /** Version 1 payload. */
@@ -3313,6 +3539,78 @@ export type VersionedHostHandshakeResponse =
     value?: undefined;
 };
 export const VersionedHostHandshakeResponse: Codec<VersionedHostHandshakeResponse>;
+/** Versioned envelope for [\`HostHonourClearError\`]. */
+export type VersionedHostHonourClearError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostHonourClearError;
+};
+export const VersionedHostHonourClearError: Codec<VersionedHostHonourClearError>;
+/** Versioned envelope for [\`HostHonourClearRequest\`]. */
+export type VersionedHostHonourClearRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostHonourClearRequest;
+};
+export const VersionedHostHonourClearRequest: Codec<VersionedHostHonourClearRequest>;
+/** Versioned envelope for [\`HostHonourClearResponse\`]. */
+export type VersionedHostHonourClearResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostHonourClearResponse: Codec<VersionedHostHonourClearResponse>;
+/** Versioned envelope for [\`HostHonourStatusSubscribeError\`]. */
+export type VersionedHostHonourStatusSubscribeError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostHonourStatusSubscribeError;
+};
+export const VersionedHostHonourStatusSubscribeError: Codec<VersionedHostHonourStatusSubscribeError>;
+/** Versioned envelope for [\`HostHonourStatusSubscribeItem\`]. */
+export type VersionedHostHonourStatusSubscribeItem = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostHonourStatusSubscribeItem;
+};
+export const VersionedHostHonourStatusSubscribeItem: Codec<VersionedHostHonourStatusSubscribeItem>;
+/** Versioned envelope for [\`HostHonourStatusSubscribeRequest\`]. */
+export type VersionedHostHonourStatusSubscribeRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostHonourStatusSubscribeRequest;
+};
+export const VersionedHostHonourStatusSubscribeRequest: Codec<VersionedHostHonourStatusSubscribeRequest>;
+/** Versioned envelope for [\`HostHonourVoteError\`]. */
+export type VersionedHostHonourVoteError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostHonourVoteError;
+};
+export const VersionedHostHonourVoteError: Codec<VersionedHostHonourVoteError>;
+/** Versioned envelope for [\`HostHonourVoteRequest\`]. */
+export type VersionedHostHonourVoteRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostHonourVoteRequest;
+};
+export const VersionedHostHonourVoteRequest: Codec<VersionedHostHonourVoteRequest>;
+/** Versioned envelope for [\`HostHonourVoteResponse\`]. */
+export type VersionedHostHonourVoteResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostHonourVoteResponse: Codec<VersionedHostHonourVoteResponse>;
 /**
  * Identity and version of the host currently running the product.
  *
@@ -3369,6 +3667,22 @@ export type VersionedHostInfoResponse =
     value: HostInfo;
 };
 export const VersionedHostInfoResponse: Codec<VersionedHostInfoResponse>;
+/** Versioned envelope for [\`HostListDurableGroupsRequest\`]. */
+export type VersionedHostListDurableGroupsRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostListDurableGroupsRequest;
+};
+export const VersionedHostListDurableGroupsRequest: Codec<VersionedHostListDurableGroupsRequest>;
+/** Versioned envelope for [\`HostListDurableGroupsResponse\`]. */
+export type VersionedHostListDurableGroupsResponse = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: Array<string>;
+};
+export const VersionedHostListDurableGroupsResponse: Codec<VersionedHostListDurableGroupsResponse>;
 /** Versioned envelope for [\`HostLocalStorageChangeItem\`]. */
 export type VersionedHostLocalStorageChangeItem = 
 /** Version 1 payload. */
@@ -3767,25 +4081,25 @@ export type VersionedHostNftPurseListenPaymentInboxRequest =
 export const VersionedHostNftPurseListenPaymentInboxRequest: Codec<VersionedHostNftPurseListenPaymentInboxRequest>;
 /** Versioned envelope for [\`HostNftPurseObserveOperationStatusError\`]. */
 export type VersionedHostNftPurseObserveOperationStatusError = 
-/** Version 1 payload. */
+/** Version 3 payload. */
 {
-    tag: "V1";
+    tag: "V3";
     value: NftPurseObserveOperationStatusError;
 };
 export const VersionedHostNftPurseObserveOperationStatusError: Codec<VersionedHostNftPurseObserveOperationStatusError>;
 /** Versioned envelope for [\`HostNftPurseObserveOperationStatusItem\`]. */
 export type VersionedHostNftPurseObserveOperationStatusItem = 
-/** Version 1 payload. */
+/** Version 3 payload. */
 {
-    tag: "V1";
+    tag: "V3";
     value: NftPurseStatus;
 };
 export const VersionedHostNftPurseObserveOperationStatusItem: Codec<VersionedHostNftPurseObserveOperationStatusItem>;
 /** Versioned envelope for [\`HostNftPurseObserveOperationStatusRequest\`]. */
 export type VersionedHostNftPurseObserveOperationStatusRequest = 
-/** Version 1 payload. */
+/** Version 3 payload. */
 {
-    tag: "V1";
+    tag: "V3";
     value: HostNftPurseObserveOperationStatusRequest;
 };
 export const VersionedHostNftPurseObserveOperationStatusRequest: Codec<VersionedHostNftPurseObserveOperationStatusRequest>;
@@ -4169,26 +4483,26 @@ export type VersionedHostPushNotificationResponse =
 export const VersionedHostPushNotificationResponse: Codec<VersionedHostPushNotificationResponse>;
 /** Versioned envelope for [\`HostRemindNextGameError\`]. */
 export type VersionedHostRemindNextGameError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostRemindNextGameError;
 };
 export const VersionedHostRemindNextGameError: Codec<VersionedHostRemindNextGameError>;
 /** Versioned envelope for [\`HostRemindNextGameRequest\`]. */
 export type VersionedHostRemindNextGameRequest = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: HostRemindNextGameRequest;
 };
 export const VersionedHostRemindNextGameRequest: Codec<VersionedHostRemindNextGameRequest>;
 /** Versioned envelope for [\`HostRemindNextGameResponse\`]. */
 export type VersionedHostRemindNextGameResponse = 
-/** Version 1 (no payload). */
+/** Version 2 payload. */
 {
-    tag: "V1";
-    value?: undefined;
+    tag: "V2";
+    value: HostRemindNextGameResponse;
 };
 export const VersionedHostRemindNextGameResponse: Codec<VersionedHostRemindNextGameResponse>;
 /** Versioned envelope for [\`HostRendererActionSubscribeError\`]. */
@@ -4444,6 +4758,30 @@ export type VersionedHostSignRawWithLegacyAccountResponse =
     value: HostSignPayloadResponse;
 };
 export const VersionedHostSignRawWithLegacyAccountResponse: Codec<VersionedHostSignRawWithLegacyAccountResponse>;
+/** Versioned envelope for [\`HostSubmitTransactionError\`]. */
+export type VersionedHostSubmitTransactionError = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostSubmitTransactionError;
+};
+export const VersionedHostSubmitTransactionError: Codec<VersionedHostSubmitTransactionError>;
+/** Versioned envelope for [\`HostSubmitTransactionRequest\`]. */
+export type VersionedHostSubmitTransactionRequest = 
+/** Version 1 payload. */
+{
+    tag: "V1";
+    value: HostSubmitTransactionRequest;
+};
+export const VersionedHostSubmitTransactionRequest: Codec<VersionedHostSubmitTransactionRequest>;
+/** Versioned envelope for [\`HostSubmitTransactionResponse\`]. */
+export type VersionedHostSubmitTransactionResponse = 
+/** Version 1 (no payload). */
+{
+    tag: "V1";
+    value?: undefined;
+};
+export const VersionedHostSubmitTransactionResponse: Codec<VersionedHostSubmitTransactionResponse>;
 /** Versioned envelope for [\`HostThemeSubscribeError\`]. */
 export type VersionedHostThemeSubscribeError = 
 /** Version 1 payload. */
@@ -4468,72 +4806,6 @@ export type VersionedHostThemeSubscribeRequest =
     value?: undefined;
 };
 export const VersionedHostThemeSubscribeRequest: Codec<VersionedHostThemeSubscribeRequest>;
-/** Versioned envelope for [\`HostWorkerBeginOperationError\`]. */
-export type VersionedHostWorkerBeginOperationError = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: HostWorkerOperationError;
-};
-export const VersionedHostWorkerBeginOperationError: Codec<VersionedHostWorkerBeginOperationError>;
-/** Versioned envelope for [\`HostWorkerBeginOperationRequest\`]. */
-export type VersionedHostWorkerBeginOperationRequest = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: HostWorkerBeginOperationRequest;
-};
-export const VersionedHostWorkerBeginOperationRequest: Codec<VersionedHostWorkerBeginOperationRequest>;
-/** Versioned envelope for [\`HostWorkerBeginOperationResponse\`]. */
-export type VersionedHostWorkerBeginOperationResponse = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: HostWorkerBeginOperationResponse;
-};
-export const VersionedHostWorkerBeginOperationResponse: Codec<VersionedHostWorkerBeginOperationResponse>;
-/** Versioned envelope for [\`HostWorkerEndOperationError\`]. */
-export type VersionedHostWorkerEndOperationError = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: HostWorkerOperationError;
-};
-export const VersionedHostWorkerEndOperationError: Codec<VersionedHostWorkerEndOperationError>;
-/** Versioned envelope for [\`HostWorkerEndOperationRequest\`]. */
-export type VersionedHostWorkerEndOperationRequest = 
-/** Version 1 payload. */
-{
-    tag: "V1";
-    value: HostWorkerEndOperationRequest;
-};
-export const VersionedHostWorkerEndOperationRequest: Codec<VersionedHostWorkerEndOperationRequest>;
-/** Versioned envelope for [\`HostWorkerEndOperationResponse\`]. */
-export type VersionedHostWorkerEndOperationResponse = 
-/** Version 1 (no payload). */
-{
-    tag: "V1";
-    value?: undefined;
-};
-export const VersionedHostWorkerEndOperationResponse: Codec<VersionedHostWorkerEndOperationResponse>;
-/** Pending-operation error. */
-export type HostWorkerOperationError = 
-/**
- * The product is already at the host's per-product limit of open
- * operations.
- */
-{
-    tag: "TooManyOpen";
-    value?: undefined;
-}
-/** Catch-all host failure. */
- | {
-    tag: "Unknown";
-    value: {
-        reason: string;
-    };
-};
-export const HostWorkerOperationError: Codec<HostWorkerOperationError>;
 /** How an image meets the box its modifiers size. */
 export type ImageFit = "None" | "Fill" | "Cover" | "Contain" | "ScaleDown";
 export const ImageFit: Codec<ImageFit>;
@@ -4690,7 +4962,7 @@ export type Modifier =
 export const Modifier: Codec<Modifier>;
 /** Items handed off to a recipient. */
 export interface NftPurseCheque {
-    /** Cheque format version, \`0\`. */
+    /** Cheque format version, \`1\`. */
     version: number;
     /** Cheque id. */
     id: NftPurseChequeId;
@@ -4816,6 +5088,14 @@ export type NftPurseCreateChequeError =
  | {
     tag: "Other";
     value: GenericError;
+}
+/**
+ * These items have no fee-less move left for the recipient's deposit.
+ * Rebalance them first, which moves them paid into fresh keys.
+ */
+ | {
+    tag: "ItemsMovesExhausted";
+    value: Array<NftPurseItemKey>;
 };
 export const NftPurseCreateChequeError: Codec<NftPurseCreateChequeError>;
 /** Why item keys were not created. */
@@ -4890,6 +5170,17 @@ export type NftPurseDepositError =
     value: GenericError;
 };
 export const NftPurseDepositError: Codec<NftPurseDepositError>;
+/** One item an operation could not move. */
+export interface NftPurseFailedItem {
+    /** Source key, from the origin purse or from the cheque. */
+    key: NftPurseItemKey;
+    /** Why the item could not be moved. */
+    reason: NftPurseFailureReason;
+}
+export const NftPurseFailedItem: Codec<NftPurseFailedItem>;
+/** Why an operation could not move an item. */
+export type NftPurseFailureReason = "MovedByOtherParty" | "TimedOut" | "Unfunded" | "MovesExhausted" | "Other";
+export const NftPurseFailureReason: Codec<NftPurseFailureReason>;
 /**
  * Id of an NFT purse. Ids are allocated in order from 0. The main purse,
  * which every user has and Root owns, is \`u32::MAX\`.
@@ -5131,38 +5422,6 @@ export type NftPurseStaticReceiveKeyError =
     value: GenericError;
 };
 export const NftPurseStaticReceiveKeyError: Codec<NftPurseStaticReceiveKeyError>;
-/** Progress of an operation that moves items. */
-export type NftPurseStatus = 
-/** Neither an optimistic success nor a terminal failure is observed yet. */
-{
-    tag: "InProgress";
-    value?: undefined;
-}
-/** At least one item is not yet cleared in a finalized block. */
- | {
-    tag: "Clearing";
-    value: {
-        cleared: Array<NftPurseClearedItem>;
-    };
-}
-/** Terminal: every item is cleared in a finalized block. */
- | {
-    tag: "Cleared";
-    value: {
-        cleared: Array<NftPurseClearedItem>;
-        reference: NftPurseClearingReference;
-    };
-}
-/** Terminal: every transaction settled and some of them failed. */
- | {
-    tag: "Incomplete";
-    value: {
-        cleared: Array<NftPurseClearedItem>;
-        failed: Array<NftPurseItemKey>;
-        reference: NftPurseClearingReference;
-    };
-};
-export const NftPurseStatus: Codec<NftPurseStatus>;
 /** Why an item could not be transferred. */
 export type NftPurseTransferItemError = 
 /** The user did not confirm draining the item's purse. */
@@ -5285,6 +5544,25 @@ export type PaymentTopUpSource =
     };
 };
 export const PaymentTopUpSource: Codec<PaymentTopUpSource>;
+/** The Pocket card a host pins for a privileged product. */
+export interface PinnedCard {
+    /** Card label, unique within the product. */
+    cardId: string;
+    /** Title the host shows for the card. */
+    title: string;
+}
+export const PinnedCard: Codec<PinnedCard>;
+/** The chat a host places for a privileged product. */
+export interface PlacedChat {
+    /**
+     * Room the product registers for the chat. No host can check it, so a
+     * product that registers another room gets that chat beside an empty one.
+     */
+    roomId: string;
+    /** Name shown until the product's manifest supplies its own. */
+    name: string;
+}
+export const PlacedChat: Codec<PlacedChat>;
 /** One of the calling product's Pocket cards. */
 export interface PocketCard {
     /** Card label declared by the product, unique within the product. */
@@ -5293,6 +5571,9 @@ export interface PocketCard {
     privileged: boolean;
 }
 export const PocketCard: Codec<PocketCard>;
+/** A side of a Pocket card. */
+export type PocketCardSide = "Front" | "Back";
+export const PocketCardSide: Codec<PocketCardSide>;
 /** Versioned envelope for [\`PreimageSubmitError\`]. */
 export type VersionedPreimageSubmitError = 
 /** Version 1 payload. */
@@ -5301,6 +5582,61 @@ export type VersionedPreimageSubmitError =
     value: PreimageSubmitError;
 };
 export const VersionedPreimageSubmitError: Codec<VersionedPreimageSubmitError>;
+/**
+ * A product every host trusts as part of itself, on whichever network it
+ * runs.
+ *
+ * Each is a dotNS label reserved for it on every network, so \`peopl.dot\` and
+ * \`peopl.paseo\` are the same privileged product. A privileged product gets
+ * every remote permission without a prompt; device permissions still need the
+ * OS grant. A funding provider the host lists gets the remote permissions
+ * alone, and nothing else a privileged product has.
+ *
+ * Parses from its label, the whole dotNS name without a TLD.
+ */
+export type PrivilegedProduct = "Personhood" | "Game" | "Collectibles";
+export const PrivilegedProduct: Codec<PrivilegedProduct>;
+/**
+ * A privileged product on one network, with what a host uses it for.
+ *
+ * Listing a product here grants it nothing: [\`ProductId::privileged_product\`]
+ * decides privilege from the id.
+ */
+export interface PrivilegedProductEntry {
+    /** The product's id on the network. */
+    productId: ProductId;
+    /** What a host uses the product for. */
+    usages: Array<PrivilegedProductUsage>;
+}
+export const PrivilegedProductEntry: Codec<PrivilegedProductEntry>;
+/** One thing a host uses a privileged product for. */
+export type PrivilegedProductUsage = 
+/**
+ * Every host lists a chat with the product from the first run, with no
+ * add, install or discover step, and nobody can leave it.
+ */
+{
+    tag: "Chat";
+    value: {
+        chat: PlacedChat;
+    };
+}
+/**
+ * Every host pins a card of the product in the Pocket, removable by
+ * nobody.
+ */
+ | {
+    tag: "Pocket";
+    value: {
+        card: PinnedCard;
+    };
+}
+/** The product fills the host's Collectibles slot. */
+ | {
+    tag: "Collectibles";
+    value?: undefined;
+};
+export const PrivilegedProductUsage: Codec<PrivilegedProductUsage>;
 /** A product account: public key only, no display name. */
 export interface ProductAccount {
     /** The account public key (variable-length bytes). */
@@ -5320,9 +5656,9 @@ export interface ProductAccountId {
 export const ProductAccountId: Codec<ProductAccountId>;
 /** Versioned envelope for [\`ProductAccountTxPayload\`]. */
 export type VersionedProductAccountTxPayload = 
-/** Version 2 payload. */
+/** Version 3 payload. */
 {
-    tag: "V2";
+    tag: "V3";
     value: ProductAccountTxPayload;
 };
 export const VersionedProductAccountTxPayload: Codec<VersionedProductAccountTxPayload>;
@@ -6096,26 +6432,26 @@ export type VersionedRemoteStatementStoreCreateProofResponse =
 export const VersionedRemoteStatementStoreCreateProofResponse: Codec<VersionedRemoteStatementStoreCreateProofResponse>;
 /** Versioned envelope for [\`RemoteStatementStoreSubmitError\`]. */
 export type VersionedRemoteStatementStoreSubmitError = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: GenericError;
 };
 export const VersionedRemoteStatementStoreSubmitError: Codec<VersionedRemoteStatementStoreSubmitError>;
 /** Versioned envelope for [\`RemoteStatementStoreSubmitRequest\`]. */
 export type VersionedRemoteStatementStoreSubmitRequest = 
-/** Version 1 payload. */
+/** Version 2 payload. */
 {
-    tag: "V1";
+    tag: "V2";
     value: SignedStatement;
 };
 export const VersionedRemoteStatementStoreSubmitRequest: Codec<VersionedRemoteStatementStoreSubmitRequest>;
 /** Versioned envelope for [\`RemoteStatementStoreSubmitResponse\`]. */
 export type VersionedRemoteStatementStoreSubmitResponse = 
-/** Version 1 (no payload). */
+/** Version 2 payload. */
 {
-    tag: "V1";
-    value?: undefined;
+    tag: "V2";
+    value: RemoteStatementStoreSubmitResponse;
 };
 export const VersionedRemoteStatementStoreSubmitResponse: Codec<VersionedRemoteStatementStoreSubmitResponse>;
 /** Versioned envelope for [\`RemoteStatementStoreSubscribeError\`]. */
@@ -6256,6 +6592,30 @@ export type ResourceAllocationError =
     };
 };
 export const ResourceAllocationError: Codec<ResourceAllocationError>;
+/** When the host builds another attempt of a call. */
+export interface RetryRules {
+    /** Attempts after the first one, from 1 to 4. */
+    maxRetries: number;
+    /** Unix time in milliseconds. The host builds no attempt after it. */
+    deadline?: bigint;
+    /** The failures that start another attempt. */
+    retryOn: RetryableFailures;
+}
+export const RetryRules: Codec<RetryRules>;
+/**
+ * The failures a call is retried after. A call that dispatched and failed is
+ * never retried.
+ */
+export interface RetryableFailures {
+    /**
+     * The era ended and no block included the attempt. Nothing took effect
+     * and nobody paid a fee.
+     */
+    expired: boolean;
+    /** The node refused the attempt. The next attempt takes a fresh nonce. */
+    rejected: boolean;
+}
+export const RetryableFailures: Codec<RetryableFailures>;
 /**
  * Locates a ring for ring VRF operations using only identifiers that are
  * stable across membership changes.
@@ -6510,6 +6870,20 @@ export const ThemeName: Codec<ThemeName>;
 /** Light or dark variant. */
 export type ThemeVariant = "Light" | "Dark";
 export const ThemeVariant: Codec<ThemeVariant>;
+/**
+ * What authorizes every attempt of a durable call, and so which extensions
+ * the host sets on it.
+ *
+ * New origins are appended as variants under a new request version, and a
+ * host that does not know a variant refuses it.
+ */
+export type TransactionOrigin = 
+/** Signed by a product account of the caller. */
+{
+    tag: "ProductAccount";
+    value: ProductAccountId;
+};
+export const TransactionOrigin: Codec<TransactionOrigin>;
 /** A signed extension for a transaction payload. */
 export interface TxPayloadExtension {
     /** Extension name (e.g., \`"CheckSpecVersion"\`). */
@@ -6520,8 +6894,13 @@ export interface TxPayloadExtension {
     additionalSigned: HexString;
 }
 export const TxPayloadExtension: Codec<TxPayloadExtension>;
-/** Typography presets, resolved by the host's design system. */
-export type TypographyStyle = "HeadlineLarge" | "TitleMediumRegular" | "BodyLargeRegular" | "BodyMediumRegular" | "BodySmallRegular";
+/**
+ * Typography presets, resolved by the host's design system.
+ *
+ * The variants keep their SCALE index, so a preset added later goes at the
+ * end whatever its size.
+ */
+export type TypographyStyle = "HeadlineLarge" | "TitleMediumRegular" | "BodyLargeRegular" | "BodyMediumRegular" | "BodySmallRegular" | "HeadlineMedium" | "HeadlineSmall" | "TitleExtraLarge" | "TitleLarge";
 export const TypographyStyle: Codec<TypographyStyle>;
 /** User's authentication state. */
 export type HostAccountConnectionStatusSubscribeItem = "Disconnected" | "Connected";
@@ -7057,6 +7436,76 @@ export interface HostContactsUsernamesResponse {
     usernames: Array<string>;
 }
 export const HostContactsUsernamesResponse: Codec<HostContactsUsernamesResponse>;
+/** Why a call was not taken. */
+export type HostCreateAndSubmitTransactionError = 
+/** No user is signed in, or the caller may not use the origin. */
+{
+    tag: "PermissionDenied";
+    value?: undefined;
+}
+/** The user declined the call. */
+ | {
+    tag: "Rejected";
+    value?: undefined;
+}
+/** The host does not take calls on this chain. */
+ | {
+    tag: "UnsupportedChain";
+    value?: undefined;
+}
+/** The chain stayed unreachable, so the host could not decode the call. */
+ | {
+    tag: "ChainUnavailable";
+    value: {
+        reason: string;
+    };
+}
+/** The call does not decode against the chain's metadata. */
+ | {
+    tag: "FailedToDecode";
+    value?: undefined;
+}
+/** The caller already used this key in this group. */
+ | {
+    tag: "AlreadySubmitted";
+    value?: undefined;
+}
+/** A field is out of range. */
+ | {
+    tag: "InvalidRequest";
+    value: {
+        reason: string;
+    };
+}
+/** The product has as many live transactions as the host allows. */
+ | {
+    tag: "TooManyLiveTransactions";
+    value: {
+        limit: number;
+    };
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostCreateAndSubmitTransactionError: Codec<HostCreateAndSubmitTransactionError>;
+/** A call for the host to build, sign, broadcast and retry. */
+export interface HostCreateAndSubmitTransactionRequest {
+    /** The caller's name for the transaction. */
+    name: DurableTransactionName;
+    /** What authorizes every attempt. */
+    origin: TransactionOrigin;
+    /** Chain the transaction executes on. */
+    genesisHash: HexString;
+    /** SCALE-encoded call of the chain. */
+    callData: HexString;
+    /** When the host builds another attempt. */
+    retryRules: RetryRules;
+}
+export const HostCreateAndSubmitTransactionRequest: Codec<HostCreateAndSubmitTransactionRequest>;
 /** Transaction creation error. */
 export type V01HostCreateTransactionError = 
 /** Payload could not be deserialized. */
@@ -7089,9 +7538,8 @@ export type V01HostCreateTransactionError =
     };
 }
 /**
- * A contact handle is unknown, missing from the call, or used without
- * being declared. One error for all three, so it does not reveal whether
- * a handle is current.
+ * Deprecated: the host ignores the \`contacts\` a caller declares, so no
+ * call fails with this.
  */
  | {
     tag: "UnknownContact";
@@ -7165,8 +7613,68 @@ export interface HostDevicePermissionResponse {
     granted: boolean;
 }
 export const HostDevicePermissionResponse: Codec<HostDevicePermissionResponse>;
+/** Why a group could not be read. */
+export type HostDurableGroupError = 
+/** The caller has no group with this name. */
+{
+    tag: "GroupNotFound";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostDurableGroupError: Codec<HostDurableGroupError>;
+/** One of the caller's groups. */
+export interface HostDurableGroupRequest {
+    /** The group to read. */
+    group: string;
+}
+export const HostDurableGroupRequest: Codec<HostDurableGroupRequest>;
+/** Why the caller's groups could not be listed. */
+export type HostDurableListError = 
+/** Catch-all. */
+{
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostDurableListError: Codec<HostDurableListError>;
+/** Card cover change failure. */
+export type HostExpandedCardSetCardCoveredError = 
+/** The Widget is not shown under its card right now. */
+{
+    tag: "NotPresented";
+    value?: undefined;
+}
+/** The user is moving or turning the card; the request had no effect. */
+ | {
+    tag: "UserMoving";
+    value?: undefined;
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostExpandedCardSetCardCoveredError: Codec<HostExpandedCardSetCardCoveredError>;
+/** Request to cover or uncover the card under the calling Widget. */
+export interface HostExpandedCardSetCardCoveredRequest {
+    /**
+     * \`true\` covers the card so touches over it go to the Widget, \`false\`
+     * gives them back to the card.
+     */
+    covered: boolean;
+}
+export const HostExpandedCardSetCardCoveredRequest: Codec<HostExpandedCardSetCardCoveredRequest>;
 /** Card turn failure. */
-export type HostExpandedCardSetBackShownError = 
+export type HostExpandedCardTurnCardError = 
 /**
  * The Widget is not shown under its card right now, such as one the host
  * keeps loaded after the card closed.
@@ -7192,42 +7700,13 @@ export type HostExpandedCardSetBackShownError =
         reason: string;
     };
 };
-export const HostExpandedCardSetBackShownError: Codec<HostExpandedCardSetBackShownError>;
+export const HostExpandedCardTurnCardError: Codec<HostExpandedCardTurnCardError>;
 /** Request to turn the card under the calling Widget to one side. */
-export interface HostExpandedCardSetBackShownRequest {
-    /** \`true\` turns the back up, \`false\` turns the front up. */
-    shown: boolean;
+export interface HostExpandedCardTurnCardRequest {
+    /** The side to turn up. */
+    side: PocketCardSide;
 }
-export const HostExpandedCardSetBackShownRequest: Codec<HostExpandedCardSetBackShownRequest>;
-/** Face cover change failure. */
-export type HostExpandedCardSetFaceShownError = 
-/** The Widget is not shown under its card right now. */
-{
-    tag: "NotPresented";
-    value?: undefined;
-}
-/** The user is moving or turning the card; the request had no effect. */
- | {
-    tag: "UserMoving";
-    value?: undefined;
-}
-/** Catch-all. */
- | {
-    tag: "Unknown";
-    value: {
-        reason: string;
-    };
-};
-export const HostExpandedCardSetFaceShownError: Codec<HostExpandedCardSetFaceShownError>;
-/** Request to cover or uncover the face under the calling Widget. */
-export interface HostExpandedCardSetFaceShownRequest {
-    /**
-     * \`false\` covers the face so its touches go to the Widget, \`true\` gives
-     * them back to the face.
-     */
-    shown: boolean;
-}
-export const HostExpandedCardSetFaceShownRequest: Codec<HostExpandedCardSetFaceShownRequest>;
+export const HostExpandedCardTurnCardRequest: Codec<HostExpandedCardTurnCardRequest>;
 /** Request to query whether a feature is supported by the host. */
 export type HostFeatureSupportedRequest = 
 /** Ask whether the host can interact with the chain identified by genesis hash. */
@@ -7370,8 +7849,9 @@ export type HostFundingReportError =
  * the session, such as a count past its total or a fact for another
  * rail; a text too long, on several lines or with control or invisible
  * characters; deposit instructions that name nothing to pay, have
- * expired or do not match the quote the user chose; or more \`Details\`
- * or \`Deposit\` updates than a session keeps.
+ * expired or do not match the quote the user chose; more \`Details\`
+ * or \`Deposit\` updates than a session keeps; or a \`Failed\` other than
+ * \`Refunded\` on an inbound session whose cancel offer the user accepted.
  */
  | {
     tag: "InvalidDetail";
@@ -7543,6 +8023,203 @@ export interface HostHandshakeRequest {
     codecVersion: number;
 }
 export const HostHandshakeRequest: Codec<HostHandshakeRequest>;
+/**
+ * Error from [\`crate::api::Honour::clear\`].
+ *
+ * The errors that depend on the user's votes or personhood come only after
+ * a notice sheet that states them. \`InvalidSubject\` and \`InProgress\` for
+ * this product's own vote or clear come without a sheet, \`Unreachable\` with
+ * or without one, and \`Declined\` without one when the host cannot show a
+ * sheet.
+ */
+export type HostHonourClearError = 
+/** The subject breaks a rule of [\`HonourSubject\`]. */
+{
+    tag: "InvalidSubject";
+    value?: undefined;
+}
+/**
+ * A vote or clear on the subject, or on the point of its vote,
+ * has no final status yet. Without a sheet when it is this product's;
+ * after one when it is another product's or another call's.
+ */
+ | {
+    tag: "InProgress";
+    value?: undefined;
+}
+/** The user declined. */
+ | {
+    tag: "Declined";
+    value?: undefined;
+}
+/** The user has no vote on the subject. */
+ | {
+    tag: "NotVoted";
+    value?: undefined;
+}
+/** The point with the vote is frozen until \`available_at\`. */
+ | {
+    tag: "ClearTooSoon";
+    value: {
+        availableAt: bigint;
+    };
+}
+/** The user is not a full person. */
+ | {
+    tag: "NotEligible";
+    value?: undefined;
+}
+/**
+ * The host cannot read the People chain, or cannot register the clear
+ * within 2 minutes of the user's confirmation.
+ */
+ | {
+    tag: "Unreachable";
+    value?: undefined;
+};
+export const HostHonourClearError: Codec<HostHonourClearError>;
+/** Request to withdraw the user's vote on a subject. */
+export interface HostHonourClearRequest {
+    /** The subject whose vote to withdraw. */
+    subject: HonourSubject;
+}
+export const HostHonourClearRequest: Codec<HostHonourClearRequest>;
+/** Error from [\`crate::api::Honour::status_subscribe\`]. */
+export type HostHonourStatusSubscribeError = "InvalidSubject";
+export const HostHonourStatusSubscribeError: Codec<HostHonourStatusSubscribeError>;
+/**
+ * Status of the latest vote or clear by this product on a subject, for the
+ * signed-in user, started on the device with the personhood key or on a host
+ * paired with it. \`None\`, \`Done\` and \`Failed\` change only with a new
+ * vote or clear, so a subscription ends after one of them.
+ */
+export type HostHonourStatusSubscribeItem = 
+/** This product has no vote or clear on the subject. */
+{
+    tag: "None";
+    value?: undefined;
+}
+/** Submitted and not in a block. */
+ | {
+    tag: "Pending";
+    value: {
+        action: HonourAction;
+    };
+}
+/** In a block that is not finalized. A reorg moves it back to \`Pending\`. */
+ | {
+    tag: "InBlock";
+    value: {
+        action: HonourAction;
+        blockHash: HexString;
+        blockNumber: bigint;
+    };
+}
+/** In a finalized block. */
+ | {
+    tag: "Done";
+    value: {
+        action: HonourAction;
+    };
+}
+/** It can no longer take effect. */
+ | {
+    tag: "Failed";
+    value: {
+        action: HonourAction;
+        reason: HonourFailure;
+    };
+};
+export const HostHonourStatusSubscribeItem: Codec<HostHonourStatusSubscribeItem>;
+/** Request to follow the latest vote or clear on a subject. */
+export interface HostHonourStatusSubscribeRequest {
+    /** The subject the vote or clear is on. */
+    subject: HonourSubject;
+}
+export const HostHonourStatusSubscribeRequest: Codec<HostHonourStatusSubscribeRequest>;
+/**
+ * Error from [\`crate::api::Honour::vote\`].
+ *
+ * The errors that depend on the user's votes or personhood come only after
+ * a notice sheet that states them, so a product cannot probe the user's
+ * votes with them. \`InvalidSubject\` and \`InProgress\` for this product's own
+ * vote or clear come without a sheet, \`Unreachable\` with or without one, and
+ * \`Declined\` without one when the host cannot show a sheet.
+ */
+export type HostHonourVoteError = 
+/** The subject breaks a rule of [\`HonourSubject\`]. */
+{
+    tag: "InvalidSubject";
+    value?: undefined;
+}
+/**
+ * A vote or clear on the subject, or on the point it needs, has no final
+ * status yet. Without a sheet when it is this product's; after one when
+ * it is another product's or another call's.
+ */
+ | {
+    tag: "InProgress";
+    value?: undefined;
+}
+/** The user declined. */
+ | {
+    tag: "Declined";
+    value?: undefined;
+}
+/**
+ * The user has a vote on the subject in this direction. On a People
+ * runtime without \`clear\`, also a vote in the other direction.
+ */
+ | {
+    tag: "AlreadyVoted";
+    value?: undefined;
+}
+/**
+ * The user's vote on the subject is in the other direction, and its
+ * point is frozen until \`available_at\`.
+ */
+ | {
+    tag: "ChangeTooSoon";
+    value: {
+        availableAt: bigint;
+    };
+}
+/** Every point is frozen or used by a vote in progress. */
+ | {
+    tag: "NoPointAvailable";
+    value: {
+        availableAt: bigint;
+    };
+}
+/** The user is not a full person. */
+ | {
+    tag: "NotEligible";
+    value?: undefined;
+}
+/**
+ * The host cannot read the People chain, or cannot register the vote
+ * within 2 minutes of the user's confirmation.
+ */
+ | {
+    tag: "Unreachable";
+    value?: undefined;
+};
+export const HostHonourVoteError: Codec<HostHonourVoteError>;
+/** Request to cast the user's vote on a subject. */
+export interface HostHonourVoteRequest {
+    /** The subject to vote on. */
+    subject: HonourSubject;
+    /** The direction of the vote. */
+    direction: HonourDirection;
+}
+export const HostHonourVoteRequest: Codec<HostHonourVoteRequest>;
+/**
+ * The caller's groups. Every method takes a request, so this one is
+ * empty.
+ */
+export interface HostListDurableGroupsRequest {
+}
+export const HostListDurableGroupsRequest: Codec<HostListDurableGroupsRequest>;
 /** A change to a subscribed storage key, pushed to the subscriber. */
 export interface HostLocalStorageChangeItem {
     /** Value after the change. \`Some\` on write, \`None\` after clear. */
@@ -8242,6 +8919,68 @@ export interface HostSignRawWithLegacyAccountRequest {
     payload: RawPayload;
 }
 export const HostSignRawWithLegacyAccountRequest: Codec<HostSignRawWithLegacyAccountRequest>;
+/** Why a signed transaction was not taken. */
+export type HostSubmitTransactionError = 
+/** No user is signed in. */
+{
+    tag: "PermissionDenied";
+    value?: undefined;
+}
+/** The host does not track transactions on this chain. */
+ | {
+    tag: "UnsupportedChain";
+    value?: undefined;
+}
+/** The bytes do not decode as a transaction of the chain. */
+ | {
+    tag: "FailedToDecode";
+    value?: undefined;
+}
+/**
+ * The transaction is immortal. The host proves a failure by the era
+ * running out, so it never reaches a verdict on one that cannot expire.
+ */
+ | {
+    tag: "ImmortalTransaction";
+    value?: undefined;
+}
+/** The caller already used this key in this group. */
+ | {
+    tag: "AlreadySubmitted";
+    value?: undefined;
+}
+/** A field is out of range. */
+ | {
+    tag: "InvalidRequest";
+    value: {
+        reason: string;
+    };
+}
+/** The product has as many live transactions as the host allows. */
+ | {
+    tag: "TooManyLiveTransactions";
+    value: {
+        limit: number;
+    };
+}
+/** Catch-all. */
+ | {
+    tag: "Unknown";
+    value: {
+        reason: string;
+    };
+};
+export const HostSubmitTransactionError: Codec<HostSubmitTransactionError>;
+/** A transaction the caller signed, for the host to broadcast and track. */
+export interface HostSubmitTransactionRequest {
+    /** The caller's name for the transaction. */
+    name: DurableTransactionName;
+    /** Chain the transaction executes on. */
+    genesisHash: HexString;
+    /** The signed transaction, with its length prefix. */
+    transaction: HexString;
+}
+export const HostSubmitTransactionRequest: Codec<HostSubmitTransactionRequest>;
 /** Current theme state pushed to subscribers. */
 export interface HostThemeSubscribeItem {
     /** Theme name. */
@@ -8250,24 +8989,6 @@ export interface HostThemeSubscribeItem {
     variant: ThemeVariant;
 }
 export const HostThemeSubscribeItem: Codec<HostThemeSubscribeItem>;
-/** Request to begin a pending operation. */
-export interface HostWorkerBeginOperationRequest {
-    /** Optional label for host logs and UI. */
-    label?: string;
-}
-export const HostWorkerBeginOperationRequest: Codec<HostWorkerBeginOperationRequest>;
-/** Response carrying the id of a newly begun operation. */
-export interface HostWorkerBeginOperationResponse {
-    /** Id to pass to \`end_operation\`. */
-    id: number;
-}
-export const HostWorkerBeginOperationResponse: Codec<HostWorkerBeginOperationResponse>;
-/** Request to end a pending operation. */
-export interface HostWorkerEndOperationRequest {
-    /** Id returned by \`begin_operation\`. */
-    id: number;
-}
-export const HostWorkerEndOperationRequest: Codec<HostWorkerEndOperationRequest>;
 /**
  * Transaction payload for a legacy (non-product) account.
  *
@@ -8300,40 +9021,6 @@ export type PreimageSubmitError =
     };
 };
 export const PreimageSubmitError: Codec<PreimageSubmitError>;
-/**
- * Transaction payload for a product account.
- *
- * Contains everything the host needs to construct a signed extrinsic.
- * The signer is a [\`ProductAccountId\`]; the host resolves the
- * corresponding key pair through its account management layer.
- */
-export interface ProductAccountTxPayload {
-    /** Product account that will sign the transaction. */
-    signer: ProductAccountId;
-    /** Chain where the transaction will execute. */
-    genesisHash: HexString;
-    /** SCALE-encoded Call data. */
-    callData: HexString;
-    /** Transaction extensions supplied by the caller. */
-    extensions: Array<TxPayloadExtension>;
-    /**
-     * Version of the transaction extensions in \`extensions\`, as the runtime
-     * numbers them.
-     */
-    txExtVersion: number;
-    /**
-     * Contact handles \`call_data\` names, which the host replaces with the
-     * accounts they resolve to before anything is signed or shown.
-     *
-     * A product declares them rather than passing offsets: an offset is a
-     * number it computes about its own encoding and gets wrong silently,
-     * while a declared handle is either in the call or it is not, and a host
-     * that cannot find one refuses rather than signing a call that names
-     * somebody else. A call naming nobody leaves this empty.
-     */
-    contacts: Array<ContactHandle>;
-}
-export const ProductAccountTxPayload: Codec<ProductAccountTxPayload>;
 /** A session the core hands to the provider the user chose. */
 export interface ProductFundingAssignRequest {
     /** The session, with the provider's last update when it resumes one. */
@@ -8820,6 +9507,14 @@ export type HostChatCreateRoomError =
     value: {
         reason: string;
     };
+}
+/**
+ * The host cannot keep the configuration of the request. It created and
+ * changed nothing.
+ */
+ | {
+    tag: "UnsupportedConfig";
+    value?: undefined;
 };
 export const HostChatCreateRoomError: Codec<HostChatCreateRoomError>;
 /**
@@ -8837,12 +9532,22 @@ export interface HostChatCreateRoomRequest {
     roomIdSource: string;
     /** Room display name. */
     name: string;
-    /** URL or base64 image. */
-    icon: string;
+    /**
+     * Room icon. An inline image is PNG, JPEG or WebP, at most 64 KiB. A
+     * Bulletin icon names a preimage by its CID, and an archive icon names a
+     * file of the product's archive by its path from the archive root. A
+     * URL that names where to fetch the image is not a source. \`None\` means
+     * no icon.
+     */
+    icon?: ImageSource;
     /**
      * The parts of the room that the product serves. It replaces the
      * configuration that the host keeps for the room, also when the room
-     * exists. The host keeps it across restarts.
+     * exists. The host keeps it across restarts. A change of
+     * \`product_source\` discards the stored messages or the cached pages of
+     * the room, and its preview. A host that cannot keep this configuration
+     * refuses the request with \`UnsupportedConfig\` and creates and changes
+     * nothing.
      */
     config: ChatRoomConfig;
 }
@@ -8901,6 +9606,8 @@ export const HostChatSetRoomMetadataError: Codec<HostChatSetRoomMetadataError>;
 /**
  * Request to replace the name, description, icon and empty-room text of a
  * room.
+ *
+ * A host that does not serve it answers \`Unsupported\`.
  */
 export interface HostChatSetRoomMetadataRequest {
     /** A room that this product created. */
@@ -8910,7 +9617,7 @@ export interface HostChatSetRoomMetadataRequest {
 }
 export const HostChatSetRoomMetadataRequest: Codec<HostChatSetRoomMetadataRequest>;
 /** Failure to replace how a room shows in the chat list. */
-export type HostChatSetRoomPreviewError = "UnknownRoom" | "NotRoomHost" | "NotOwner" | "RateLimited";
+export type HostChatSetRoomPreviewError = "UnknownRoom" | "NotRoomHost" | "NotOwner";
 export const HostChatSetRoomPreviewError: Codec<HostChatSetRoomPreviewError>;
 /** Request to replace how a room shows in the chat list. */
 export interface HostChatSetRoomPreviewRequest {
@@ -8921,7 +9628,7 @@ export interface HostChatSetRoomPreviewRequest {
 }
 export const HostChatSetRoomPreviewRequest: Codec<HostChatSetRoomPreviewRequest>;
 /** Failure to push a change to the messages of a room. */
-export type HostChatUpdateFeedError = "UnknownRoom" | "NotRoomHost" | "UnknownMessage" | "DuplicateMessage" | "MessageTooLarge" | "NotOwner" | "RateLimited";
+export type HostChatUpdateFeedError = "UnknownRoom" | "NotRoomHost" | "UnknownMessage" | "DuplicateMessage" | "MessageTooLarge" | "NotOwner";
 export const HostChatUpdateFeedError: Codec<HostChatUpdateFeedError>;
 /** Request to push one change to the messages of a room. */
 export interface HostChatUpdateFeedRequest {
@@ -8963,9 +9670,8 @@ export type HostCreateTransactionError =
     };
 }
 /**
- * A contact handle is unknown, missing from the call, or used without
- * being declared. One error for all three, so it does not reveal whether
- * a handle is current.
+ * Deprecated: the host ignores the \`contacts\` a caller declares, so no
+ * call fails with this.
  */
  | {
     tag: "UnknownContact";
@@ -8993,10 +9699,11 @@ export type HostLocalStorageReadError =
  * The addressed storage belongs to another product that has not granted
  * this caller the \`storage\` scope.
  *
- * One variant answers every reason: the product does not resolve, it
- * published no manifest, or its manifest grants this caller nothing.
- * Distinguishing them would make the call a probe for which products exist
- * and which hold data.
+ * One variant answers every reason a product the host serves gives no
+ * access: it does not resolve, it published no manifest, or its manifest
+ * grants this caller nothing. Distinguishing them would make the call a
+ * probe for which products exist and which hold data. A product the
+ * host's stack does not serve fails the call as \`MalformedFrame\` instead.
  */
  | {
     tag: "AccessNotGranted";
@@ -9210,6 +9917,29 @@ export interface HostPushNotificationRequest {
     title?: string;
 }
 export const HostPushNotificationRequest: Codec<HostPushNotificationRequest>;
+/**
+ * A reminder the host now holds, with what the OS said about each permission
+ * it could rely on.
+ *
+ * A host answers only once the reminder is held. A refusal of what the
+ * reminder needs fails the call as a host failure instead, and the host drops
+ * the reminder the product held. So a host that asks the OS answers the
+ * calendar and the permission that delivers the reminder \`Granted\`, and
+ * \`Refused\` only for a permission the reminder does not need. A host that asks
+ * the OS nothing answers \`NotAsked\` for all three.
+ */
+export interface HostRemindNextGameResponse {
+    /** Whether the OS lets the reminder ring an alarm. */
+    alarm: GameReminderPermission;
+    /** Whether the OS lets the reminder post an ordinary notification. */
+    notifications: GameReminderPermission;
+    /**
+     * Whether the OS lets the host write the game to the calendar. It does
+     * not say that the event was written.
+     */
+    calendar: GameReminderPermission;
+}
+export const HostRemindNextGameResponse: Codec<HostRemindNextGameResponse>;
 /** An action triggered inside a product-rendered body. */
 export interface HostRendererActionSubscribeItem {
     /** Where the body lives. */
@@ -9335,6 +10065,15 @@ export interface ProductRendererRenderRequest {
 }
 export const ProductRendererRenderRequest: Codec<ProductRendererRenderRequest>;
 /**
+ * How far a submitted statement got.
+ *
+ * A host connected to a Statement Store node answers \`Stored\`. A host on a
+ * light client hands the statement to its peers and hears no store's verdict,
+ * so it answers \`Broadcast\`.
+ */
+export type RemoteStatementStoreSubmitResponse = "Stored" | "Broadcast";
+export const RemoteStatementStoreSubmitResponse: Codec<RemoteStatementStoreSubmitResponse>;
+/**
  * Where a product-rendered body lives, and the id that names it there.
  *
  * v0.2 adds the room footer. The v0.1 contexts come first, so they keep
@@ -9383,6 +10122,62 @@ export type RenderContext =
     };
 };
 export const RenderContext: Codec<RenderContext>;
+/** Progress of an operation that moves items. */
+export type NftPurseStatus = 
+/** Neither an optimistic success nor a terminal failure is observed yet. */
+{
+    tag: "InProgress";
+    value?: undefined;
+}
+/** At least one item is not yet cleared in a finalized block. */
+ | {
+    tag: "Clearing";
+    value: {
+        cleared: Array<NftPurseClearedItem>;
+    };
+}
+/** Terminal: every item is cleared in a finalized block. */
+ | {
+    tag: "Cleared";
+    value: {
+        cleared: Array<NftPurseClearedItem>;
+        reference: NftPurseClearingReference;
+    };
+}
+/** Terminal: every transaction settled and some of them failed. */
+ | {
+    tag: "Incomplete";
+    value: {
+        cleared: Array<NftPurseClearedItem>;
+        failed: Array<NftPurseFailedItem>;
+        reference: NftPurseClearingReference;
+    };
+};
+export const NftPurseStatus: Codec<NftPurseStatus>;
+/**
+ * Transaction payload for a product account.
+ *
+ * Contains everything the host needs to construct a signed extrinsic.
+ * The signer is a [\`ProductAccountId\`]; the host resolves the
+ * corresponding key pair through its account management layer.
+ * The host signs \`call_data\` exactly as given.
+ */
+export interface ProductAccountTxPayload {
+    /** Product account that will sign the transaction. */
+    signer: ProductAccountId;
+    /** Chain where the transaction will execute. */
+    genesisHash: HexString;
+    /** SCALE-encoded Call data. */
+    callData: HexString;
+    /** Transaction extensions supplied by the caller. */
+    extensions: Array<TxPayloadExtension>;
+    /**
+     * Version of the transaction extensions in \`extensions\`, as the runtime
+     * numbers them.
+     */
+    txExtVersion: number;
+}
+export const ProductAccountTxPayload: Codec<ProductAccountTxPayload>;
 /** Cross-axis alignment of \`Row\` children. */
 export type VerticalAlignment = "Top" | "Center" | "Bottom";
 export const VerticalAlignment: Codec<VerticalAlignment>;
@@ -9438,6 +10233,7 @@ export import ChatCustomBody = T.ChatCustomBody;
 export import ChatCustomMessage = T.ChatCustomMessage;
 export import ChatFeedUpdate = T.ChatFeedUpdate;
 export import ChatFile = T.ChatFile;
+export import ChatIconChange = T.ChatIconChange;
 export import ChatMedia = T.ChatMedia;
 export import ChatMediaItem = T.ChatMediaItem;
 export import ChatMediaMeta = T.ChatMediaMeta;
@@ -9480,6 +10276,11 @@ export import ContentAlignment = T.ContentAlignment;
 export import ContextualAlias = T.ContextualAlias;
 export import DerivationIndex = T.DerivationIndex;
 export import Dimensions = T.Dimensions;
+export import DurableGroup = T.DurableGroup;
+export import DurableTransactionFailure = T.DurableTransactionFailure;
+export import DurableTransactionName = T.DurableTransactionName;
+export import DurableTransactionState = T.DurableTransactionState;
+export import DurableTransactionStatus = T.DurableTransactionStatus;
 export import ExecutableKind = T.ExecutableKind;
 export import FundingAssignment = T.FundingAssignment;
 export import FundingCancelAnswer = T.FundingCancelAnswer;
@@ -9501,7 +10302,12 @@ export import FundingQuoteRefusal = T.FundingQuoteRefusal;
 export import FundingRail = T.FundingRail;
 export import FundingReceived = T.FundingReceived;
 export import FundingUpdate = T.FundingUpdate;
+export import GameReminderPermission = T.GameReminderPermission;
 export import GenericError = T.GenericError;
+export import HonourAction = T.HonourAction;
+export import HonourDirection = T.HonourDirection;
+export import HonourFailure = T.HonourFailure;
+export import HonourSubject = T.HonourSubject;
 export import HorizontalAlignment = T.HorizontalAlignment;
 export import VersionedHostAccountConnectionStatusSubscribeError = T.VersionedHostAccountConnectionStatusSubscribeError;
 export import VersionedHostAccountConnectionStatusSubscribeItem = T.VersionedHostAccountConnectionStatusSubscribeItem;
@@ -9593,6 +10399,9 @@ export import VersionedHostContactsPickResponse = T.VersionedHostContactsPickRes
 export import VersionedHostContactsUsernamesError = T.VersionedHostContactsUsernamesError;
 export import VersionedHostContactsUsernamesRequest = T.VersionedHostContactsUsernamesRequest;
 export import VersionedHostContactsUsernamesResponse = T.VersionedHostContactsUsernamesResponse;
+export import VersionedHostCreateAndSubmitTransactionError = T.VersionedHostCreateAndSubmitTransactionError;
+export import VersionedHostCreateAndSubmitTransactionRequest = T.VersionedHostCreateAndSubmitTransactionRequest;
+export import VersionedHostCreateAndSubmitTransactionResponse = T.VersionedHostCreateAndSubmitTransactionResponse;
 export import VersionedHostCreateTransactionError = T.VersionedHostCreateTransactionError;
 export import VersionedHostCreateTransactionResponse = T.VersionedHostCreateTransactionResponse;
 export import VersionedHostCreateTransactionWithLegacyAccountError = T.VersionedHostCreateTransactionWithLegacyAccountError;
@@ -9603,12 +10412,17 @@ export import VersionedHostDeriveEntropyResponse = T.VersionedHostDeriveEntropyR
 export import VersionedHostDevicePermissionError = T.VersionedHostDevicePermissionError;
 export import VersionedHostDevicePermissionRequest = T.VersionedHostDevicePermissionRequest;
 export import VersionedHostDevicePermissionResponse = T.VersionedHostDevicePermissionResponse;
-export import VersionedHostExpandedCardSetBackShownError = T.VersionedHostExpandedCardSetBackShownError;
-export import VersionedHostExpandedCardSetBackShownRequest = T.VersionedHostExpandedCardSetBackShownRequest;
-export import VersionedHostExpandedCardSetBackShownResponse = T.VersionedHostExpandedCardSetBackShownResponse;
-export import VersionedHostExpandedCardSetFaceShownError = T.VersionedHostExpandedCardSetFaceShownError;
-export import VersionedHostExpandedCardSetFaceShownRequest = T.VersionedHostExpandedCardSetFaceShownRequest;
-export import VersionedHostExpandedCardSetFaceShownResponse = T.VersionedHostExpandedCardSetFaceShownResponse;
+export import VersionedHostDurableGroupError = T.VersionedHostDurableGroupError;
+export import VersionedHostDurableGroupItem = T.VersionedHostDurableGroupItem;
+export import VersionedHostDurableGroupRequest = T.VersionedHostDurableGroupRequest;
+export import VersionedHostDurableGroupResponse = T.VersionedHostDurableGroupResponse;
+export import VersionedHostDurableListError = T.VersionedHostDurableListError;
+export import VersionedHostExpandedCardSetCardCoveredError = T.VersionedHostExpandedCardSetCardCoveredError;
+export import VersionedHostExpandedCardSetCardCoveredRequest = T.VersionedHostExpandedCardSetCardCoveredRequest;
+export import VersionedHostExpandedCardSetCardCoveredResponse = T.VersionedHostExpandedCardSetCardCoveredResponse;
+export import VersionedHostExpandedCardTurnCardError = T.VersionedHostExpandedCardTurnCardError;
+export import VersionedHostExpandedCardTurnCardRequest = T.VersionedHostExpandedCardTurnCardRequest;
+export import VersionedHostExpandedCardTurnCardResponse = T.VersionedHostExpandedCardTurnCardResponse;
 export import VersionedHostFeatureSupportedError = T.VersionedHostFeatureSupportedError;
 export import VersionedHostFeatureSupportedRequest = T.VersionedHostFeatureSupportedRequest;
 export import VersionedHostFeatureSupportedResponse = T.VersionedHostFeatureSupportedResponse;
@@ -9639,10 +10453,21 @@ export import VersionedHostGetUserIdResponse = T.VersionedHostGetUserIdResponse;
 export import VersionedHostHandshakeError = T.VersionedHostHandshakeError;
 export import VersionedHostHandshakeRequest = T.VersionedHostHandshakeRequest;
 export import VersionedHostHandshakeResponse = T.VersionedHostHandshakeResponse;
+export import VersionedHostHonourClearError = T.VersionedHostHonourClearError;
+export import VersionedHostHonourClearRequest = T.VersionedHostHonourClearRequest;
+export import VersionedHostHonourClearResponse = T.VersionedHostHonourClearResponse;
+export import VersionedHostHonourStatusSubscribeError = T.VersionedHostHonourStatusSubscribeError;
+export import VersionedHostHonourStatusSubscribeItem = T.VersionedHostHonourStatusSubscribeItem;
+export import VersionedHostHonourStatusSubscribeRequest = T.VersionedHostHonourStatusSubscribeRequest;
+export import VersionedHostHonourVoteError = T.VersionedHostHonourVoteError;
+export import VersionedHostHonourVoteRequest = T.VersionedHostHonourVoteRequest;
+export import VersionedHostHonourVoteResponse = T.VersionedHostHonourVoteResponse;
 export import HostInfo = T.HostInfo;
 export import VersionedHostInfoError = T.VersionedHostInfoError;
 export import VersionedHostInfoRequest = T.VersionedHostInfoRequest;
 export import VersionedHostInfoResponse = T.VersionedHostInfoResponse;
+export import VersionedHostListDurableGroupsRequest = T.VersionedHostListDurableGroupsRequest;
+export import VersionedHostListDurableGroupsResponse = T.VersionedHostListDurableGroupsResponse;
 export import VersionedHostLocalStorageChangeItem = T.VersionedHostLocalStorageChangeItem;
 export import VersionedHostLocalStorageClearError = T.VersionedHostLocalStorageClearError;
 export import VersionedHostLocalStorageClearRequest = T.VersionedHostLocalStorageClearRequest;
@@ -9772,16 +10597,12 @@ export import VersionedHostSignRawResponse = T.VersionedHostSignRawResponse;
 export import VersionedHostSignRawWithLegacyAccountError = T.VersionedHostSignRawWithLegacyAccountError;
 export import VersionedHostSignRawWithLegacyAccountRequest = T.VersionedHostSignRawWithLegacyAccountRequest;
 export import VersionedHostSignRawWithLegacyAccountResponse = T.VersionedHostSignRawWithLegacyAccountResponse;
+export import VersionedHostSubmitTransactionError = T.VersionedHostSubmitTransactionError;
+export import VersionedHostSubmitTransactionRequest = T.VersionedHostSubmitTransactionRequest;
+export import VersionedHostSubmitTransactionResponse = T.VersionedHostSubmitTransactionResponse;
 export import VersionedHostThemeSubscribeError = T.VersionedHostThemeSubscribeError;
 export import VersionedHostThemeSubscribeItem = T.VersionedHostThemeSubscribeItem;
 export import VersionedHostThemeSubscribeRequest = T.VersionedHostThemeSubscribeRequest;
-export import VersionedHostWorkerBeginOperationError = T.VersionedHostWorkerBeginOperationError;
-export import VersionedHostWorkerBeginOperationRequest = T.VersionedHostWorkerBeginOperationRequest;
-export import VersionedHostWorkerBeginOperationResponse = T.VersionedHostWorkerBeginOperationResponse;
-export import VersionedHostWorkerEndOperationError = T.VersionedHostWorkerEndOperationError;
-export import VersionedHostWorkerEndOperationRequest = T.VersionedHostWorkerEndOperationRequest;
-export import VersionedHostWorkerEndOperationResponse = T.VersionedHostWorkerEndOperationResponse;
-export import HostWorkerOperationError = T.HostWorkerOperationError;
 export import ImageFit = T.ImageFit;
 export import ImageProps = T.ImageProps;
 export import ImageRef = T.ImageRef;
@@ -9803,6 +10624,8 @@ export import NftPurseCreateChequeError = T.NftPurseCreateChequeError;
 export import NftPurseCreateItemsError = T.NftPurseCreateItemsError;
 export import NftPurseCreateReceiveKeyError = T.NftPurseCreateReceiveKeyError;
 export import NftPurseDepositError = T.NftPurseDepositError;
+export import NftPurseFailedItem = T.NftPurseFailedItem;
+export import NftPurseFailureReason = T.NftPurseFailureReason;
 export import NftPurseId = T.NftPurseId;
 export import NftPurseIdempotencyKey = T.NftPurseIdempotencyKey;
 export import NftPurseInfoPage = T.NftPurseInfoPage;
@@ -9821,13 +10644,18 @@ export import NftPurseReceiveKey = T.NftPurseReceiveKey;
 export import NftPurseRefundError = T.NftPurseRefundError;
 export import NftPurseRevokeChequeError = T.NftPurseRevokeChequeError;
 export import NftPurseStaticReceiveKeyError = T.NftPurseStaticReceiveKeyError;
-export import NftPurseStatus = T.NftPurseStatus;
 export import NftPurseTransferItemError = T.NftPurseTransferItemError;
 export import OperationStartedResult = T.OperationStartedResult;
 export import Parameter = T.Parameter;
 export import PaymentTopUpSource = T.PaymentTopUpSource;
+export import PinnedCard = T.PinnedCard;
+export import PlacedChat = T.PlacedChat;
 export import PocketCard = T.PocketCard;
+export import PocketCardSide = T.PocketCardSide;
 export import VersionedPreimageSubmitError = T.VersionedPreimageSubmitError;
+export import PrivilegedProduct = T.PrivilegedProduct;
+export import PrivilegedProductEntry = T.PrivilegedProductEntry;
+export import PrivilegedProductUsage = T.PrivilegedProductUsage;
 export import ProductAccount = T.ProductAccount;
 export import ProductAccountId = T.ProductAccountId;
 export import VersionedProductAccountTxPayload = T.VersionedProductAccountTxPayload;
@@ -9924,6 +10752,8 @@ export import VersionedRemoteStatementStoreSubscribeItem = T.VersionedRemoteStat
 export import VersionedRemoteStatementStoreSubscribeRequest = T.VersionedRemoteStatementStoreSubscribeRequest;
 export import RendererNode = T.RendererNode;
 export import ResourceAllocationError = T.ResourceAllocationError;
+export import RetryRules = T.RetryRules;
+export import RetryableFailures = T.RetryableFailures;
 export import RingLocation = T.RingLocation;
 export import RingLocationJunction = T.RingLocationJunction;
 export import RingVrfKeyDisclosure = T.RingVrfKeyDisclosure;
@@ -9945,6 +10775,7 @@ export import TextFieldProps = T.TextFieldProps;
 export import TextProps = T.TextProps;
 export import ThemeName = T.ThemeName;
 export import ThemeVariant = T.ThemeVariant;
+export import TransactionOrigin = T.TransactionOrigin;
 export import TxPayloadExtension = T.TxPayloadExtension;
 export import TypographyStyle = T.TypographyStyle;
 export import HostAccountConnectionStatusSubscribeItem = T.HostAccountConnectionStatusSubscribeItem;
@@ -9992,6 +10823,8 @@ export import HostContactsPickRequest = T.HostContactsPickRequest;
 export import HostContactsPickResponse = T.HostContactsPickResponse;
 export import HostContactsUsernamesRequest = T.HostContactsUsernamesRequest;
 export import HostContactsUsernamesResponse = T.HostContactsUsernamesResponse;
+export import HostCreateAndSubmitTransactionError = T.HostCreateAndSubmitTransactionError;
+export import HostCreateAndSubmitTransactionRequest = T.HostCreateAndSubmitTransactionRequest;
 export import V01HostCreateTransactionError = T.V01HostCreateTransactionError;
 export import HostCreateTransactionResponse = T.HostCreateTransactionResponse;
 export import HostCreateTransactionWithLegacyAccountResponse = T.HostCreateTransactionWithLegacyAccountResponse;
@@ -10000,10 +10833,13 @@ export import HostDeriveEntropyRequest = T.HostDeriveEntropyRequest;
 export import HostDeriveEntropyResponse = T.HostDeriveEntropyResponse;
 export import HostDevicePermissionRequest = T.HostDevicePermissionRequest;
 export import HostDevicePermissionResponse = T.HostDevicePermissionResponse;
-export import HostExpandedCardSetBackShownError = T.HostExpandedCardSetBackShownError;
-export import HostExpandedCardSetBackShownRequest = T.HostExpandedCardSetBackShownRequest;
-export import HostExpandedCardSetFaceShownError = T.HostExpandedCardSetFaceShownError;
-export import HostExpandedCardSetFaceShownRequest = T.HostExpandedCardSetFaceShownRequest;
+export import HostDurableGroupError = T.HostDurableGroupError;
+export import HostDurableGroupRequest = T.HostDurableGroupRequest;
+export import HostDurableListError = T.HostDurableListError;
+export import HostExpandedCardSetCardCoveredError = T.HostExpandedCardSetCardCoveredError;
+export import HostExpandedCardSetCardCoveredRequest = T.HostExpandedCardSetCardCoveredRequest;
+export import HostExpandedCardTurnCardError = T.HostExpandedCardTurnCardError;
+export import HostExpandedCardTurnCardRequest = T.HostExpandedCardTurnCardRequest;
 export import HostFeatureSupportedRequest = T.HostFeatureSupportedRequest;
 export import HostFeatureSupportedResponse = T.HostFeatureSupportedResponse;
 export import HostFundingCloseFrameError = T.HostFundingCloseFrameError;
@@ -10025,6 +10861,14 @@ export import HostGetUserIdError = T.HostGetUserIdError;
 export import HostGetUserIdResponse = T.HostGetUserIdResponse;
 export import HostHandshakeError = T.HostHandshakeError;
 export import HostHandshakeRequest = T.HostHandshakeRequest;
+export import HostHonourClearError = T.HostHonourClearError;
+export import HostHonourClearRequest = T.HostHonourClearRequest;
+export import HostHonourStatusSubscribeError = T.HostHonourStatusSubscribeError;
+export import HostHonourStatusSubscribeItem = T.HostHonourStatusSubscribeItem;
+export import HostHonourStatusSubscribeRequest = T.HostHonourStatusSubscribeRequest;
+export import HostHonourVoteError = T.HostHonourVoteError;
+export import HostHonourVoteRequest = T.HostHonourVoteRequest;
+export import HostListDurableGroupsRequest = T.HostListDurableGroupsRequest;
 export import HostLocalStorageChangeItem = T.HostLocalStorageChangeItem;
 export import HostLocalStorageClearRequest = T.HostLocalStorageClearRequest;
 export import V01HostLocalStorageReadError = T.V01HostLocalStorageReadError;
@@ -10092,13 +10936,11 @@ export import HostSignPayloadResponse = T.HostSignPayloadResponse;
 export import HostSignPayloadWithLegacyAccountRequest = T.HostSignPayloadWithLegacyAccountRequest;
 export import HostSignRawRequest = T.HostSignRawRequest;
 export import HostSignRawWithLegacyAccountRequest = T.HostSignRawWithLegacyAccountRequest;
+export import HostSubmitTransactionError = T.HostSubmitTransactionError;
+export import HostSubmitTransactionRequest = T.HostSubmitTransactionRequest;
 export import HostThemeSubscribeItem = T.HostThemeSubscribeItem;
-export import HostWorkerBeginOperationRequest = T.HostWorkerBeginOperationRequest;
-export import HostWorkerBeginOperationResponse = T.HostWorkerBeginOperationResponse;
-export import HostWorkerEndOperationRequest = T.HostWorkerEndOperationRequest;
 export import LegacyAccountTxPayload = T.LegacyAccountTxPayload;
 export import PreimageSubmitError = T.PreimageSubmitError;
-export import ProductAccountTxPayload = T.ProductAccountTxPayload;
 export import ProductFundingAssignRequest = T.ProductFundingAssignRequest;
 export import ProductFundingCancelRequest = T.ProductFundingCancelRequest;
 export import ProductFundingQuoteRequest = T.ProductFundingQuoteRequest;
@@ -10165,6 +11007,7 @@ export import HostPaymentRequest = T.HostPaymentRequest;
 export import HostPaymentTopUpError = T.HostPaymentTopUpError;
 export import HostPaymentTopUpRequest = T.HostPaymentTopUpRequest;
 export import HostPushNotificationRequest = T.HostPushNotificationRequest;
+export import HostRemindNextGameResponse = T.HostRemindNextGameResponse;
 export import HostRendererActionSubscribeItem = T.HostRendererActionSubscribeItem;
 export import HostRendererFailureSubscribeItem = T.HostRendererFailureSubscribeItem;
 export import ProductChatMessagesQueryRequest = T.ProductChatMessagesQueryRequest;
@@ -10176,7 +11019,10 @@ export import ProductChatUserActionError = T.ProductChatUserActionError;
 export import ProductChatUserActionRequest = T.ProductChatUserActionRequest;
 export import ProductChatUserActionResponse = T.ProductChatUserActionResponse;
 export import ProductRendererRenderRequest = T.ProductRendererRenderRequest;
+export import RemoteStatementStoreSubmitResponse = T.RemoteStatementStoreSubmitResponse;
 export import RenderContext = T.RenderContext;
+export import NftPurseStatus = T.NftPurseStatus;
+export import ProductAccountTxPayload = T.ProductAccountTxPayload;
 export import VerticalAlignment = T.VerticalAlignment;
 export import VrfSignature = T.VrfSignature;
 export import VrfTranscriptItem = T.VrfTranscriptItem;
@@ -10664,9 +11510,9 @@ export declare function ringCollectionId(name: string): HexString;
 // generated/client.d.ts
 export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
-export declare const TRUAPI_VERSION: 2;
+export declare const TRUAPI_VERSION: 3;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "6a637bda0646c075";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "66cdd0ce2d17f033";
 /** Account lookup, aliasing, and proof generation. */
 export declare class AccountClient {
     #private;
@@ -10758,10 +11604,16 @@ export declare class ChatClient {
      * later call names the room with the \`roomId\` of the answer.
      *
      * \`config\` declares the parts of the room that the product serves: its
-     * messages (\`productSource\`), who reacted (\`reactionDetails\`) and the
-     * reports of what the user saw (\`reportSeen\`). The host keeps it across
-     * restarts. Each call replaces it, also for a room that exists, so a
-     * product declares its rooms again when it starts.
+     * messages and the reports of what the user saw (\`productSource\`), and who
+     * reacted (\`reactionDetails\`). The host keeps it across restarts. Each call
+     * replaces it, also for a room that exists, so a product declares its rooms
+     * again when it starts.
+     *
+     * In version 2 the icon is an image source: inline PNG, JPEG or WebP
+     * bytes, the CID of a Bulletin preimage, or a path in the product's
+     * archive. A URL to fetch is not a source. A version 1 icon keeps its
+     * text rules, and an icon that has no image source, such as an \`https\` URL,
+     * creates the room without an icon.
      */
     createRoom(request: T.HostChatCreateRoomRequest, options?: CallOptions): ResultAsync<T.HostChatCreateRoomResponse, S.CallErrorValue<T.VersionedHostChatCreateRoomError>>;
     /** Register a chat bot. */
@@ -10794,8 +11646,10 @@ export declare class ChatClient {
      */
     setRoomFooter(request: T.HostChatSetRoomFooterRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomFooterError>>;
     /**
-     * Replace the name, description and empty-room text of a room, and its
-     * icon when the metadata names one.
+     * Replace the name, description and empty-room text of a room, and keep,
+     * remove or replace its icon. A new icon has the sources of the icon of
+     * \`createRoom\`. A host that does not serve room metadata answers
+     * \`Unsupported\`.
      */
     setRoomMetadata(request: T.HostChatSetRoomMetadataRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomMetadataError>>;
     /**
@@ -10803,11 +11657,14 @@ export declare class ChatClient {
      * the badge, whether the room is pinned, and the newest message and reaction
      * for the preview line, or an activity line that replaces it. In a room the
      * host stores, the preview cannot show a message or a reaction of the user.
+     * An image badge has the sources of the icon of \`createRoom\`. A
+     * host that does not serve previews answers \`Unsupported\`.
      */
     setRoomPreview(request: T.HostChatSetRoomPreviewRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomPreviewError>>;
     /**
      * Delete a room and all the host keeps for it: messages, configuration
-     * and cache. A delete of a room that does not exist succeeds.
+     * and cache. A delete of a room that does not exist succeeds. A host that
+     * does not serve deletes answers \`Unsupported\`.
      */
     deleteRoom(request: T.HostChatDeleteRoomRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatDeleteRoomError>>;
     /**
@@ -10815,7 +11672,9 @@ export declare class ChatClient {
      * edit, a reaction, a status, new content for a message with no edit mark,
      * or a deletion.
      * The host stores the change for a room it stores, and only shows it for a
-     * room the product keeps.
+     * room the product keeps. In a room the host stores, a change cannot name
+     * the user as the author of a message, a quote or a reaction. A host that
+     * does not serve feed updates answers \`Unsupported\`.
      */
     updateFeed(request: T.HostChatUpdateFeedRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatUpdateFeedError>>;
     /**
@@ -10915,11 +11774,9 @@ export declare class ContactsClient {
      * Resolves with the chosen contact's handle, or with why nothing was
      * chosen. A host that serves no picker answers \`Unsupported\`.
      *
-     * The handle is not an address and cannot be turned into one. To pay the
-     * person it names, put the handle where the recipient goes in the call and
-     * list it in \`contacts\` on the transaction payload: the host replaces it
-     * with their account before anything is signed or shown. A handle sent
-     * anywhere else is 32 bytes that resolve to nobody.
+     * The handle is not an address and cannot be turned into one. A call that
+     * carries a handle is signed as given, so a product cannot pay the person
+     * it names through \`create_transaction\`.
      */
     pick(request: T.HostContactsPickRequest, options?: CallOptions): ResultAsync<T.HostContactsPickResponse, S.CallErrorValue<T.VersionedHostContactsPickError>>;
     /**
@@ -10948,15 +11805,15 @@ export declare class ExpandedCardClient {
     #private;
     constructor(transport: TrUApiTransport);
     /**
-     * Cover or uncover the face under the calling Widget.
+     * Cover or uncover the card under the calling Widget.
      *
-     * A covered face stays where it is and its touches go to the Widget;
-     * neither state moves the face or resizes the Widget. Succeeds when the
-     * face is already in that state. Fails with \`NotPresented\` when the Widget
+     * A covered card stays drawn where it is and touches over it go to the
+     * Widget; neither state moves the card or resizes the Widget. Succeeds when
+     * the card is already in that state. Fails with \`NotPresented\` when the Widget
      * is not shown under its card, and \`UserMoving\` while the user moves or
      * turns the card.
      */
-    setFaceShown(request: T.HostExpandedCardSetFaceShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetFaceShownError>>;
+    setCardCovered(request: T.HostExpandedCardSetCardCoveredRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetCardCoveredError>>;
     /**
      * Turn the card under the calling Widget so its back or its front is up.
      *
@@ -10965,7 +11822,7 @@ export declare class ExpandedCardClient {
      * or turns the card, \`NoBack\` when the card has no back to show
      * right now, and \`Unsupported\` on a host that cannot turn cards.
      */
-    setBackShown(request: T.HostExpandedCardSetBackShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetBackShownError>>;
+    turnCard(request: T.HostExpandedCardTurnCardRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardTurnCardError>>;
 }
 /**
  * Move value into or out of the user's balance and watch it to completion.
@@ -11003,10 +11860,16 @@ export declare class GameClient {
      * Replaces the reminder this product already holds. Served only to the
      * game product: any other product, or a host that cannot hold reminders,
      * gets \`Unsupported\`. A \`startsAt\` that is not in the future fails with
-     * \`StartsInPast\`, and a reminder the host cannot hold fails as a host
-     * failure carrying its reason.
+     * \`StartsInPast\`.
+     *
+     * The host asks the OS for what delivers the reminder on that device and
+     * for the calendar, and adds the game to the calendar whatever the lead
+     * time. A refusal of either, or any other reminder the host cannot hold,
+     * fails as a host failure carrying its reason, and the host drops the
+     * reminder the product held. The answer lists what the OS said about each
+     * permission.
      */
-    remindNextGame(request: T.HostRemindNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostRemindNextGameError>>;
+    remindNextGame(request: T.HostRemindNextGameRequest, options?: CallOptions): ResultAsync<T.HostRemindNextGameResponse, S.CallErrorValue<T.VersionedHostRemindNextGameError>>;
     /** Drop the reminder. Safe to call whether one is held or not. */
     cancelNextGame(request: T.HostCancelNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostCancelNextGameError>>;
 }
@@ -11061,7 +11924,9 @@ export declare class FundingProviderClient {
     };
     /**
      * Hear whether the user accepted the provider's cancel offer. On
-     * \`Accepted\` the provider returns the refund and reports \`Failed\`; on
+     * \`Accepted\` the provider returns the refund: it reports \`Refunding\` on
+     * an outbound session, and ends an inbound one with
+     * \`Failed { Refunded }\`, the only failure the host takes there. On
      * \`Declined\` it carries on. The worker answers once it has the
      * decision.
      */
@@ -11098,6 +11963,51 @@ export declare class FundingProviderClient {
      * open does nothing.
      */
     closeFrame(request: T.HostFundingCloseFrameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostFundingCloseFrameError>>;
+}
+/**
+ * Honour votes: one public score per subject that every product reads.
+ *
+ * The host casts and clears votes with the personhood key after the user
+ * confirms them on a sheet. The product receives only the status, never a
+ * proof or an alias. A paired host forwards the calls to the device with the
+ * personhood key. On a host without Honour on its People chain, \`vote\` and
+ * \`clear\` answer \`Unsupported\` and \`statusSubscribe\` reports \`None\`. A
+ * device with the key but without the durable engine answers \`Unsupported\`
+ * to all three, also when a paired host forwards them.
+ */
+export declare class HonourClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Shows the user a sheet for a vote on a subject, and submits the vote
+     * once they confirm.
+     *
+     * Returns once the host registers the vote with its durable engine, which
+     * submits it. \`statusSubscribe\` follows it. A cancel stops the call only
+     * until the user confirms: after that the host still submits the vote,
+     * and \`statusSubscribe\` reports it.
+     */
+    vote(request: T.HostHonourVoteRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostHonourVoteError>>;
+    /**
+     * Shows the user a sheet to withdraw their vote on a subject, and submits
+     * the clear once they confirm.
+     *
+     * Returns once the host registers the clear with its durable engine.
+     * \`statusSubscribe\` follows it. As with \`vote\`, a cancel after the user
+     * confirms does not stop the clear.
+     */
+    clear(request: T.HostHonourClearRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostHonourClearError>>;
+    /**
+     * Follow the latest vote or clear by this product on a subject, started
+     * on the device with the personhood key or on any host paired with it.
+     *
+     * Emits the current status first, so a caller that reloads re-attaches,
+     * then each change. Ends after \`None\`, \`Done\` or \`Failed\`, which change
+     * only with a new vote or clear.
+     */
+    statusSubscribe({ request }: {
+        request: T.HostHonourStatusSubscribeRequest;
+    }): ObservableLike<T.HostHonourStatusSubscribeItem, S.CallErrorValue<T.VersionedHostHonourStatusSubscribeError>>;
 }
 /** Local key/value storage scoped to the calling product. */
 export declare class LocalStorageClient {
@@ -11454,16 +12364,7 @@ export declare class SigningClient {
      * V5 general transaction. Version 0 builds V5 when it includes
      * \`VerifyMultiSignature\`, and a signed V4 transaction otherwise.
      *
-     * \`contacts\` lists the contact handles \`callData\` names, and the host
-     * replaces each with the account it resolves to before the call is shown
-     * or signed. A declared handle the call does not contain, or one no
-     * contact matches, refuses the whole call as \`UnknownContact\` rather than
-     * signing something that names somebody else. A call paying nobody from
-     * the picker leaves it empty. Deprecated for contacts: the returned
-     * transaction carries the account each declared handle resolves to, so a
-     * product learns the account of every contact it pays, and products that
-     * pay the same contact can link it. Contact payments will move to a call
-     * where the host submits the transaction and returns only its outcome.
+     * The host signs \`callData\` exactly as given.
      *
      * Fails as \`ChainUnavailable\` when the chain stays unreachable, such as
      * during a halt. Nothing was signed, so the call can be retried. Bound the
@@ -11522,6 +12423,62 @@ export declare class SigningClient {
      * @deprecated Temporary unwatermarked signing; migrate to watermarked signing when the runtime supports it. This API will be removed. See <https://github.com/paritytech/trinity-user-agents/issues/612>
      */
     signRawUnwatermarkedDeprecatedWithLegacyAccount(request: T.HostSignRawWithLegacyAccountRequest, options?: CallOptions): ResultAsync<T.HostSignPayloadResponse, S.CallErrorValue<T.VersionedHostSignRawWithLegacyAccountError>>;
+    /**
+     * Hand the host a call for \`origin\`, under the caller's group and key.
+     *
+     * The host decodes \`callData\` against the metadata of the chain
+     * \`genesisHash\` names and asks the user to confirm the call unless
+     * \`origin\` is one of the caller's own accounts. It then registers the
+     * call and answers \`Ok\` before it broadcasts anything. From then on it
+     * builds, signs and broadcasts every attempt, retries the failures
+     * \`retryRules\` names, and tracks the call across restarts. Read its
+     * progress with \`queryGroup\` or \`observeGroup\`.
+     *
+     * The checks run in this order, and the first failure decides the
+     * error: a signed-in user who may use \`origin\`, a chain the host takes
+     * calls on, an unused group and key, fewer than 16 live transactions, a
+     * call that decodes, then a name and retry rules that fit. Only a
+     * signing host outside the browser serves the call. Other hosts answer
+     * \`Unsupported\`.
+     */
+    createAndSubmitTransaction(request: T.HostCreateAndSubmitTransactionRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostCreateAndSubmitTransactionError>>;
+    /**
+     * Hand the host a transaction the caller signed, under the caller's group
+     * and key.
+     *
+     * The host broadcasts the transaction and tracks it across restarts to a
+     * verdict. It never retries it and never prompts. The transaction must be
+     * mortal. The checks run in this order: a signed-in user, a chain the
+     * host takes transactions on, an unused group and key, fewer than 16
+     * live transactions, bytes that decode as one transaction of the chain, a
+     * mortal era, then a name that fits. Only a signing host outside the
+     * browser serves the call. Other hosts answer \`Unsupported\`.
+     */
+    submitTransaction(request: T.HostSubmitTransactionRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostSubmitTransactionError>>;
+    /**
+     * Read where every transaction of one of the caller's groups stands, in
+     * registration order.
+     *
+     * A group exists once the caller registered a transaction in it, and a
+     * caller reads only its own groups. A success the host finds after a
+     * restart shows only once its block is finalized.
+     */
+    queryGroup(request: T.HostDurableGroupRequest, options?: CallOptions): ResultAsync<T.DurableGroup, S.CallErrorValue<T.VersionedHostDurableGroupError>>;
+    /**
+     * Emit \`queryGroup\` for one of the caller's groups, and again after
+     * every change.
+     *
+     * An error ends the subscription, such as \`GroupNotFound\` before the
+     * first item.
+     */
+    observeGroup({ request }: {
+        request: T.HostDurableGroupRequest;
+    }): ObservableLike<T.DurableGroup, S.CallErrorValue<T.VersionedHostDurableGroupError>>;
+    /**
+     * List the caller's groups, in the order of each group's first
+     * transaction.
+     */
+    listGroups(request: T.HostListDurableGroupsRequest, options?: CallOptions): ResultAsync<Array<string>, S.CallErrorValue<T.VersionedHostDurableListError>>;
 }
 /** Statement store methods. */
 export declare class StatementStoreClient {
@@ -11549,8 +12506,18 @@ export declare class StatementStoreClient {
      * Submit a signed statement to the network. The request body is the
      * [\`SignedStatement\`](crate::v01::SignedStatement) directly (no wrapping
      * struct), matching upstream \`triangle-js-sdks\`.
+     *
+     * The answer says how far the statement got. \`Stored\` means a Statement
+     * Store node accepted it. \`Broadcast\` means the host, on a light client,
+     * handed it to the network and no store confirmed holding it: a store can
+     * still drop it, for instance when the signer's account is full, and the
+     * product is not told.
+     *
+     * With either answer the product's own subscriptions show the statement
+     * before a store serves it, until the statement expires. Another product
+     * receives it only from a store.
      */
-    submit(request: T.SignedStatement, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedRemoteStatementStoreSubmitError>>;
+    submit(request: T.SignedStatement, options?: CallOptions): ResultAsync<T.RemoteStatementStoreSubmitResponse, S.CallErrorValue<T.VersionedRemoteStatementStoreSubmitError>>;
 }
 /**
  * General-purpose TrUAPI methods for handshake, feature detection,
@@ -11572,6 +12539,10 @@ export declare class SystemClient {
      * (\`mailto:\`, \`tel:\`, \`polkadot:\`, \`polkadotapp:\`) consume no grant. The grant is
      * per host and shared with outbound data access to that host, so approving
      * one covers the other.
+     *
+     * \`polkadotapp://settings/notifications\` opens the notification settings the
+     * operating system keeps for the host application, with no prompt. A host
+     * without such a page can answer \`Ok\` and open nothing.
      */
     navigateTo(request: T.HostNavigateToRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNavigateToError>>;
     /**
@@ -11593,23 +12564,6 @@ export declare class ThemeClient {
     /** Subscribe to host theme changes. */
     subscribe(): ObservableLike<T.HostThemeSubscribeItem, S.CallErrorValue<T.VersionedHostThemeSubscribeError>>;
 }
-/**
- * Worker background-operation APIs.
- *
- * The host keeps a product's worker running while it holds at least one open
- * operation, which is how a worker outlives the surface that started it.
- */
-export declare class WorkerClient {
-    #private;
-    constructor(transport: TrUApiTransport);
-    /** Begin a pending operation. */
-    beginOperation(request: T.HostWorkerBeginOperationRequest, options?: CallOptions): ResultAsync<T.HostWorkerBeginOperationResponse, S.CallErrorValue<T.VersionedHostWorkerBeginOperationError>>;
-    /**
-     * End a pending operation. Idempotent: an unknown or already-ended id
-     * succeeds, so a retry after an ambiguous failure is safe.
-     */
-    endOperation(request: T.HostWorkerEndOperationRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostWorkerEndOperationError>>;
-}
 export interface TrUApiClient {
     readonly account: AccountClient;
     readonly chain: ChainClient;
@@ -11621,6 +12575,7 @@ export interface TrUApiClient {
     readonly funding: FundingClient;
     readonly game: GameClient;
     readonly fundingProvider: FundingProviderClient;
+    readonly honour: HonourClient;
     readonly localStorage: LocalStorageClient;
     readonly locale: LocaleClient;
     readonly nftPurse: NftPurseClient;
@@ -11636,7 +12591,6 @@ export interface TrUApiClient {
     readonly statementStore: StatementStoreClient;
     readonly system: SystemClient;
     readonly theme: ThemeClient;
-    readonly worker: WorkerClient;
 }
 export type Client = TrUApiClient;
 /** Creates the generated client facade by binding each service namespace to the

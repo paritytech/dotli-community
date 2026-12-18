@@ -4,6 +4,7 @@
 // The core serves the game group to the game product alone and refuses a start that is not in the future, so this
 // adapter checks neither. The reminder shows as every product notification does, so it asks for no permission.
 
+import type { HostRemindNextGameResponse } from '@parity/truapi';
 import type { GamePlatform, ProductContext } from '@parity/truapi-host';
 import { createReporter } from '@dotli/metrics';
 import type { ScheduledNotifications } from '../../notifications/index.js';
@@ -26,7 +27,10 @@ type Params = {
  * the reminder, which the core answers as a host failure.
  */
 export function createGameAdapters({ label, scheduler }: Params): Required<GamePlatform> {
-  async function scheduleGameReminder({ productId }: ProductContext, startsAt: bigint): Promise<void> {
+  async function scheduleGameReminder(
+    { productId }: ProductContext,
+    startsAt: bigint,
+  ): Promise<HostRemindNextGameResponse> {
     report.log.event('schedule game reminder');
     await scheduler.holdGameReminder({
       productId,
@@ -34,6 +38,7 @@ export function createGameAdapters({ label, scheduler }: Params): Required<GameP
       text: 'Your game is starting.',
       scheduledAt: Number(startsAt),
     });
+    return { alarm: 'NotAsked', notifications: 'NotAsked', calendar: 'NotAsked' };
   }
 
   function cancelGameReminder({ productId }: ProductContext): Promise<void> {

@@ -1,5 +1,5 @@
-import { HostChatActionSubscribeItem as HostChatActionSubscribeItemCodec, HostRendererActionSubscribeItem as HostRendererActionSubscribeItemCodec, HostWorkerBeginOperationResponse as HostWorkerBeginOperationResponseCodec, ProductRendererRenderRequest as ProductRendererRenderRequestCodec, RendererNode as RendererNodeCodec, } from "@parity/truapi";
-import { PermissionAuthorizationRequest as PermissionAuthorizationRequestCodec, ProductContext as ProductContextCodec, } from "../generated/host-callbacks.js";
+import { HostChatActionSubscribeItem as HostChatActionSubscribeItemCodec, HostRendererActionSubscribeItem as HostRendererActionSubscribeItemCodec, ProductRendererRenderRequest as ProductRendererRenderRequestCodec, RendererNode as RendererNodeCodec, } from "@parity/truapi";
+import { PermissionAuthorizationRequest as PermissionAuthorizationRequestCodec } from "../generated/host-callbacks.js";
 import { createWasmRawCallbacks } from "../generated/host-callbacks-adapter.js";
 import { isLoopbackWsUrl } from "../worker-protocol.js";
 import { bytesToHex } from "@parity/truapi/scale";
@@ -186,43 +186,6 @@ function persistLogLevel(level) {
 }
 let devLogLevelOverride = readPersistedLogLevel();
 const devGlobalTargets = new Set();
-/**
- * Key one pending-operation hold. `OperationId` is unique per product, not per
- * worker, so the product a `beginOperation`/`endOperation` arrived for has to be
- * part of the key. Returns null if the encoded product will not decode, which
- * drops the hold rather than letting it pin the worker forever.
- */
-/**
- * Read the host-assigned id out of a `beginOperation` response. Returns null if
- * the response will not decode, so a hold that cannot be keyed is dropped
- * rather than escaping and leaving the worker's call unanswered.
- */
-function operationIdFrom(value) {
-    if (!(value instanceof Uint8Array))
-        return null;
-    try {
-        return HostWorkerBeginOperationResponseCodec.dec(value).id;
-    }
-    catch {
-        return null;
-    }
-}
-/**
- * Key one pending-operation hold. `OperationId` is unique per product, not per
- * worker, so the product a `beginOperation`/`endOperation` arrived for has to be
- * part of the key. Returns null if the encoded product will not decode, which
- * drops the hold rather than letting it pin the worker forever.
- */
-function operationHold(encodedProduct, id) {
-    if (!(encodedProduct instanceof Uint8Array))
-        return null;
-    try {
-        return `${ProductContextCodec.dec(encodedProduct).productId}\u0000${id}`;
-    }
-    catch {
-        return null;
-    }
-}
 function handleCallbackRequest(state, msg) {
     if (state.disposed)
         return;
@@ -250,25 +213,6 @@ function handleCallbackRequest(state, msg) {
         return fn(...msg.args);
     })
         .then((value) => {
-        // Tracked in the success arm only: a rejected begin must not leave a
-        // hold that nothing will ever release.
-        if (msg.name === "beginOperation") {
-            const id = operationIdFrom(value);
-            const hold = id === null ? null : operationHold(msg.args[0], id);
-            if (hold !== null)
-                state.openOperations.add(hold);
-        }
-        else if (msg.name === "endOperation") {
-            const id = msg.args[1];
-            const hold = typeof id === "number" ? operationHold(msg.args[0], id) : null;
-            if (hold !== null)
-                state.openOperations.delete(hold);
-            if (state.openOperations.size === 0 && state.disposePending) {
-                state.disposePending = false;
-                clearDisposeGrace(state);
-                teardown(state, new Error("runtime disposed"), false);
-            }
-        }
         state.worker.postMessage({
             kind: "callbackResponse",
             requestId: msg.requestId,
@@ -503,7 +447,7 @@ function sendLocalIdentityRequest(state, buildMessage, onProgress) {
     const requestId = ++nextLocalIdentityRequestId;
     state.pendingLocalIdentities.set(requestId, {
         resolve(identity) {
-            if (generation !== state.identityGeneration || state.disposePending) {
+            if (generation !== state.identityGeneration) {
                 reject(new Error("local identity activation changed"));
                 return;
             }
@@ -528,7 +472,7 @@ function invalidateAllowanceIdentity(state) {
     rejectAll(state.pendingAllowanceSnapshots, new Error("local identity activation changed"));
 }
 async function getWalletAllowanceSnapshot(state, input) {
-    if (state.disposed || state.disposePending) {
+    if (state.disposed) {
         throw state.closedError ?? new Error("runtime disposed");
     }
     if (state.role !== "signing" ||
@@ -587,18 +531,10 @@ function closeCoreState(core, error) {
     core.listeners.clear();
     core.closeListeners.clear();
 }
-/** Drop the ceiling armed by a deferred `dispose()`, if one is pending. */
-function clearDisposeGrace(state) {
-    if (state.disposeGraceTimer === undefined)
-        return;
-    clearTimeout(state.disposeGraceTimer);
-    state.disposeGraceTimer = undefined;
-}
 function teardown(state, error, fault) {
     if (state.disposed)
         return;
     state.disposed = true;
-    clearDisposeGrace(state);
     state.closedError = error;
     rejectPendingRuntimeRequests(state, error);
     for (const core of state.cores.values()) {
@@ -680,10 +616,6 @@ function createWebWorkerHostRuntime(worker, host, options) {
             cores: new Map(),
             pendingCores: new Map(),
             subscriptionDisposers: new Map(),
-            openOperations: new Set(),
-            disposePending: false,
-            disposeGraceTimer: undefined,
-            operationGraceMs: options.operationGraceMs ?? 30_000,
             chainConnections: new Map(),
             pendingDisconnects: new Map(),
             pendingSessionActivations: new Map(),
@@ -1000,6 +932,7 @@ function handleFrameError(state, coreId, error) {
     }
 }
 function buildRuntime(state) {
+    let nextClaimId = 0;
     const runtime = {
         coreWireSchemaHash: state.coreWireSchemaHash,
         createProvider(product, callbacks) {
@@ -1088,14 +1021,18 @@ function buildRuntime(state) {
                 kind: "notifySessionStoreChanged",
             });
         },
-        notifyContactsChanged() {
-            postUnlessDisposed(state, { kind: "notifyContactsChanged" });
-        },
-        acquireWorker(productId) {
-            postUnlessDisposed(state, { kind: "acquireWorker", productId });
-        },
-        releaseWorker(productId) {
-            postUnlessDisposed(state, { kind: "releaseWorker", productId });
+        claimWorker(productId) {
+            const claimId = ++nextClaimId;
+            postUnlessDisposed(state, { kind: "claimWorker", claimId, productId });
+            let released = false;
+            return {
+                release() {
+                    if (released)
+                        return;
+                    postUnlessDisposed(state, { kind: "releaseWorker", claimId });
+                    released = true;
+                },
+            };
         },
         subscribeWorkerDemand(listener) {
             // Teardown cleared the listeners, so one added now would only be
@@ -1223,19 +1160,6 @@ function buildRuntime(state) {
         dispose() {
             invalidateAllowanceIdentity(state);
             devGlobalTargets.delete(runtime);
-            // Let a background task (e.g. a funding transaction) finish; the last
-            // endOperation runs the teardown. Fault teardown is never deferred.
-            if (state.openOperations.size > 0) {
-                state.disposePending = true;
-                state.disposeGraceTimer ??= setTimeout(() => {
-                    state.disposeGraceTimer = undefined;
-                    if (!state.disposePending)
-                        return;
-                    state.disposePending = false;
-                    teardown(state, new Error("runtime disposed"), false);
-                }, state.operationGraceMs);
-                return;
-            }
             teardown(state, new Error("runtime disposed"), false);
         },
     };
@@ -1422,8 +1346,6 @@ function buildProvider(state, core, runtime) {
                 return () => { };
             }
             const renderId = nextRenderId++;
-            // No worker reference is taken here: the core holds the one an open
-            // render is worth and requests it through `requestWorkerTransition`.
             state.renders.set(renderId, {
                 coreId: core.coreId,
                 onUpdate: (node) => sink.onUpdate(node),

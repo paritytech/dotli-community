@@ -680,6 +680,30 @@ export const types = [
         ],
     },
     {
+        id: "chat-icon-change",
+        name: "ChatIconChange",
+        category: "chat",
+        definition: 'export type ChatIconChange =\n  | { tag: "Keep"; value?: undefined }\n  | { tag: "Remove"; value?: undefined }\n  | { tag: "Set"; value: ImageSource }\n;',
+        description: "What a metadata change does to the icon of a room.",
+        variants: [
+            {
+                name: "Keep",
+                type: '{ tag: "Keep"; value?: undefined }',
+                description: "The room keeps its icon.",
+            },
+            {
+                name: "Remove",
+                type: '{ tag: "Remove"; value?: undefined }',
+                description: "The room shows no icon.",
+            },
+            {
+                name: "Set",
+                type: '{ tag: "Set"; value: ImageSource }',
+                description: "The room shows this icon, with the sources and limits of the icon of\n`create_room`.",
+            },
+        ],
+    },
+    {
         id: "chat-media",
         name: "ChatMedia",
         category: "chat",
@@ -1043,7 +1067,7 @@ export const types = [
             {
                 name: "emoji",
                 type: "string",
-                description: "The emoji.",
+                description: "The emoji: one emoji or emoji sequence of the Unicode emoji data, not\ntext. The host receives its fully qualified spelling, so a bare U+2764\nand U+2764 U+FE0F are the same reaction.",
             },
             {
                 name: "by_user",
@@ -1115,7 +1139,7 @@ export const types = [
             {
                 name: "emoji",
                 type: "string",
-                description: "The emoji.",
+                description: "The emoji: one emoji or emoji sequence of the Unicode emoji data, not\ntext. The host receives its fully qualified spelling, and two summaries\nof one message that name the same emoji in any spelling are refused.",
             },
             {
                 name: "count",
@@ -1247,7 +1271,7 @@ export const types = [
         id: "chat-room-badge",
         name: "ChatRoomBadge",
         category: "chat",
-        definition: 'export type ChatRoomBadge =\n  | { tag: "UnreadCount"; value: { count: number } }\n  | { tag: "Image"; value: { icon: string } }\n;',
+        definition: 'export type ChatRoomBadge =\n  | { tag: "UnreadCount"; value: { count: number } }\n  | { tag: "Image"; value: { icon: ImageSource } }\n;',
         description: "The badge the chat list shows on a room.",
         variants: [
             {
@@ -1257,8 +1281,8 @@ export const types = [
             },
             {
                 name: "Image",
-                type: '{ tag: "Image"; value: { icon: string } }',
-                description: "An image, with the rules of the icon of `create_room`.",
+                type: '{ tag: "Image"; value: { icon: ImageSource } }',
+                description: "An image, with the sources and limits of the icon of `create_room`.",
             },
         ],
     },
@@ -1266,23 +1290,18 @@ export const types = [
         id: "chat-room-config",
         name: "ChatRoomConfig",
         category: "chat",
-        definition: "export interface ChatRoomConfig {\n  productSource: boolean;\n  reactionDetails: boolean;\n  reportSeen: boolean;\n}",
+        definition: "export interface ChatRoomConfig {\n  productSource: boolean;\n  reactionDetails: boolean;\n}",
         description: "The parts of a room the product serves itself. A field at its default\nvalue keeps the host behaviour for that part.",
         fields: [
             {
                 name: "product_source",
                 type: "boolean",
-                description: "`true`: the product keeps the messages and answers `messages_query` and\n`user_action`, and the host keeps only a page cache.\n`false`: the host stores the messages.",
+                description: "`true`: the product keeps the messages and answers `messages_query` and\n`user_action`, and the host keeps only a page cache. The host sends a\n`Seen` user action when the user sees the newest message.\n`false`: the host stores the messages.\nA `create_room` that changes it discards the stored messages or the\ncached pages of the room, and its preview.",
             },
             {
                 name: "reaction_details",
                 type: "boolean",
                 description: "`true`: the host shows who reacted, and asks `reactions_query`.",
-            },
-            {
-                name: "report_seen",
-                type: "boolean",
-                description: "`true`: the host sends a `Seen` user action when the user sees the\nnewest message.",
             },
         ],
     },
@@ -1314,7 +1333,7 @@ export const types = [
         id: "chat-room-metadata",
         name: "ChatRoomMetadata",
         category: "chat",
-        definition: "export interface ChatRoomMetadata {\n  name: string;\n  description?: string;\n  icon?: string;\n  placeholder?: string;\n}",
+        definition: "export interface ChatRoomMetadata {\n  name: string;\n  description?: string;\n  icon: ChatIconChange;\n  placeholder?: string;\n}",
         description: "The name, description, icon and empty-room text of a room.",
         fields: [
             {
@@ -1329,8 +1348,8 @@ export const types = [
             },
             {
                 name: "icon",
-                type: "string | undefined",
-                description: "An icon that replaces the icon of `create_room`, with the same rules.\nAn empty string removes the icon. `None` keeps the current icon.",
+                type: "ChatIconChange",
+                description: "Whether the icon of `create_room` stays, goes, or is replaced.",
             },
             {
                 name: "placeholder",
@@ -1952,6 +1971,126 @@ export const types = [
                 name: "start",
                 type: "Size | undefined",
                 description: "Start edge; defaults to `end`.",
+            },
+        ],
+    },
+    {
+        id: "durable-group",
+        name: "DurableGroup",
+        category: "transaction",
+        definition: "export interface DurableGroup {\n  transactions: Array<DurableTransactionState>;\n}",
+        description: "The transactions of one of the caller's groups.",
+        fields: [
+            {
+                name: "transactions",
+                type: "Array<DurableTransactionState>",
+                description: "In registration order.",
+            },
+        ],
+    },
+    {
+        id: "durable-transaction-failure",
+        name: "DurableTransactionFailure",
+        category: "transaction",
+        definition: 'export type DurableTransactionFailure = "Expired" | "DispatchFailed" | "Rejected" | "Abandoned";',
+        description: "Why a durable transaction can no longer take effect.",
+        variants: [
+            {
+                name: "Expired",
+                type: '{ tag: "Expired"; value?: undefined }',
+                description: "The era ended and no block included the latest attempt.",
+            },
+            {
+                name: "DispatchFailed",
+                type: '{ tag: "DispatchFailed"; value?: undefined }',
+                description: "A block included the latest attempt and its call failed.",
+            },
+            {
+                name: "Rejected",
+                type: '{ tag: "Rejected"; value?: undefined }',
+                description: "The node refused the latest attempt.",
+            },
+            {
+                name: "Abandoned",
+                type: '{ tag: "Abandoned"; value?: undefined }',
+                description: "The host built no further attempt of a call: the attempts or the\ndeadline ran out, the origin's account is no longer available, or the\ncall no longer decodes.",
+            },
+        ],
+    },
+    {
+        id: "durable-transaction-name",
+        name: "DurableTransactionName",
+        category: "transaction",
+        definition: "export interface DurableTransactionName {\n  group: string;\n  key: string;\n}",
+        description: "The caller's name for a durable transaction.",
+        fields: [
+            {
+                name: "group",
+                type: "string",
+                description: 'The caller\'s name for transactions it reads together. At most 64 bytes\nof UTF-8, without "/".',
+            },
+            {
+                name: "key",
+                type: "string",
+                description: 'The caller\'s name for this transaction within `group`. Unique per\nproduct across chains. At most 64 bytes of UTF-8, without "/".',
+            },
+        ],
+    },
+    {
+        id: "durable-transaction-state",
+        name: "DurableTransactionState",
+        category: "transaction",
+        definition: "export interface DurableTransactionState {\n  key: string;\n  status: DurableTransactionStatus;\n  attempts: number;\n  txHash?: HexString;\n}",
+        description: "Where one transaction of a group stands.",
+        fields: [
+            {
+                name: "key",
+                type: "string",
+                description: "The caller's key for the transaction within its group.",
+            },
+            {
+                name: "status",
+                type: "DurableTransactionStatus",
+                description: "Where the transaction stands.",
+            },
+            {
+                name: "attempts",
+                type: "number",
+                description: "Attempts so far. Always 1 for a signed transaction.",
+            },
+            {
+                name: "tx_hash",
+                type: "HexString | undefined",
+                description: "Hash of the latest attempt's extrinsic. `None` until the host builds\nthe first attempt of a call.",
+            },
+        ],
+    },
+    {
+        id: "durable-transaction-status",
+        name: "DurableTransactionStatus",
+        category: "transaction",
+        definition: 'export type DurableTransactionStatus =\n  | { tag: "Pending"; value?: undefined }\n  | { tag: "InBestBlock"; value: { blockHash: HexString; blockNumber: bigint } }\n  | { tag: "Finalized"; value: { blockHash?: HexString; blockNumber?: bigint } }\n  | { tag: "Failed"; value: DurableTransactionFailure }\n;',
+        description: "Where a durable transaction stands.",
+        variants: [
+            {
+                name: "Pending",
+                type: '{ tag: "Pending"; value?: undefined }',
+                description: "No verdict yet. The latest attempt is submitted with no evidence either\nway, or the host is building an attempt. A failure the host retries\nkeeps the transaction here.",
+            },
+            {
+                name: "InBestBlock",
+                type: '{ tag: "InBestBlock"; value: { blockHash: HexString; blockNumber: bigint } }',
+                description: "The latest attempt took effect at a block that is not finalized.\nReturns to `Pending` when a reorg removes the block.",
+            },
+            {
+                name: "Finalized",
+                type: '{ tag: "Finalized"; value: { blockHash?: HexString; blockNumber?: bigint } }',
+                description: "Terminal. Took effect at a finalized block. The host names the block\nonly if it saw it.",
+            },
+            {
+                name: "Failed",
+                type: '{ tag: "Failed"; value: DurableTransactionFailure }',
+                description: "Terminal. Can no longer take effect.",
             },
         ],
     },
@@ -2605,6 +2744,30 @@ export const types = [
         ],
     },
     {
+        id: "game-reminder-permission",
+        name: "GameReminderPermission",
+        category: "game",
+        definition: 'export type GameReminderPermission = "Granted" | "Refused" | "NotAsked";',
+        description: "What the OS answered for one permission a game reminder relies on.",
+        variants: [
+            {
+                name: "Granted",
+                type: '{ tag: "Granted"; value?: undefined }',
+                description: "The OS allows it, from a prompt the user answered now or from a\nstanding answer.",
+            },
+            {
+                name: "Refused",
+                type: '{ tag: "Refused"; value?: undefined }',
+                description: "The OS does not allow it.",
+            },
+            {
+                name: "NotAsked",
+                type: '{ tag: "NotAsked"; value?: undefined }',
+                description: "The host did not consult it for this reminder, because the device has\nno such permission or the reminder did not need it.",
+            },
+        ],
+    },
+    {
         id: "generic-error",
         name: "GenericError",
         category: "common",
@@ -2615,6 +2778,92 @@ export const types = [
                 name: "reason",
                 type: "string",
                 description: "Human-readable failure reason.",
+            },
+        ],
+    },
+    {
+        id: "honour-action",
+        name: "HonourAction",
+        category: "honour",
+        definition: 'export type HonourAction =\n  | { tag: "Vote"; value: HonourDirection }\n  | { tag: "Clear"; value?: undefined }\n;',
+        description: "What a vote or clear does.",
+        variants: [
+            {
+                name: "Vote",
+                type: '{ tag: "Vote"; value: HonourDirection }',
+                description: "Casts a vote, or changes its direction.",
+            },
+            {
+                name: "Clear",
+                type: '{ tag: "Clear"; value?: undefined }',
+                description: "Withdraws the vote.",
+            },
+        ],
+    },
+    {
+        id: "honour-direction",
+        name: "HonourDirection",
+        category: "honour",
+        definition: 'export type HonourDirection = "Up" | "Down";',
+        description: "Which way a vote moves a subject's score.",
+        variants: [
+            {
+                name: "Up",
+                type: '{ tag: "Up"; value?: undefined }',
+                description: "Adds one to the score.",
+            },
+            {
+                name: "Down",
+                type: '{ tag: "Down"; value?: undefined }',
+                description: "Takes one from the score.",
+            },
+        ],
+    },
+    {
+        id: "honour-failure",
+        name: "HonourFailure",
+        category: "honour",
+        definition: 'export type HonourFailure = "Expired" | "Rejected" | "DispatchFailed";',
+        description: "Why a vote or clear can no longer take effect.",
+        variants: [
+            {
+                name: "Expired",
+                type: '{ tag: "Expired"; value?: undefined }',
+                description: "No block included it while its call was valid.",
+            },
+            {
+                name: "Rejected",
+                type: '{ tag: "Rejected"; value?: undefined }',
+                description: "The node rejected it, for example because the ring changed.",
+            },
+            {
+                name: "DispatchFailed",
+                type: '{ tag: "DispatchFailed"; value?: undefined }',
+                description: "A block included it and its dispatch failed.",
+            },
+        ],
+    },
+    {
+        id: "honour-subject",
+        name: "HonourSubject",
+        category: "honour",
+        definition: 'export type HonourSubject =\n  | { tag: "DotNs"; value: ProductId }\n  | { tag: "Tag"; value: string }\n  | { tag: "Item"; value: { scope: ProductId; id: string } }\n;',
+        description: 'What an Honour vote is about. The host shows it on the sheet.\n\nThe host reads each dotNS name under the stack\'s TLD, as it reads every\nproduct name a product writes: on a `paseo` stack `chess.dot` is\n`chess.paseo`, and a name under another TLD is not a subject. The subject\nid on chain is the `blake2_256` of `"honour/subject/dotns:" ++ name`,\n`"honour/subject/tag:" ++ tag` or `"honour/subject/item:" ++ scope ++ "/"\n++ id`, with each name as the host reads it.',
+        variants: [
+            {
+                name: "DotNs",
+                type: '{ tag: "DotNs"; value: ProductId }',
+                description: "A product or a person, by their dotNS name, such as `chess.dot` or\n`alice.dot`. A development `localhost` id is not a subject.",
+            },
+            {
+                name: "Tag",
+                type: '{ tag: "Tag"; value: string }',
+                description: "A word anyone can vote on, shared by every product, such as `rust`: 1\nto 128 bytes of `a-z`, `0-9`, `-` and `_`.",
+            },
+            {
+                name: "Item",
+                type: '{ tag: "Item"; value: { scope: ProductId; id: string } }',
+                description: "Something that belongs to `scope`, by the scope's own `id`, such as item\n`item-8f3a` of `market.dot`.",
             },
         ],
     },
@@ -3111,7 +3360,7 @@ export const types = [
         id: "host-chat-create-room-error",
         name: "HostChatCreateRoomError",
         category: "chat",
-        definition: 'export type HostChatCreateRoomError =\n  | { tag: "PermissionDenied"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        definition: 'export type HostChatCreateRoomError =\n  | { tag: "PermissionDenied"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n  | { tag: "UnsupportedConfig"; value?: undefined }\n;',
         description: "Chat room registration error.",
         variants: [
             {
@@ -3124,13 +3373,18 @@ export const types = [
                 type: '{ tag: "Unknown"; value: { reason: string } }',
                 description: "Catch-all.",
             },
+            {
+                name: "UnsupportedConfig",
+                type: '{ tag: "UnsupportedConfig"; value?: undefined }',
+                description: "The host cannot keep the configuration of the request. It created and\nchanged nothing.",
+            },
         ],
     },
     {
         id: "host-chat-create-room-request",
         name: "HostChatCreateRoomRequest",
         category: "chat",
-        definition: "export interface HostChatCreateRoomRequest {\n  roomIdSource: string;\n  name: string;\n  icon: string;\n  config: ChatRoomConfig;\n}",
+        definition: "export interface HostChatCreateRoomRequest {\n  roomIdSource: string;\n  name: string;\n  icon?: ImageSource;\n  config: ChatRoomConfig;\n}",
         description: "Request to create a chat room.\n\nThe host makes the room id. The product names the room with its own\nsource, and the host derives the id from the product and that source.\nIt also declares the parts of the room that the product serves.",
         fields: [
             {
@@ -3145,13 +3399,13 @@ export const types = [
             },
             {
                 name: "icon",
-                type: "string",
-                description: "URL or base64 image.",
+                type: "ImageSource | undefined",
+                description: "Room icon. An inline image is PNG, JPEG or WebP, at most 64 KiB. A\nBulletin icon names a preimage by its CID, and an archive icon names a\nfile of the product's archive by its path from the archive root. A\nURL that names where to fetch the image is not a source. `None` means\nno icon.",
             },
             {
                 name: "config",
                 type: "ChatRoomConfig",
-                description: "The parts of the room that the product serves. It replaces the\nconfiguration that the host keeps for the room, also when the room\nexists. The host keeps it across restarts.",
+                description: "The parts of the room that the product serves. It replaces the\nconfiguration that the host keeps for the room, also when the room\nexists. The host keeps it across restarts. A change of\n`product_source` discards the stored messages or the cached pages of\nthe room, and its preview. A host that cannot keep this configuration\nrefuses the request with `UnsupportedConfig` and creates and changes\nnothing.",
             },
         ],
     },
@@ -3392,7 +3646,7 @@ export const types = [
         name: "HostChatSetRoomMetadataRequest",
         category: "chat",
         definition: "export interface HostChatSetRoomMetadataRequest {\n  roomId: string;\n  metadata: ChatRoomMetadata;\n}",
-        description: "Request to replace the name, description, icon and empty-room text of a\nroom.",
+        description: "Request to replace the name, description, icon and empty-room text of a\nroom.\n\nA host that does not serve it answers `Unsupported`.",
         fields: [
             {
                 name: "room_id",
@@ -3410,7 +3664,7 @@ export const types = [
         id: "host-chat-set-room-preview-error",
         name: "HostChatSetRoomPreviewError",
         category: "chat",
-        definition: 'export type HostChatSetRoomPreviewError = "UnknownRoom" | "NotRoomHost" | "NotOwner" | "RateLimited";',
+        definition: 'export type HostChatSetRoomPreviewError = "UnknownRoom" | "NotRoomHost" | "NotOwner";',
         description: "Failure to replace how a room shows in the chat list.",
         variants: [
             {
@@ -3427,11 +3681,6 @@ export const types = [
                 name: "NotOwner",
                 type: '{ tag: "NotOwner"; value?: undefined }',
                 description: "In a room the host stores: the preview shows a message or a reaction of\nthe user.",
-            },
-            {
-                name: "RateLimited",
-                type: '{ tag: "RateLimited"; value?: undefined }',
-                description: "The product replaced the preview of this room too often.",
             },
         ],
     },
@@ -3458,7 +3707,7 @@ export const types = [
         id: "host-chat-update-feed-error",
         name: "HostChatUpdateFeedError",
         category: "chat",
-        definition: 'export type HostChatUpdateFeedError = "UnknownRoom" | "NotRoomHost" | "UnknownMessage" | "DuplicateMessage" | "MessageTooLarge" | "NotOwner" | "RateLimited";',
+        definition: 'export type HostChatUpdateFeedError = "UnknownRoom" | "NotRoomHost" | "UnknownMessage" | "DuplicateMessage" | "MessageTooLarge" | "NotOwner";',
         description: "Failure to push a change to the messages of a room.",
         variants: [
             {
@@ -3484,17 +3733,12 @@ export const types = [
             {
                 name: "MessageTooLarge",
                 type: '{ tag: "MessageTooLarge"; value?: undefined }',
-                description: "The text is over its limit.",
+                description: "The text or the custom payload is over its limit.",
             },
             {
                 name: "NotOwner",
                 type: '{ tag: "NotOwner"; value?: undefined }',
-                description: 'In a room the host stores: `New` from `"user"`, or `Edited` or `Deleted`\nof a message the product did not write.',
-            },
-            {
-                name: "RateLimited",
-                type: '{ tag: "RateLimited"; value?: undefined }',
-                description: "The product pushed updates to this room too often.",
+                description: 'In a room the host stores: a new or replaced message that names `"user"`\nas its author, as the author of the message it quotes, or as one who\nreacted to it; a reaction placed or removed as `"user"`; or `Edited`,\n`Replaced` or `Deleted` of a message the product did not write.',
             },
         ],
     },
@@ -3807,6 +4051,94 @@ export const types = [
         ],
     },
     {
+        id: "host-create-and-submit-transaction-error",
+        name: "HostCreateAndSubmitTransactionError",
+        category: "transaction",
+        definition: 'export type HostCreateAndSubmitTransactionError =\n  | { tag: "PermissionDenied"; value?: undefined }\n  | { tag: "Rejected"; value?: undefined }\n  | { tag: "UnsupportedChain"; value?: undefined }\n  | { tag: "ChainUnavailable"; value: { reason: string } }\n  | { tag: "FailedToDecode"; value?: undefined }\n  | { tag: "AlreadySubmitted"; value?: undefined }\n  | { tag: "InvalidRequest"; value: { reason: string } }\n  | { tag: "TooManyLiveTransactions"; value: { limit: number } }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        description: "Why a call was not taken.",
+        variants: [
+            {
+                name: "PermissionDenied",
+                type: '{ tag: "PermissionDenied"; value?: undefined }',
+                description: "No user is signed in, or the caller may not use the origin.",
+            },
+            {
+                name: "Rejected",
+                type: '{ tag: "Rejected"; value?: undefined }',
+                description: "The user declined the call.",
+            },
+            {
+                name: "UnsupportedChain",
+                type: '{ tag: "UnsupportedChain"; value?: undefined }',
+                description: "The host does not take calls on this chain.",
+            },
+            {
+                name: "ChainUnavailable",
+                type: '{ tag: "ChainUnavailable"; value: { reason: string } }',
+                description: "The chain stayed unreachable, so the host could not decode the call.",
+            },
+            {
+                name: "FailedToDecode",
+                type: '{ tag: "FailedToDecode"; value?: undefined }',
+                description: "The call does not decode against the chain's metadata.",
+            },
+            {
+                name: "AlreadySubmitted",
+                type: '{ tag: "AlreadySubmitted"; value?: undefined }',
+                description: "The caller already used this key in this group.",
+            },
+            {
+                name: "InvalidRequest",
+                type: '{ tag: "InvalidRequest"; value: { reason: string } }',
+                description: "A field is out of range.",
+            },
+            {
+                name: "TooManyLiveTransactions",
+                type: '{ tag: "TooManyLiveTransactions"; value: { limit: number } }',
+                description: "The product has as many live transactions as the host allows.",
+            },
+            {
+                name: "Unknown",
+                type: '{ tag: "Unknown"; value: { reason: string } }',
+                description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "host-create-and-submit-transaction-request",
+        name: "HostCreateAndSubmitTransactionRequest",
+        category: "transaction",
+        definition: "export interface HostCreateAndSubmitTransactionRequest {\n  name: DurableTransactionName;\n  origin: TransactionOrigin;\n  genesisHash: HexString;\n  callData: HexString;\n  retryRules: RetryRules;\n}",
+        description: "A call for the host to build, sign, broadcast and retry.",
+        fields: [
+            {
+                name: "name",
+                type: "DurableTransactionName",
+                description: "The caller's name for the transaction.",
+            },
+            {
+                name: "origin",
+                type: "TransactionOrigin",
+                description: "What authorizes every attempt.",
+            },
+            {
+                name: "genesis_hash",
+                type: "HexString",
+                description: "Chain the transaction executes on.",
+            },
+            {
+                name: "call_data",
+                type: "HexString",
+                description: "SCALE-encoded call of the chain.",
+            },
+            {
+                name: "retry_rules",
+                type: "RetryRules",
+                description: "When the host builds another attempt.",
+            },
+        ],
+    },
+    {
         id: "host-create-transaction-error",
         name: "HostCreateTransactionError",
         category: "transaction",
@@ -3841,7 +4173,7 @@ export const types = [
             {
                 name: "UnknownContact",
                 type: '{ tag: "UnknownContact"; value?: undefined }',
-                description: "A contact handle is unknown, missing from the call, or used without\nbeing declared. One error for all three, so it does not reveal whether\na handle is current.",
+                description: "Deprecated: the host ignores the `contacts` a caller declares, so no\ncall fails with this.",
             },
             {
                 name: "ChainUnavailable",
@@ -3994,10 +4326,95 @@ export const types = [
         ],
     },
     {
-        id: "host-expanded-card-set-back-shown-error",
-        name: "HostExpandedCardSetBackShownError",
+        id: "host-durable-group-error",
+        name: "HostDurableGroupError",
+        category: "transaction",
+        definition: 'export type HostDurableGroupError =\n  | { tag: "GroupNotFound"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        description: "Why a group could not be read.",
+        variants: [
+            {
+                name: "GroupNotFound",
+                type: '{ tag: "GroupNotFound"; value?: undefined }',
+                description: "The caller has no group with this name.",
+            },
+            {
+                name: "Unknown",
+                type: '{ tag: "Unknown"; value: { reason: string } }',
+                description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "host-durable-group-request",
+        name: "HostDurableGroupRequest",
+        category: "transaction",
+        definition: "export interface HostDurableGroupRequest {\n  group: string;\n}",
+        description: "One of the caller's groups.",
+        fields: [
+            {
+                name: "group",
+                type: "string",
+                description: "The group to read.",
+            },
+        ],
+    },
+    {
+        id: "host-durable-list-error",
+        name: "HostDurableListError",
+        category: "transaction",
+        definition: 'export type HostDurableListError =\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        description: "Why the caller's groups could not be listed.",
+        variants: [
+            {
+                name: "Unknown",
+                type: '{ tag: "Unknown"; value: { reason: string } }',
+                description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "host-expanded-card-set-card-covered-error",
+        name: "HostExpandedCardSetCardCoveredError",
         category: "expanded_card",
-        definition: 'export type HostExpandedCardSetBackShownError =\n  | { tag: "NotPresented"; value?: undefined }\n  | { tag: "UserMoving"; value?: undefined }\n  | { tag: "NoBack"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        definition: 'export type HostExpandedCardSetCardCoveredError =\n  | { tag: "NotPresented"; value?: undefined }\n  | { tag: "UserMoving"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        description: "Card cover change failure.",
+        variants: [
+            {
+                name: "NotPresented",
+                type: '{ tag: "NotPresented"; value?: undefined }',
+                description: "The Widget is not shown under its card right now.",
+            },
+            {
+                name: "UserMoving",
+                type: '{ tag: "UserMoving"; value?: undefined }',
+                description: "The user is moving or turning the card; the request had no effect.",
+            },
+            {
+                name: "Unknown",
+                type: '{ tag: "Unknown"; value: { reason: string } }',
+                description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "host-expanded-card-set-card-covered-request",
+        name: "HostExpandedCardSetCardCoveredRequest",
+        category: "expanded_card",
+        definition: "export interface HostExpandedCardSetCardCoveredRequest {\n  covered: boolean;\n}",
+        description: "Request to cover or uncover the card under the calling Widget.",
+        fields: [
+            {
+                name: "covered",
+                type: "boolean",
+                description: "`true` covers the card so touches over it go to the Widget, `false`\ngives them back to the card.",
+            },
+        ],
+    },
+    {
+        id: "host-expanded-card-turn-card-error",
+        name: "HostExpandedCardTurnCardError",
+        category: "expanded_card",
+        definition: 'export type HostExpandedCardTurnCardError =\n  | { tag: "NotPresented"; value?: undefined }\n  | { tag: "UserMoving"; value?: undefined }\n  | { tag: "NoBack"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
         description: "Card turn failure.",
         variants: [
             {
@@ -4023,54 +4440,16 @@ export const types = [
         ],
     },
     {
-        id: "host-expanded-card-set-back-shown-request",
-        name: "HostExpandedCardSetBackShownRequest",
+        id: "host-expanded-card-turn-card-request",
+        name: "HostExpandedCardTurnCardRequest",
         category: "expanded_card",
-        definition: "export interface HostExpandedCardSetBackShownRequest {\n  shown: boolean;\n}",
+        definition: "export interface HostExpandedCardTurnCardRequest {\n  side: PocketCardSide;\n}",
         description: "Request to turn the card under the calling Widget to one side.",
         fields: [
             {
-                name: "shown",
-                type: "boolean",
-                description: "`true` turns the back up, `false` turns the front up.",
-            },
-        ],
-    },
-    {
-        id: "host-expanded-card-set-face-shown-error",
-        name: "HostExpandedCardSetFaceShownError",
-        category: "expanded_card",
-        definition: 'export type HostExpandedCardSetFaceShownError =\n  | { tag: "NotPresented"; value?: undefined }\n  | { tag: "UserMoving"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
-        description: "Face cover change failure.",
-        variants: [
-            {
-                name: "NotPresented",
-                type: '{ tag: "NotPresented"; value?: undefined }',
-                description: "The Widget is not shown under its card right now.",
-            },
-            {
-                name: "UserMoving",
-                type: '{ tag: "UserMoving"; value?: undefined }',
-                description: "The user is moving or turning the card; the request had no effect.",
-            },
-            {
-                name: "Unknown",
-                type: '{ tag: "Unknown"; value: { reason: string } }',
-                description: "Catch-all.",
-            },
-        ],
-    },
-    {
-        id: "host-expanded-card-set-face-shown-request",
-        name: "HostExpandedCardSetFaceShownRequest",
-        category: "expanded_card",
-        definition: "export interface HostExpandedCardSetFaceShownRequest {\n  shown: boolean;\n}",
-        description: "Request to cover or uncover the face under the calling Widget.",
-        fields: [
-            {
-                name: "shown",
-                type: "boolean",
-                description: "`false` covers the face so its touches go to the Widget, `true` gives\nthem back to the face.",
+                name: "side",
+                type: "PocketCardSide",
+                description: "The side to turn up.",
             },
         ],
     },
@@ -4251,7 +4630,7 @@ export const types = [
             {
                 name: "InvalidDetail",
                 type: '{ tag: "InvalidDetail"; value?: undefined }',
-                description: "An update that breaks its limits: a `Progress` fact that does not fit\nthe session, such as a count past its total or a fact for another\nrail; a text too long, on several lines or with control or invisible\ncharacters; deposit instructions that name nothing to pay, have\nexpired or do not match the quote the user chose; or more `Details`\nor `Deposit` updates than a session keeps.",
+                description: "An update that breaks its limits: a `Progress` fact that does not fit\nthe session, such as a count past its total or a fact for another\nrail; a text too long, on several lines or with control or invisible\ncharacters; deposit instructions that name nothing to pay, have\nexpired or do not match the quote the user chose; more `Details`\nor `Deposit` updates than a session keeps; or a `Failed` other than\n`Refunded` on an inbound session whose cancel offer the user accepted.",
             },
             {
                 name: "Unknown",
@@ -4479,6 +4858,194 @@ export const types = [
         ],
     },
     {
+        id: "host-honour-clear-error",
+        name: "HostHonourClearError",
+        category: "honour",
+        definition: 'export type HostHonourClearError =\n  | { tag: "InvalidSubject"; value?: undefined }\n  | { tag: "InProgress"; value?: undefined }\n  | { tag: "Declined"; value?: undefined }\n  | { tag: "NotVoted"; value?: undefined }\n  | { tag: "ClearTooSoon"; value: { availableAt: bigint } }\n  | { tag: "NotEligible"; value?: undefined }\n  | { tag: "Unreachable"; value?: undefined }\n;',
+        description: "Error from [`crate::api::Honour::clear`].\n\nThe errors that depend on the user's votes or personhood come only after\na notice sheet that states them. `InvalidSubject` and `InProgress` for\nthis product's own vote or clear come without a sheet, `Unreachable` with\nor without one, and `Declined` without one when the host cannot show a\nsheet.",
+        variants: [
+            {
+                name: "InvalidSubject",
+                type: '{ tag: "InvalidSubject"; value?: undefined }',
+                description: "The subject breaks a rule of [`HonourSubject`].",
+            },
+            {
+                name: "InProgress",
+                type: '{ tag: "InProgress"; value?: undefined }',
+                description: "A vote or clear on the subject, or on the point of its vote,\nhas no final status yet. Without a sheet when it is this product's;\nafter one when it is another product's or another call's.",
+            },
+            {
+                name: "Declined",
+                type: '{ tag: "Declined"; value?: undefined }',
+                description: "The user declined.",
+            },
+            {
+                name: "NotVoted",
+                type: '{ tag: "NotVoted"; value?: undefined }',
+                description: "The user has no vote on the subject.",
+            },
+            {
+                name: "ClearTooSoon",
+                type: '{ tag: "ClearTooSoon"; value: { availableAt: bigint } }',
+                description: "The point with the vote is frozen until `available_at`.",
+            },
+            {
+                name: "NotEligible",
+                type: '{ tag: "NotEligible"; value?: undefined }',
+                description: "The user is not a full person.",
+            },
+            {
+                name: "Unreachable",
+                type: '{ tag: "Unreachable"; value?: undefined }',
+                description: "The host cannot read the People chain, or cannot register the clear\nwithin 2 minutes of the user's confirmation.",
+            },
+        ],
+    },
+    {
+        id: "host-honour-clear-request",
+        name: "HostHonourClearRequest",
+        category: "honour",
+        definition: "export interface HostHonourClearRequest {\n  subject: HonourSubject;\n}",
+        description: "Request to withdraw the user's vote on a subject.",
+        fields: [
+            {
+                name: "subject",
+                type: "HonourSubject",
+                description: "The subject whose vote to withdraw.",
+            },
+        ],
+    },
+    {
+        id: "host-honour-status-subscribe-error",
+        name: "HostHonourStatusSubscribeError",
+        category: "honour",
+        definition: 'export type HostHonourStatusSubscribeError = "InvalidSubject";',
+        description: "Error from [`crate::api::Honour::status_subscribe`].",
+        variants: [
+            {
+                name: "InvalidSubject",
+                type: '{ tag: "InvalidSubject"; value?: undefined }',
+                description: "The subject breaks a rule of [`HonourSubject`].",
+            },
+        ],
+    },
+    {
+        id: "host-honour-status-subscribe-item",
+        name: "HostHonourStatusSubscribeItem",
+        category: "honour",
+        definition: 'export type HostHonourStatusSubscribeItem =\n  | { tag: "None"; value?: undefined }\n  | { tag: "Pending"; value: { action: HonourAction } }\n  | { tag: "InBlock"; value: { action: HonourAction; blockHash: HexString; blockNumber: bigint } }\n  | { tag: "Done"; value: { action: HonourAction } }\n  | { tag: "Failed"; value: { action: HonourAction; reason: HonourFailure } }\n;',
+        description: "Status of the latest vote or clear by this product on a subject, for the\nsigned-in user, started on the device with the personhood key or on a host\npaired with it. `None`, `Done` and `Failed` change only with a new\nvote or clear, so a subscription ends after one of them.",
+        variants: [
+            {
+                name: "None",
+                type: '{ tag: "None"; value?: undefined }',
+                description: "This product has no vote or clear on the subject.",
+            },
+            {
+                name: "Pending",
+                type: '{ tag: "Pending"; value: { action: HonourAction } }',
+                description: "Submitted and not in a block.",
+            },
+            {
+                name: "InBlock",
+                type: '{ tag: "InBlock"; value: { action: HonourAction; blockHash: HexString; blockNumber: bigint } }',
+                description: "In a block that is not finalized. A reorg moves it back to `Pending`.",
+            },
+            {
+                name: "Done",
+                type: '{ tag: "Done"; value: { action: HonourAction } }',
+                description: "In a finalized block.",
+            },
+            {
+                name: "Failed",
+                type: '{ tag: "Failed"; value: { action: HonourAction; reason: HonourFailure } }',
+                description: "It can no longer take effect.",
+            },
+        ],
+    },
+    {
+        id: "host-honour-status-subscribe-request",
+        name: "HostHonourStatusSubscribeRequest",
+        category: "honour",
+        definition: "export interface HostHonourStatusSubscribeRequest {\n  subject: HonourSubject;\n}",
+        description: "Request to follow the latest vote or clear on a subject.",
+        fields: [
+            {
+                name: "subject",
+                type: "HonourSubject",
+                description: "The subject the vote or clear is on.",
+            },
+        ],
+    },
+    {
+        id: "host-honour-vote-error",
+        name: "HostHonourVoteError",
+        category: "honour",
+        definition: 'export type HostHonourVoteError =\n  | { tag: "InvalidSubject"; value?: undefined }\n  | { tag: "InProgress"; value?: undefined }\n  | { tag: "Declined"; value?: undefined }\n  | { tag: "AlreadyVoted"; value?: undefined }\n  | { tag: "ChangeTooSoon"; value: { availableAt: bigint } }\n  | { tag: "NoPointAvailable"; value: { availableAt: bigint } }\n  | { tag: "NotEligible"; value?: undefined }\n  | { tag: "Unreachable"; value?: undefined }\n;',
+        description: "Error from [`crate::api::Honour::vote`].\n\nThe errors that depend on the user's votes or personhood come only after\na notice sheet that states them, so a product cannot probe the user's\nvotes with them. `InvalidSubject` and `InProgress` for this product's own\nvote or clear come without a sheet, `Unreachable` with or without one, and\n`Declined` without one when the host cannot show a sheet.",
+        variants: [
+            {
+                name: "InvalidSubject",
+                type: '{ tag: "InvalidSubject"; value?: undefined }',
+                description: "The subject breaks a rule of [`HonourSubject`].",
+            },
+            {
+                name: "InProgress",
+                type: '{ tag: "InProgress"; value?: undefined }',
+                description: "A vote or clear on the subject, or on the point it needs, has no final\nstatus yet. Without a sheet when it is this product's; after one when\nit is another product's or another call's.",
+            },
+            {
+                name: "Declined",
+                type: '{ tag: "Declined"; value?: undefined }',
+                description: "The user declined.",
+            },
+            {
+                name: "AlreadyVoted",
+                type: '{ tag: "AlreadyVoted"; value?: undefined }',
+                description: "The user has a vote on the subject in this direction. On a People\nruntime without `clear`, also a vote in the other direction.",
+            },
+            {
+                name: "ChangeTooSoon",
+                type: '{ tag: "ChangeTooSoon"; value: { availableAt: bigint } }',
+                description: "The user's vote on the subject is in the other direction, and its\npoint is frozen until `available_at`.",
+            },
+            {
+                name: "NoPointAvailable",
+                type: '{ tag: "NoPointAvailable"; value: { availableAt: bigint } }',
+                description: "Every point is frozen or used by a vote in progress.",
+            },
+            {
+                name: "NotEligible",
+                type: '{ tag: "NotEligible"; value?: undefined }',
+                description: "The user is not a full person.",
+            },
+            {
+                name: "Unreachable",
+                type: '{ tag: "Unreachable"; value?: undefined }',
+                description: "The host cannot read the People chain, or cannot register the vote\nwithin 2 minutes of the user's confirmation.",
+            },
+        ],
+    },
+    {
+        id: "host-honour-vote-request",
+        name: "HostHonourVoteRequest",
+        category: "honour",
+        definition: "export interface HostHonourVoteRequest {\n  subject: HonourSubject;\n  direction: HonourDirection;\n}",
+        description: "Request to cast the user's vote on a subject.",
+        fields: [
+            {
+                name: "subject",
+                type: "HonourSubject",
+                description: "The subject to vote on.",
+            },
+            {
+                name: "direction",
+                type: "HonourDirection",
+                description: "The direction of the vote.",
+            },
+        ],
+    },
+    {
         id: "host-info",
         name: "HostInfo",
         category: "system",
@@ -4506,6 +5073,14 @@ export const types = [
                 description: 'Version of the TrUAPI release whose runtime the host embeds, e.g.\n`"0.25.0"`.\n\nA product built before this field ignores it, since it decodes the\nfirst three fields and leaves the trailing bytes unread.',
             },
         ],
+    },
+    {
+        id: "host-list-durable-groups-request",
+        name: "HostListDurableGroupsRequest",
+        category: "transaction",
+        definition: "export interface HostListDurableGroupsRequest {\n}",
+        description: "The caller's groups. Every method takes a request, so this one is\nempty.",
+        fields: [],
     },
     {
         id: "host-local-storage-change-item",
@@ -4550,7 +5125,7 @@ export const types = [
             {
                 name: "AccessNotGranted",
                 type: '{ tag: "AccessNotGranted"; value?: undefined }',
-                description: "The addressed storage belongs to another product that has not granted\nthis caller the `storage` scope.\n\nOne variant answers every reason: the product does not resolve, it\npublished no manifest, or its manifest grants this caller nothing.\nDistinguishing them would make the call a probe for which products exist\nand which hold data.",
+                description: "The addressed storage belongs to another product that has not granted\nthis caller the `storage` scope.\n\nOne variant answers every reason a product the host serves gives no\naccess: it does not resolve, it published no manifest, or its manifest\ngrants this caller nothing. Distinguishing them would make the call a\nprobe for which products exist and which hold data. A product the\nhost's stack does not serve fails the call as `MalformedFrame` instead.",
             },
             {
                 name: "Unknown",
@@ -5693,6 +6268,30 @@ export const types = [
         ],
     },
     {
+        id: "host-remind-next-game-response",
+        name: "HostRemindNextGameResponse",
+        category: "game",
+        definition: "export interface HostRemindNextGameResponse {\n  alarm: GameReminderPermission;\n  notifications: GameReminderPermission;\n  calendar: GameReminderPermission;\n}",
+        description: "A reminder the host now holds, with what the OS said about each permission\nit could rely on.\n\nA host answers only once the reminder is held. A refusal of what the\nreminder needs fails the call as a host failure instead, and the host drops\nthe reminder the product held. So a host that asks the OS answers the\ncalendar and the permission that delivers the reminder `Granted`, and\n`Refused` only for a permission the reminder does not need. A host that asks\nthe OS nothing answers `NotAsked` for all three.",
+        fields: [
+            {
+                name: "alarm",
+                type: "GameReminderPermission",
+                description: "Whether the OS lets the reminder ring an alarm.",
+            },
+            {
+                name: "notifications",
+                type: "GameReminderPermission",
+                description: "Whether the OS lets the reminder post an ordinary notification.",
+            },
+            {
+                name: "calendar",
+                type: "GameReminderPermission",
+                description: "Whether the OS lets the host write the game to the calendar. It does\nnot say that the event was written.",
+            },
+        ],
+    },
+    {
         id: "host-renderer-action-subscribe-item",
         name: "HostRendererActionSubscribeItem",
         category: "renderer",
@@ -6106,6 +6705,79 @@ export const types = [
         ],
     },
     {
+        id: "host-submit-transaction-error",
+        name: "HostSubmitTransactionError",
+        category: "transaction",
+        definition: 'export type HostSubmitTransactionError =\n  | { tag: "PermissionDenied"; value?: undefined }\n  | { tag: "UnsupportedChain"; value?: undefined }\n  | { tag: "FailedToDecode"; value?: undefined }\n  | { tag: "ImmortalTransaction"; value?: undefined }\n  | { tag: "AlreadySubmitted"; value?: undefined }\n  | { tag: "InvalidRequest"; value: { reason: string } }\n  | { tag: "TooManyLiveTransactions"; value: { limit: number } }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
+        description: "Why a signed transaction was not taken.",
+        variants: [
+            {
+                name: "PermissionDenied",
+                type: '{ tag: "PermissionDenied"; value?: undefined }',
+                description: "No user is signed in.",
+            },
+            {
+                name: "UnsupportedChain",
+                type: '{ tag: "UnsupportedChain"; value?: undefined }',
+                description: "The host does not track transactions on this chain.",
+            },
+            {
+                name: "FailedToDecode",
+                type: '{ tag: "FailedToDecode"; value?: undefined }',
+                description: "The bytes do not decode as a transaction of the chain.",
+            },
+            {
+                name: "ImmortalTransaction",
+                type: '{ tag: "ImmortalTransaction"; value?: undefined }',
+                description: "The transaction is immortal. The host proves a failure by the era\nrunning out, so it never reaches a verdict on one that cannot expire.",
+            },
+            {
+                name: "AlreadySubmitted",
+                type: '{ tag: "AlreadySubmitted"; value?: undefined }',
+                description: "The caller already used this key in this group.",
+            },
+            {
+                name: "InvalidRequest",
+                type: '{ tag: "InvalidRequest"; value: { reason: string } }',
+                description: "A field is out of range.",
+            },
+            {
+                name: "TooManyLiveTransactions",
+                type: '{ tag: "TooManyLiveTransactions"; value: { limit: number } }',
+                description: "The product has as many live transactions as the host allows.",
+            },
+            {
+                name: "Unknown",
+                type: '{ tag: "Unknown"; value: { reason: string } }',
+                description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "host-submit-transaction-request",
+        name: "HostSubmitTransactionRequest",
+        category: "transaction",
+        definition: "export interface HostSubmitTransactionRequest {\n  name: DurableTransactionName;\n  genesisHash: HexString;\n  transaction: HexString;\n}",
+        description: "A transaction the caller signed, for the host to broadcast and track.",
+        fields: [
+            {
+                name: "name",
+                type: "DurableTransactionName",
+                description: "The caller's name for the transaction.",
+            },
+            {
+                name: "genesis_hash",
+                type: "HexString",
+                description: "Chain the transaction executes on.",
+            },
+            {
+                name: "transaction",
+                type: "HexString",
+                description: "The signed transaction, with its length prefix.",
+            },
+        ],
+    },
+    {
         id: "host-theme-subscribe-item",
         name: "HostThemeSubscribeItem",
         category: "theme",
@@ -6121,67 +6793,6 @@ export const types = [
                 name: "variant",
                 type: "ThemeVariant",
                 description: "Light or dark variant.",
-            },
-        ],
-    },
-    {
-        id: "host-worker-begin-operation-request",
-        name: "HostWorkerBeginOperationRequest",
-        category: "worker",
-        definition: "export interface HostWorkerBeginOperationRequest {\n  label?: string;\n}",
-        description: "Request to begin a pending operation.",
-        fields: [
-            {
-                name: "label",
-                type: "string | undefined",
-                description: "Optional label for host logs and UI.",
-            },
-        ],
-    },
-    {
-        id: "host-worker-begin-operation-response",
-        name: "HostWorkerBeginOperationResponse",
-        category: "worker",
-        definition: "export interface HostWorkerBeginOperationResponse {\n  id: number;\n}",
-        description: "Response carrying the id of a newly begun operation.",
-        fields: [
-            {
-                name: "id",
-                type: "number",
-                description: "Id to pass to `end_operation`.",
-            },
-        ],
-    },
-    {
-        id: "host-worker-end-operation-request",
-        name: "HostWorkerEndOperationRequest",
-        category: "worker",
-        definition: "export interface HostWorkerEndOperationRequest {\n  id: number;\n}",
-        description: "Request to end a pending operation.",
-        fields: [
-            {
-                name: "id",
-                type: "number",
-                description: "Id returned by `begin_operation`.",
-            },
-        ],
-    },
-    {
-        id: "host-worker-operation-error",
-        name: "HostWorkerOperationError",
-        category: "worker",
-        definition: 'export type HostWorkerOperationError =\n  | { tag: "TooManyOpen"; value?: undefined }\n  | { tag: "Unknown"; value: { reason: string } }\n;',
-        description: "Pending-operation error.",
-        variants: [
-            {
-                name: "TooManyOpen",
-                type: '{ tag: "TooManyOpen"; value?: undefined }',
-                description: "The product is already at the host's per-product limit of open\noperations.",
-            },
-            {
-                name: "Unknown",
-                type: '{ tag: "Unknown"; value: { reason: string } }',
-                description: "Catch-all host failure.",
             },
         ],
     },
@@ -6485,7 +7096,7 @@ export const types = [
             {
                 name: "version",
                 type: "number",
-                description: "Cheque format version, `0`.",
+                description: "Cheque format version, `1`.",
             },
             {
                 name: "id",
@@ -6630,7 +7241,7 @@ export const types = [
         id: "nft-purse-create-cheque-error",
         name: "NftPurseCreateChequeError",
         category: "nft_purse",
-        definition: 'export type NftPurseCreateChequeError =\n  | { tag: "Denied"; value?: undefined }\n  | { tag: "PurseNotFound"; value?: undefined }\n  | { tag: "ItemNotFound"; value?: undefined }\n  | { tag: "ItemUnavailable"; value?: undefined }\n  | { tag: "NoItems"; value?: undefined }\n  | { tag: "OperationExists"; value?: undefined }\n  | { tag: "Other"; value: GenericError }\n;',
+        definition: 'export type NftPurseCreateChequeError =\n  | { tag: "Denied"; value?: undefined }\n  | { tag: "PurseNotFound"; value?: undefined }\n  | { tag: "ItemNotFound"; value?: undefined }\n  | { tag: "ItemUnavailable"; value?: undefined }\n  | { tag: "NoItems"; value?: undefined }\n  | { tag: "OperationExists"; value?: undefined }\n  | { tag: "Other"; value: GenericError }\n  | { tag: "ItemsMovesExhausted"; value: Array<NftPurseItemKey> }\n;',
         description: "Why a cheque was not created.",
         variants: [
             {
@@ -6667,6 +7278,11 @@ export const types = [
                 name: "Other",
                 type: '{ tag: "Other"; value: GenericError }',
                 description: "Any other failure.",
+            },
+            {
+                name: "ItemsMovesExhausted",
+                type: '{ tag: "ItemsMovesExhausted"; value: Array<NftPurseItemKey> }',
+                description: "These items have no fee-less move left for the recipient's deposit.\nRebalance them first, which moves them paid into fresh keys.",
             },
         ],
     },
@@ -6754,6 +7370,59 @@ export const types = [
                 name: "Other",
                 type: '{ tag: "Other"; value: GenericError }',
                 description: "Any other failure.",
+            },
+        ],
+    },
+    {
+        id: "nft-purse-failed-item",
+        name: "NftPurseFailedItem",
+        category: "nft_purse",
+        definition: "export interface NftPurseFailedItem {\n  key: NftPurseItemKey;\n  reason: NftPurseFailureReason;\n}",
+        description: "One item an operation could not move.",
+        fields: [
+            {
+                name: "key",
+                type: "NftPurseItemKey",
+                description: "Source key, from the origin purse or from the cheque.",
+            },
+            {
+                name: "reason",
+                type: "NftPurseFailureReason",
+                description: "Why the item could not be moved.",
+            },
+        ],
+    },
+    {
+        id: "nft-purse-failure-reason",
+        name: "NftPurseFailureReason",
+        category: "nft_purse",
+        definition: 'export type NftPurseFailureReason = "MovedByOtherParty" | "TimedOut" | "Unfunded" | "MovesExhausted" | "Other";',
+        description: "Why an operation could not move an item.",
+        variants: [
+            {
+                name: "MovedByOtherParty",
+                type: '{ tag: "MovedByOtherParty"; value?: undefined }',
+                description: "Someone else moved the item first, such as the sender revoking a\ncheque before its deposit, or the recipient depositing it before the\nrevoke.",
+            },
+            {
+                name: "TimedOut",
+                type: '{ tag: "TimedOut"; value?: undefined }',
+                description: "The wait limit passed while the item had not reached its source key,\nits source key was locked, or the host could not sign its move.",
+            },
+            {
+                name: "Unfunded",
+                type: '{ tag: "Unfunded"; value?: undefined }',
+                description: "The move needed a PGAS claim to pay its fee, and the claim failed.",
+            },
+            {
+                name: "MovesExhausted",
+                type: '{ tag: "MovesExhausted"; value?: undefined }',
+                description: "The move had to be fee-less, and the item has no fee-less move left.",
+            },
+            {
+                name: "Other",
+                type: '{ tag: "Other"; value?: undefined }',
+                description: "Any other cause.",
             },
         ],
     },
@@ -7095,7 +7764,7 @@ export const types = [
         id: "nft-purse-status",
         name: "NftPurseStatus",
         category: "nft_purse",
-        definition: 'export type NftPurseStatus =\n  | { tag: "InProgress"; value?: undefined }\n  | { tag: "Clearing"; value: { cleared: Array<NftPurseClearedItem> } }\n  | { tag: "Cleared"; value: { cleared: Array<NftPurseClearedItem>; reference: NftPurseClearingReference } }\n  | { tag: "Incomplete"; value: { cleared: Array<NftPurseClearedItem>; failed: Array<NftPurseItemKey>; reference: NftPurseClearingReference } }\n;',
+        definition: 'export type NftPurseStatus =\n  | { tag: "InProgress"; value?: undefined }\n  | { tag: "Clearing"; value: { cleared: Array<NftPurseClearedItem> } }\n  | { tag: "Cleared"; value: { cleared: Array<NftPurseClearedItem>; reference: NftPurseClearingReference } }\n  | { tag: "Incomplete"; value: { cleared: Array<NftPurseClearedItem>; failed: Array<NftPurseFailedItem>; reference: NftPurseClearingReference } }\n;',
         description: "Progress of an operation that moves items.",
         variants: [
             {
@@ -7115,7 +7784,7 @@ export const types = [
             },
             {
                 name: "Incomplete",
-                type: '{ tag: "Incomplete"; value: { cleared: Array<NftPurseClearedItem>; failed: Array<NftPurseItemKey>; reference: NftPurseClearingReference } }',
+                type: '{ tag: "Incomplete"; value: { cleared: Array<NftPurseClearedItem>; failed: Array<NftPurseFailedItem>; reference: NftPurseClearingReference } }',
                 description: "Terminal: every transaction settled and some of them failed.",
             },
         ],
@@ -7247,6 +7916,44 @@ export const types = [
         ],
     },
     {
+        id: "pinned-card",
+        name: "PinnedCard",
+        category: "privileged_product",
+        definition: "export interface PinnedCard {\n  cardId: string;\n  title: string;\n}",
+        description: "The Pocket card a host pins for a privileged product.",
+        fields: [
+            {
+                name: "card_id",
+                type: "string",
+                description: "Card label, unique within the product.",
+            },
+            {
+                name: "title",
+                type: "string",
+                description: "Title the host shows for the card.",
+            },
+        ],
+    },
+    {
+        id: "placed-chat",
+        name: "PlacedChat",
+        category: "privileged_product",
+        definition: "export interface PlacedChat {\n  roomId: string;\n  name: string;\n}",
+        description: "The chat a host places for a privileged product.",
+        fields: [
+            {
+                name: "room_id",
+                type: "string",
+                description: "Room the product registers for the chat. No host can check it, so a\nproduct that registers another room gets that chat beside an empty one.",
+            },
+            {
+                name: "name",
+                type: "string",
+                description: "Name shown until the product's manifest supplies its own.",
+            },
+        ],
+    },
+    {
         id: "pocket-card",
         name: "PocketCard",
         category: "pocket",
@@ -7266,6 +7973,25 @@ export const types = [
         ],
     },
     {
+        id: "pocket-card-side",
+        name: "PocketCardSide",
+        category: "pocket",
+        definition: 'export type PocketCardSide = "Front" | "Back";',
+        description: "A side of a Pocket card.",
+        variants: [
+            {
+                name: "Front",
+                type: '{ tag: "Front"; value?: undefined }',
+                description: "The side the card shows unless it is turned over, drawn for\n[`RenderContext::PocketCard`](crate::latest::RenderContext::PocketCard).",
+            },
+            {
+                name: "Back",
+                type: '{ tag: "Back"; value?: undefined }',
+                description: "The side drawn for\n[`RenderContext::PocketCardBack`](crate::latest::RenderContext::PocketCardBack), shown\nwhen the card is turned over.",
+            },
+        ],
+    },
+    {
         id: "preimage-submit-error",
         name: "PreimageSubmitError",
         category: "preimage",
@@ -7276,6 +8002,73 @@ export const types = [
                 name: "Unknown",
                 type: '{ tag: "Unknown"; value: { reason: string } }',
                 description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "privileged-product",
+        name: "PrivilegedProduct",
+        category: "privileged_product",
+        definition: 'export type PrivilegedProduct = "Personhood" | "Game" | "Collectibles";',
+        description: "A product every host trusts as part of itself, on whichever network it\nruns.\n\nEach is a dotNS label reserved for it on every network, so `peopl.dot` and\n`peopl.paseo` are the same privileged product. A privileged product gets\nevery remote permission without a prompt; device permissions still need the\nOS grant. A funding provider the host lists gets the remote permissions\nalone, and nothing else a privileged product has.\n\nParses from its label, the whole dotNS name without a TLD.",
+        variants: [
+            {
+                name: "Personhood",
+                type: '{ tag: "Personhood"; value?: undefined }',
+                description: "Humanity: its ring-VRF domain holds the person keys and its account 0\nis the RFC-0028 identity account.",
+            },
+            {
+                name: "Game",
+                type: '{ tag: "Game"; value?: undefined }',
+                description: "Jollity, the game.",
+            },
+            {
+                name: "Collectibles",
+                type: '{ tag: "Collectibles"; value?: undefined }',
+                description: "Collectibles, the NFT product.",
+            },
+        ],
+    },
+    {
+        id: "privileged-product-entry",
+        name: "PrivilegedProductEntry",
+        category: "privileged_product",
+        definition: "export interface PrivilegedProductEntry {\n  productId: ProductId;\n  usages: Array<PrivilegedProductUsage>;\n}",
+        description: "A privileged product on one network, with what a host uses it for.\n\nListing a product here grants it nothing: [`ProductId::privileged_product`]\ndecides privilege from the id.",
+        fields: [
+            {
+                name: "product_id",
+                type: "ProductId",
+                description: "The product's id on the network.",
+            },
+            {
+                name: "usages",
+                type: "Array<PrivilegedProductUsage>",
+                description: "What a host uses the product for.",
+            },
+        ],
+    },
+    {
+        id: "privileged-product-usage",
+        name: "PrivilegedProductUsage",
+        category: "privileged_product",
+        definition: 'export type PrivilegedProductUsage =\n  | { tag: "Chat"; value: { chat: PlacedChat } }\n  | { tag: "Pocket"; value: { card: PinnedCard } }\n  | { tag: "Collectibles"; value?: undefined }\n;',
+        description: "One thing a host uses a privileged product for.",
+        variants: [
+            {
+                name: "Chat",
+                type: '{ tag: "Chat"; value: { chat: PlacedChat } }',
+                description: "Every host lists a chat with the product from the first run, with no\nadd, install or discover step, and nobody can leave it.",
+            },
+            {
+                name: "Pocket",
+                type: '{ tag: "Pocket"; value: { card: PinnedCard } }',
+                description: "Every host pins a card of the product in the Pocket, removable by\nnobody.",
+            },
+            {
+                name: "Collectibles",
+                type: '{ tag: "Collectibles"; value?: undefined }',
+                description: "The product fills the host's Collectibles slot.",
             },
         ],
     },
@@ -7316,8 +8109,8 @@ export const types = [
         id: "product-account-tx-payload",
         name: "ProductAccountTxPayload",
         category: "transaction",
-        definition: "export interface ProductAccountTxPayload {\n  signer: ProductAccountId;\n  genesisHash: HexString;\n  callData: HexString;\n  extensions: Array<TxPayloadExtension>;\n  txExtVersion: number;\n  contacts: Array<ContactHandle>;\n}",
-        description: "Transaction payload for a product account.\n\nContains everything the host needs to construct a signed extrinsic.\nThe signer is a [`ProductAccountId`]; the host resolves the\ncorresponding key pair through its account management layer.",
+        definition: "export interface ProductAccountTxPayload {\n  signer: ProductAccountId;\n  genesisHash: HexString;\n  callData: HexString;\n  extensions: Array<TxPayloadExtension>;\n  txExtVersion: number;\n}",
+        description: "Transaction payload for a product account.\n\nContains everything the host needs to construct a signed extrinsic.\nThe signer is a [`ProductAccountId`]; the host resolves the\ncorresponding key pair through its account management layer.\nThe host signs `call_data` exactly as given.",
         fields: [
             {
                 name: "signer",
@@ -7343,11 +8136,6 @@ export const types = [
                 name: "tx_ext_version",
                 type: "number",
                 description: "Version of the transaction extensions in `extensions`, as the runtime\nnumbers them.",
-            },
-            {
-                name: "contacts",
-                type: "Array<ContactHandle>",
-                description: "Contact handles `call_data` names, which the host replaces with the\naccounts they resolve to before anything is signed or shown.\n\nA product declares them rather than passing offsets: an offset is a\nnumber it computes about its own encoding and gets wrong silently,\nwhile a declared handle is either in the call or it is not, and a host\nthat cannot find one refuses rather than signing a call that names\nsomebody else. A call naming nobody leaves this empty.",
             },
         ],
     },
@@ -7579,7 +8367,7 @@ export const types = [
         name: "ProductId",
         category: "product_id",
         definition: "export type ProductId = string;",
-        description: "A product identifier in normalized form: trimmed, lowercased, and either a\nname dotNS can register or a localhost development identifier.\n\nOnly [`FromStr`] builds one, so two values are equal exactly when they name\nthe same product executable. Encodes as the identifier string.\n\nAccepted forms are defined in host-spec C.7:\n<https://github.com/paritytech/host-spec/blob/adb3989208ae1c2107dbf0159611353e6989422c/spec/C-account-derivation.md?plain=1#L109-L128>",
+        description: "A product identifier in normalized form: trimmed, lowercased, and either a\nname of DNS labels ending in a TLD, such as `app.dot` or `example.com`, or a\nlocalhost development identifier.\n\nOnly [`FromStr`] builds one, so two values are equal exactly when they name\nthe same product executable. Encodes as the identifier string.\n\nParsing checks syntax only, so any DNS label is accepted as a TLD. The\nhost's stack decides which names it serves.\n\nAccepted forms are defined in host-spec C.7:\n<https://github.com/paritytech/host-spec/blob/adb3989208ae1c2107dbf0159611353e6989422c/spec/C-account-derivation.md?plain=1#L109-L128>",
     },
     {
         id: "product-proof-context",
@@ -8345,6 +9133,25 @@ export const types = [
         ],
     },
     {
+        id: "remote-statement-store-submit-response",
+        name: "RemoteStatementStoreSubmitResponse",
+        category: "statement_store",
+        definition: 'export type RemoteStatementStoreSubmitResponse = "Stored" | "Broadcast";',
+        description: "How far a submitted statement got.\n\nA host connected to a Statement Store node answers `Stored`. A host on a\nlight client hands the statement to its peers and hears no store's verdict,\nso it answers `Broadcast`.",
+        variants: [
+            {
+                name: "Stored",
+                type: '{ tag: "Stored"; value?: undefined }',
+                description: "A Statement Store node accepted the statement or already held it.",
+            },
+            {
+                name: "Broadcast",
+                type: '{ tag: "Broadcast"; value?: undefined }',
+                description: "The statement was handed to the network and no Statement Store confirmed\nholding it. A store can still drop it, for instance when the signer's\naccount is full, and the product is not told. The product's own\nsubscriptions show the statement until it expires, whether or not a\nstore holds it. Another product receives it once a store serves it.",
+            },
+        ],
+    },
+    {
         id: "remote-statement-store-subscribe-item",
         name: "RemoteStatementStoreSubscribeItem",
         category: "statement_store",
@@ -8491,6 +9298,49 @@ export const types = [
                 name: "Unknown",
                 type: '{ tag: "Unknown"; value: { reason: string } }',
                 description: "Catch-all.",
+            },
+        ],
+    },
+    {
+        id: "retry-rules",
+        name: "RetryRules",
+        category: "transaction",
+        definition: "export interface RetryRules {\n  maxRetries: number;\n  deadline?: bigint;\n  retryOn: RetryableFailures;\n}",
+        description: "When the host builds another attempt of a call.",
+        fields: [
+            {
+                name: "max_retries",
+                type: "number",
+                description: "Attempts after the first one, from 1 to 4.",
+            },
+            {
+                name: "deadline",
+                type: "bigint | undefined",
+                description: "Unix time in milliseconds. The host builds no attempt after it.",
+            },
+            {
+                name: "retry_on",
+                type: "RetryableFailures",
+                description: "The failures that start another attempt.",
+            },
+        ],
+    },
+    {
+        id: "retryable-failures",
+        name: "RetryableFailures",
+        category: "transaction",
+        definition: "export interface RetryableFailures {\n  expired: boolean;\n  rejected: boolean;\n}",
+        description: "The failures a call is retried after. A call that dispatched and failed is\nnever retried.",
+        fields: [
+            {
+                name: "expired",
+                type: "boolean",
+                description: "The era ended and no block included the attempt. Nothing took effect\nand nobody paid a fee.",
+            },
+            {
+                name: "rejected",
+                type: "boolean",
+                description: "The node refused the attempt. The next attempt takes a fresh nonce.",
             },
         ],
     },
@@ -8985,6 +9835,20 @@ export const types = [
         ],
     },
     {
+        id: "transaction-origin",
+        name: "TransactionOrigin",
+        category: "transaction",
+        definition: 'export type TransactionOrigin =\n  | { tag: "ProductAccount"; value: ProductAccountId }\n;',
+        description: "What authorizes every attempt of a durable call, and so which extensions\nthe host sets on it.\n\nNew origins are appended as variants under a new request version, and a\nhost that does not know a variant refuses it.",
+        variants: [
+            {
+                name: "ProductAccount",
+                type: '{ tag: "ProductAccount"; value: ProductAccountId }',
+                description: "Signed by a product account of the caller.",
+            },
+        ],
+    },
+    {
         id: "tx-payload-extension",
         name: "TxPayloadExtension",
         category: "transaction",
@@ -9012,8 +9876,8 @@ export const types = [
         id: "typography-style",
         name: "TypographyStyle",
         category: "renderer",
-        definition: 'export type TypographyStyle = "HeadlineLarge" | "TitleMediumRegular" | "BodyLargeRegular" | "BodyMediumRegular" | "BodySmallRegular";',
-        description: "Typography presets, resolved by the host's design system.",
+        definition: 'export type TypographyStyle = "HeadlineLarge" | "TitleMediumRegular" | "BodyLargeRegular" | "BodyMediumRegular" | "BodySmallRegular" | "HeadlineMedium" | "HeadlineSmall" | "TitleExtraLarge" | "TitleLarge";',
+        description: "Typography presets, resolved by the host's design system.\n\nThe variants keep their SCALE index, so a preset added later goes at the\nend whatever its size.",
         variants: [
             {
                 name: "HeadlineLarge",
@@ -9039,6 +9903,26 @@ export const types = [
                 name: "BodySmallRegular",
                 type: '{ tag: "BodySmallRegular"; value?: undefined }',
                 description: "Small body text, regular weight.",
+            },
+            {
+                name: "HeadlineMedium",
+                type: '{ tag: "HeadlineMedium"; value?: undefined }',
+                description: "Medium headline text, one step below `HeadlineLarge`.",
+            },
+            {
+                name: "HeadlineSmall",
+                type: '{ tag: "HeadlineSmall"; value?: undefined }',
+                description: "Small headline text, one step below `HeadlineMedium`.",
+            },
+            {
+                name: "TitleExtraLarge",
+                type: '{ tag: "TitleExtraLarge"; value?: undefined }',
+                description: "Extra large title text, one step below `HeadlineSmall`.",
+            },
+            {
+                name: "TitleLarge",
+                type: '{ tag: "TitleLarge"; value?: undefined }',
+                description: "Large title text, one step below `TitleExtraLarge`.",
             },
         ],
     },
@@ -9210,7 +10094,7 @@ export const types = [
             {
                 name: "UnknownContact",
                 type: '{ tag: "UnknownContact"; value?: undefined }',
-                description: "A contact handle is unknown, missing from the call, or used without\nbeing declared. One error for all three, so it does not reveal whether\na handle is current.",
+                description: "Deprecated: the host ignores the `contacts` a caller declares, so no\ncall fails with this.",
             },
         ],
     },
@@ -9461,6 +10345,74 @@ export const types = [
                 name: "reason",
                 type: "MaterialFailure",
                 description: "Why the node fell back.",
+            },
+        ],
+    },
+    {
+        id: "v-01-nft-purse-status",
+        name: "V01NftPurseStatus",
+        category: "nft_purse",
+        definition: 'export type V01NftPurseStatus =\n  | { tag: "InProgress"; value?: undefined }\n  | { tag: "Clearing"; value: { cleared: Array<NftPurseClearedItem> } }\n  | { tag: "Cleared"; value: { cleared: Array<NftPurseClearedItem>; reference: NftPurseClearingReference } }\n  | { tag: "Incomplete"; value: { cleared: Array<NftPurseClearedItem>; failed: Array<NftPurseItemKey>; reference: NftPurseClearingReference } }\n;',
+        description: "Progress of an operation that moves items.",
+        variants: [
+            {
+                name: "InProgress",
+                type: '{ tag: "InProgress"; value?: undefined }',
+                description: "Neither an optimistic success nor a terminal failure is observed yet.",
+            },
+            {
+                name: "Clearing",
+                type: '{ tag: "Clearing"; value: { cleared: Array<NftPurseClearedItem> } }',
+                description: "At least one item is not yet cleared in a finalized block.",
+            },
+            {
+                name: "Cleared",
+                type: '{ tag: "Cleared"; value: { cleared: Array<NftPurseClearedItem>; reference: NftPurseClearingReference } }',
+                description: "Terminal: every item is cleared in a finalized block.",
+            },
+            {
+                name: "Incomplete",
+                type: '{ tag: "Incomplete"; value: { cleared: Array<NftPurseClearedItem>; failed: Array<NftPurseItemKey>; reference: NftPurseClearingReference } }',
+                description: "Terminal: every transaction settled and some of them failed.",
+            },
+        ],
+    },
+    {
+        id: "v-01-product-account-tx-payload",
+        name: "V01ProductAccountTxPayload",
+        category: "transaction",
+        definition: "export interface V01ProductAccountTxPayload {\n  signer: ProductAccountId;\n  genesisHash: HexString;\n  callData: HexString;\n  extensions: Array<TxPayloadExtension>;\n  txExtVersion: number;\n  contacts: Array<ContactHandle>;\n}",
+        description: "Transaction payload for a product account.\n\nContains everything the host needs to construct a signed extrinsic.\nThe signer is a [`ProductAccountId`]; the host resolves the\ncorresponding key pair through its account management layer.",
+        fields: [
+            {
+                name: "signer",
+                type: "ProductAccountId",
+                description: "Product account that will sign the transaction.",
+            },
+            {
+                name: "genesis_hash",
+                type: "HexString",
+                description: "Chain where the transaction will execute.",
+            },
+            {
+                name: "call_data",
+                type: "HexString",
+                description: "SCALE-encoded Call data.",
+            },
+            {
+                name: "extensions",
+                type: "Array<TxPayloadExtension>",
+                description: "Transaction extensions supplied by the caller.",
+            },
+            {
+                name: "tx_ext_version",
+                type: "number",
+                description: "Version of the transaction extensions in `extensions`, as the runtime\nnumbers them.",
+            },
+            {
+                name: "contacts",
+                type: "Array<ContactHandle>",
+                description: "Contact handles the caller declared. Deprecated: the host ignores them\nand signs the call as given. v0.3 drops the field.",
             },
         ],
     },

@@ -25,10 +25,16 @@ type HarnessParams = {
   executable?: WorkerExecutable | null;
   /** Holds the first executable read until the test lets it through. */
   holdFirstRead?: boolean;
+  /** Leaves the initial demand notification to the test, as when it is still in flight from the core. */
+  holdInitialDemand?: boolean;
 };
 
 /** One worker over a fake page core, whose leases, ledger, reads and VMs the test drives. */
-function createHarness({ executable = EXECUTABLE, holdFirstRead = false }: HarnessParams = {}) {
+function createHarness({
+  executable = EXECUTABLE,
+  holdFirstRead = false,
+  holdInitialDemand = false,
+}: HarnessParams = {}) {
   const changes = createChanges();
   const reports = recordReports({ onFinished: onTestFinished });
   const passes = createAsyncTaskPool({ poolSize: 1 });
@@ -54,7 +60,7 @@ function createHarness({ executable = EXECUTABLE, holdFirstRead = false }: Harne
         label: 'shop',
         core: {
           acquire: () => {
-            const lease = createFakeLease(changes);
+            const lease = createFakeLease(changes, holdInitialDemand);
             leases.push(lease);
             return Promise.resolve(lease.lease);
           },
@@ -100,8 +106,9 @@ type ServedChat = { connection: CoreConnection; files: ModuleFiles; stopped: boo
 type FakeLease = ReturnType<typeof createFakeLease>;
 
 /** A lease whose ledger counts references as the core does, and whose demand and core loss the test drives. */
-function createFakeLease(changes: Changes) {
+function createFakeLease(changes: Changes, holdInitialDemand: boolean) {
   let references = 0;
+  let wanted = false;
   let released = false;
   let downListener: (() => void) | null = null;
   const demandListeners = new Set<(change: WorkerDemandChange) => void>();
@@ -109,7 +116,8 @@ function createFakeLease(changes: Changes) {
   const opened: CoreConnection[] = [];
   const providers: { disposed: boolean }[] = [];
 
-  function setDemand(wanted: boolean): void {
+  function setDemand(next: boolean): void {
+    wanted = next;
     for (const listener of [...demandListeners]) {
       listener({ productId: PRODUCT_ID, wanted });
     }
@@ -118,21 +126,28 @@ function createFakeLease(changes: Changes) {
   const lease: WorkerLease = {
     productId: PRODUCT_ID,
     runtime: {
-      acquireWorker: () => {
+      claimWorker: () => {
         references += 1;
-        if (references === 1) {
+        if (references === 1 && !holdInitialDemand) {
           setDemand(true);
         }
-      },
-      releaseWorker: () => {
-        references -= 1;
-        if (references === 0) {
-          setDemand(false);
-        }
+        let claimReleased = false;
+        return {
+          release() {
+            if (claimReleased) {
+              return;
+            }
+            claimReleased = true;
+            references -= 1;
+            if (references === 0 && wanted) {
+              setDemand(false);
+            }
+          },
+        };
       },
       subscribeWorkerDemand: listener => {
         demandListeners.add(listener);
-        if (references > 0) {
+        if (wanted) {
           listener({ productId: PRODUCT_ID, wanted: true });
         }
         changes.notify();
@@ -236,6 +251,21 @@ describe('startProductWorker', () => {
     expect(harness.leases.map(lease => lease.connections)).toEqual([['Worker']]);
   });
 
+  it('As a page, I wait for demand before starting a worker I claimed', async () => {
+    const harness = createHarness({ holdInitialDemand: true });
+    harness.start();
+    await harness.changes.until(() => harness.leases[0]?.subscribed() === true);
+    await harness.settled();
+    const [lease] = harness.leases;
+
+    expect(harness.reads()).toBe(0);
+
+    lease?.setDemand(true);
+    await harness.running();
+
+    expect(lease?.connections).toEqual(['Worker']);
+  });
+
   it('As a page, I end the VM and its connection once the core no longer wants the worker', async () => {
     // Given
     const harness = createHarness();
@@ -320,22 +350,70 @@ describe('startProductWorker', () => {
     });
   });
 
-  it('As a page leaving the product, I release the reference and the lease as I stop', async () => {
+  it('As a page leaving the product, I release only my claim and close the lease and VM', async () => {
     // Given
     const harness = createHarness();
     const stop = harness.start();
     await harness.running();
     const [lease] = harness.leases;
+    const otherClaim = lease?.lease.runtime.claimWorker(PRODUCT_ID);
 
     // When
     stop();
+    stop();
 
     // Then
-    expect({ vm: harness.vms[0]?.disposed(), references: lease?.references(), released: lease?.released() }).toEqual({
+    expect({
+      vm: harness.vms[0]?.disposed(),
+      references: lease?.references(),
+      released: lease?.released(),
+      subscribed: lease?.subscribed(),
+    }).toEqual({
       vm: true,
+      references: 1,
+      released: true,
+      subscribed: false,
+    });
+    otherClaim?.release();
+  });
+
+  it('As a page leaving before demand arrives, I release the claim and never start the worker', async () => {
+    const harness = createHarness({ holdInitialDemand: true });
+    const stop = harness.start();
+    await harness.changes.until(() => harness.leases[0]?.subscribed() === true);
+    const [lease] = harness.leases;
+
+    stop();
+    lease?.setDemand(true);
+    await harness.settled();
+
+    expect({
+      reads: harness.reads(),
+      references: lease?.references(),
+      released: lease?.released(),
+      subscribed: lease?.subscribed(),
+    }).toEqual({
+      reads: 0,
       references: 0,
       released: true,
+      subscribed: false,
     });
+  });
+
+  it('As a page, I abandon a pending start when the core no longer wants the worker', async () => {
+    const harness = createHarness({ holdFirstRead: true });
+    harness.start();
+    await harness.changes.until(() => harness.reads() === 1);
+    const [lease] = harness.leases;
+
+    lease?.setDemand(false);
+    harness.releaseRead();
+    await harness.settled();
+    expect(lease?.connections).toEqual([]);
+
+    lease?.setDemand(true);
+    await harness.running();
+    expect(lease?.connections).toEqual(['Worker']);
   });
 
   it('As a page, I start the worker once for demand that repeats while it starts', async () => {

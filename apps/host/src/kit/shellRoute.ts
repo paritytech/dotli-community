@@ -5,6 +5,7 @@
 // target in debug builds, or no product at all, read from the URL alone. Also the path the URL bar keeps for a local
 // target, and the move to the landing page when the URL names no product.
 
+import { parseUrl } from '@dotli/shared';
 import { DEBUG } from '@dotli/config';
 import { dotNsUrl, isValidDotName } from '@dotli/resolver';
 import { createReporter } from '@dotli/metrics';
@@ -97,11 +98,8 @@ function parsePreviewTargetUrl(location: Pick<Location, 'pathname' | 'search'>):
     return null;
   }
   const raw = new URLSearchParams(location.search).get('url');
-  if (raw === null || !URL.canParse(raw)) {
-    return null;
-  }
-  const target = new URL(raw);
-  if (target.username || target.password) {
+  const target = raw === null ? null : parseUrl(raw);
+  if (target === null || target.username || target.password) {
     return null;
   }
   // Proxying a visitor's localhost into the trusted host origin is debug-only, and only over http or https, so a
@@ -150,7 +148,7 @@ export function readLocalhostUrl(location: ShellLocation): string | null {
   const query = productSearch.toString();
   const url = `http://${host}${rest}${query ? `?${query}` : ''}${location.hash}`;
   // A port past 65535 matches the path but makes no URL.
-  return URL.canParse(url) ? url : null;
+  return parseUrl(url) === null ? null : url;
 }
 
 /**

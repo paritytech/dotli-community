@@ -45,16 +45,12 @@ declare global {
     interface Window {
         /** Frame channel supplied by the embedding host. */
         __HOST_API_TRANSPORT__?: HostTransport;
-        /** Set by webview hosts (Polkadot Desktop / Mobile) to mark the embedding. */
-        __HOST_WEBVIEW_MARK__?: boolean;
-        /** Injected by webview hosts to carry the host-side `MessagePort`. */
-        __HOST_API_PORT__?: MessagePort;
     }
 }
 /**
- * Detect whether the app is running inside a TrUAPI host container: an iframe
- * (including a cross-origin parent), a marked webview, or a window carrying an
- * injected host transport or message port. Synchronous, so it can gate hot paths.
+ * Detect whether the SDK can build a client here: a WebSocket endpoint chosen
+ * with {@link connectWebSocketHost}, an injected host transport, or an iframe
+ * (including a cross-origin parent). Synchronous, so it can gate hot paths.
  */
 export declare function isCorrectEnvironment(): boolean;
 /**
@@ -88,8 +84,8 @@ export declare function connectWebSocketHost(url: string): TrUApiClient | null;
  * Subscribe to connection-status changes. The callback fires immediately with
  * the current status and on every transition. Status is `"connecting"` while
  * the client waits for the host channel, `"connected"` once the channel is
- * established (`truapi-init` MessagePort handover, first legacy frame, or
- * webview port), and `"disconnected"` outside a host container or when the
- * provider reports the pipe closed. Returns an unsubscribe function.
+ * established (`truapi-init` MessagePort handover or first legacy frame), and
+ * `"disconnected"` outside a host container or when the provider reports the
+ * pipe closed. Returns an unsubscribe function.
  */
 export declare function subscribeConnectionStatus(callback: (status: ConnectionStatus) => void): () => void;

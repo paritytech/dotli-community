@@ -557,8 +557,11 @@ module.exports = __toCommonJS(dev_accounts_exports);
 var import_truapi = require("@parity/truapi");
 var import_neverthrow = __toESM(require_index_cjs(), 1);
 var import_truapi2 = require("@parity/truapi");
-function hex(bytes) {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+function normalizeHash(hash) {
+  if (typeof hash !== "string") {
+    return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return hash.replace(/^0x/i, "").toLowerCase();
 }
 var MOCK_GENESIS = {
   people: "0x1111111111111111111111111111111111111111111111111111111111111111",
@@ -577,7 +580,7 @@ function mockTestStack() {
   };
 }
 function withChainsGeneration(stack) {
-  const genesis = (chain) => chain === void 0 ? "none" : typeof chain.genesisHash === "string" ? chain.genesisHash.toLowerCase() : `0x${hex(chain.genesisHash)}`;
+  const genesis = (chain) => chain === void 0 ? "none" : `0x${normalizeHash(chain.genesisHash)}`;
   const chainsOf = ({ relay, assetHub, people, bulletin }) => [relay, assetHub, people, bulletin].map(genesis).join(":");
   const mock = mockTestStack();
   const chains = chainsOf(stack);

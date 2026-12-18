@@ -1,6 +1,8 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { parseUrl } from '@dotli/shared';
+
 /**
  * Whether a site vouches for a redirect sign-in's return address. The site lists its return addresses in a well-known
  * file on the address's origin, so a request naming an address the site never listed is answered nowhere.
@@ -115,10 +117,5 @@ function parseJson(body: string): unknown {
 }
 
 function normaliseHref(value: string): string | null {
-  try {
-    return new URL(value).href;
-  } catch {
-    // A string that is not a URL names no address, which is a verdict and not a failure to report.
-    return null;
-  }
+  return parseUrl(value)?.href ?? null;
 }

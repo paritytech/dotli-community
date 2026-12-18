@@ -1,7 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { asProductId, type ContactHandle, type HostSignPayloadData } from '@parity/truapi';
+import { asProductId, type HostSignPayloadData } from '@parity/truapi';
 import { describe, expect, it, vi } from 'vitest';
 import type { PhoneMethod } from './phoneMethods.js';
 import { matchPhoneReview } from './matchPhoneReview.js';
@@ -183,20 +183,16 @@ describe('phone review match', () => {
 });
 
 describe('phone review match against the core rewrites', () => {
-  it('As a dotli integrator, I match a create-transaction review with contacts and its request matches despite the rewritten call data', () => {
-    // Given
-    const contacts: ContactHandle[] = [{ bytes: `0x${'11'.repeat(32)}` }];
-    const match = matchPhoneReview(buildTxReview(buildProductTx('0xbeef', contacts)));
+  it('matches older transaction requests without letting obsolete contacts hide a different call', () => {
+    const payload = buildTxPayload('0x01');
+    const contacts = [{ bytes: `0x${'11'.repeat(32)}` }];
+    const match = matchPhoneReview({
+      tag: 'CreateTransaction',
+      value: { tag: 'Product', value: { payload } },
+    });
 
-    // When
-    const same = match?.(buildRequest('createTransaction', buildProductTx('0x01', contacts)));
-    const other = match?.(
-      buildRequest('createTransaction', { ...buildProductTx('0x01', contacts), genesisHash: '0x05' }),
-    );
-
-    // Then
-    expect(same).toBe(true);
-    expect(other).toBe(false);
+    expect(match?.(buildRequest('createTransaction', { ...payload, contacts }))).toBe(true);
+    expect(match?.(buildRequest('createTransaction', { ...payload, callData: '0x02', contacts }))).toBe(false);
   });
 
   it('As a dotli integrator, I match a review against a request whose product id is spelled differently and it matches', () => {
@@ -290,7 +286,6 @@ function buildTxPayload(callData: Hex) {
     callData,
     extensions: [],
     txExtVersion: 0,
-    contacts: [],
   };
 }
 
@@ -324,16 +319,5 @@ function buildVrf(message: Hex) {
     account: buildAccount('product.dot'),
     transcriptLabel: message,
     items: [],
-  };
-}
-
-function buildProductTx(callData: Hex, contacts: ContactHandle[]) {
-  return { ...buildTxPayload(callData), contacts };
-}
-
-function buildTxReview(payload: ReturnType<typeof buildProductTx>): ServedReview {
-  return {
-    tag: 'CreateTransaction',
-    value: { tag: 'Product', value: { payload } },
   };
 }

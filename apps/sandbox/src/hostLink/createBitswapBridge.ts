@@ -6,7 +6,15 @@
 import { parseHostToSandboxMessage, postToHost, type BitswapResultMessage } from '@dotli/sandbox-wire';
 import { TIMEOUTS, isSiteOrigin } from '@dotli/config';
 import { createReporter, defineCount } from '@dotli/metrics';
-import { createPendingReplies, createRandomId, realTimers, toError, withTimeout, type Timers } from '@dotli/shared';
+import {
+  createPendingReplies,
+  createRandomId,
+  parseUrl,
+  realTimers,
+  toError,
+  withTimeout,
+  type Timers,
+} from '@dotli/shared';
 
 const report = createReporter({ flow: 'content' });
 
@@ -148,7 +156,7 @@ export function createHostOriginRule(baseDomain: string): (origin: string) => bo
   return isHostOrigin;
 
   function isHostOrigin(origin: string): boolean {
-    if (URL.canParse(origin) && new URL(origin).hostname === '127.0.0.1') {
+    if (parseUrl(origin)?.hostname === '127.0.0.1') {
       return true;
     }
     return isSiteOrigin(origin, baseDomain);

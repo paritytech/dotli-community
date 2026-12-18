@@ -39,6 +39,19 @@ describe('full reset', () => {
     expect(session.length).toBe(0);
   });
 
+  it('As a dotli user, I reset my settings and the tab keeps its journey while other session data goes', async () => {
+    // Given
+    const { session, createWipeParts } = setupOrigin();
+    session.setItem('dotli:journey', '{"id":"j1","label":"app","attempts":2}');
+
+    // When
+    await wipeOriginState(createWipeParts());
+
+    // Then
+    expect(session.getItem('dotli:journey')).toBe('{"id":"j1","label":"app","attempts":2}');
+    expect(session.length).toBe(1);
+  });
+
   it("As a user on the landing page, I wipe its origin and the frame's session, settings and wallet stay", async () => {
     // Given the frame's keys and databases beside the page's own
     const { local, createWipeParts } = setupOrigin();

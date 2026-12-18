@@ -26,8 +26,7 @@ async function polkavmCar(): Promise<TestCar & { manifest: string }> {
   return { ...car, manifest: new TextDecoder().decode(manifest) };
 }
 
-test('a published App v2 reaches the sandbox with its exact external manifest and starts', async ({ page }) => {
-  const hostUrl = `http://host-playground.localhost:${PORT}/`;
+async function servePublishedPolkaVmFixture(page: Page): Promise<string> {
   const app: ExecutableManifest = {
     $v: 2,
     kind: 'app',
@@ -59,6 +58,12 @@ test('a published App v2 reaches the sandbox with its exact external manifest an
     appManifest: { kind: 'ok', value: app, raw: manifest },
     blocks,
   });
+  return manifest;
+}
+
+test('a published App v2 reaches the sandbox with its exact external manifest and starts', async ({ page }) => {
+  const hostUrl = `http://host-playground.localhost:${PORT}/`;
+  const manifest = await servePublishedPolkaVmFixture(page);
   await observeSandboxContract(page, hostUrl);
 
   await page.goto(hostUrl);
@@ -153,10 +158,6 @@ async function webGpuFallbackCar(): Promise<TestCar & { manifest: string }> {
     ['fallback/index.html', new TextEncoder().encode('<main id="webgl-fallback">WebGL fallback selected</main>')],
   ]);
   return { ...car, manifest };
-}
-
-async function waitForHostInitialization(page: Page): Promise<void> {
-  await page.waitForFunction(() => performance.getEntriesByName('dotli:main:end').length > 0);
 }
 
 type CapturedSentryEvent = {
@@ -362,7 +363,6 @@ ${worker}`,
   await page.goto('http://polkavm-sentry.localhost:5173/', {
     waitUntil: 'domcontentloaded',
   });
-  await waitForHostInitialization(page);
   await mountPolkaVmFixture(page, {
     id: 'polkavm-sentry-product',
     url: 'http://polkavm-sentry.app.localhost:5173/',
@@ -403,7 +403,6 @@ test('a PolkaVM package starts only after the user enables the experimental runt
     });
   });
   await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
-  await waitForHostInitialization(page);
   const frame = {
     id: 'polkavm-disabled-product',
     url: 'http://polkavm-disabled.app.localhost:5173/',
@@ -442,7 +441,6 @@ test('a WebGPU PolkaVM package selects its web fallback without an adapter', asy
   await page.goto('http://localhost:5173/', {
     waitUntil: 'domcontentloaded',
   });
-  await waitForHostInitialization(page);
   await mountPolkaVmFixture(page, {
     id: 'polkavm-fallback-product',
     url: 'http://polkavm-fallback.app.localhost:5173/',
@@ -464,7 +462,6 @@ test('a PolkaVM package can bypass translation and use the interpreter', async (
     });
   });
   await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
-  await waitForHostInitialization(page);
   await mountPolkaVmFixture(page, {
     id: 'polkavm-interpreter-product',
     url: 'http://polkavm-fixture.app.localhost:5173/?polkavmMode=interpreter',
@@ -483,37 +480,13 @@ test('a PolkaVM package can bypass translation and use the interpreter', async (
 });
 
 test('shows PolkaVM diagnostics inside the docked debug panel', async ({ page }) => {
-  const fixture = await polkavmCar();
-  await page.route(`**/ipfs/${fixture.cid}?format=car`, async route => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/vnd.ipld.car',
-      body: Buffer.from(fixture.bytes),
-    });
-  });
-  await page.goto('http://polkavm-fixture.localhost:5173/?debug=true', {
-    waitUntil: 'domcontentloaded',
-  });
+  await servePublishedPolkaVmFixture(page);
+  await page.goto(`http://host-playground.localhost:${PORT}/?debug=true`, { waitUntil: 'domcontentloaded' });
 
   const panel = page.locator('#truapi-debug-panel');
   await expect(panel).toBeVisible();
-  await mountPolkaVmFixture(page, {
-    id: 'polkavm-debug-product',
-    url: 'http://polkavm-fixture.app.localhost:5173/',
-    artifact: fixture,
-    style: 'width:100%;height:100%;border:0',
-    container: '#app',
-    fullReset: true,
-  });
-  await page.evaluate(() => {
-    window.dispatchEvent(
-      new CustomEvent('dotli:product-loaded', {
-        detail: { label: 'polkavm-fixture', productId: 'polkavm-fixture' },
-      }),
-    );
-  });
 
-  const product = page.frameLocator('#polkavm-debug-product');
+  const product = await waitForFrame(page, isSandboxUrl, 15_000);
   const canvas = product.locator('#dotli-polkavm-canvas');
   await expect(canvas).toHaveAttribute('data-polkavm-ready', 'true', {
     timeout: 30_000,
@@ -639,7 +612,6 @@ test('the canonical Doom App v2 artifact renders with exact manifest bytes', asy
     await page.goto('http://localhost:5173/', {
       waitUntil: 'domcontentloaded',
     });
-    await waitForHostInitialization(page);
     // Complete the host's first-install compatibility probe before loading the CAR.
     await expect
       .poll(async () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), {
@@ -812,7 +784,6 @@ test('touch and wheel gestures reach the guest without scrolling the host page',
     });
   });
   await page.goto('http://polkavm-fixture.localhost:5173/', { waitUntil: 'domcontentloaded' });
-  await waitForHostInitialization(page);
   // Input records reach the guest through the runtime worker, so recording the
   // worker traffic is the only way to observe what the guest actually received.
   await page.addInitScript(() => {

@@ -23,11 +23,15 @@ const NO_ED25519: Pick<SubtleCrypto, 'importKey' | 'verify'> = {
 // The publisher's key pair, made once, so each test signs its own descriptors.
 let keys: CryptoKeyPair;
 let pointer: string;
+let config: Uint8Array;
 
 beforeAll(async () => {
   keys = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
   const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey));
   pointer = `polkadotapp://stack?key=${toHex(publicKey)}&url=${encodeURIComponent(DESCRIPTOR_URL)}`;
+  config = new TextEncoder().encode(
+    JSON.stringify({ $v: 1, name: PASEO, link: pointer, reservedValues: { allowed: false } }),
+  );
 });
 
 // Each test gets a fresh database and clock.
@@ -59,7 +63,7 @@ function signDescriptor(sequence: number): Promise<Uint8Array<ArrayBuffer>> {
 }
 
 function loadBundledOf(descriptor: Uint8Array): () => Promise<BundledStack> {
-  return () => Promise.resolve({ pointer, descriptor, allowsReservedValues: true });
+  return () => Promise.resolve({ pointer, config, descriptor });
 }
 
 function serve(body: BodyInit | null, init?: ResponseInit): typeof fetch {
@@ -87,7 +91,7 @@ describe('the copy to start from', () => {
     const { stack } = await reader.read(PASEO);
 
     // Then
-    expect(stack).toEqual({ pointer, descriptor: stored, allowsReservedValues: true });
+    expect(stack).toEqual({ pointer, config, descriptor: stored });
   });
 
   it('As a page booting a core with a bundled copy newer than the stored one, I start from the bundled copy', async () => {
@@ -117,7 +121,7 @@ describe('the copy to start from', () => {
     const { stack, newer } = await reader.read(PASEO);
 
     // Then
-    expect(stack.descriptor).toEqual(live);
+    expect(stack).toEqual({ pointer, config, descriptor: live });
     expect(await newer).toBeNull();
     expect(await store.getStack(PASEO)).toMatchObject({ pointer, sequence: 5 });
   });

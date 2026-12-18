@@ -3,6 +3,7 @@
 
 // A product is any host under the active network's TLD. Anything else is a regular website.
 
+import { parseUrl } from '@dotli/shared';
 import { getActiveTldSuffix } from '@dotli/config';
 
 export type DotNsUrl = {
@@ -80,14 +81,6 @@ function parseLocalhostUrl(url: string): LocalhostUrl | null {
     host: parsed.host,
     pathname: parsed.pathname.replace(/^\//, '') + parsed.search + parsed.hash,
   };
-}
-
-function parseUrl(url: string): URL | null {
-  try {
-    return new URL(url);
-  } catch {
-    return null;
-  }
 }
 
 /** Without a scheme, the input is read as an https URL. */

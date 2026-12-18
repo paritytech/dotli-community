@@ -1,7 +1,6 @@
-import type { ProductId } from "@parity/truapi";
-import type { ChatMessageContent, ChatRoom, HostChatRegisterBotRequest, ThemeVariant } from "@parity/truapi";
+import type { ChatMessageContent, ChatFeedUpdate, ChatRoom, ChatRoomConfig, ChatRoomMetadata, ChatRoomPreview, HostChatRegisterBotRequest, ThemeVariant } from "@parity/truapi";
 import type { AuthState, HostScan, PermissionDecision, RequiredHostCallbacks, UserConfirmationReview } from "../generated/host-callbacks.js";
-import type { ProductRuntimeConfig } from "../runtime.js";
+import type { ProductRuntimeConfig, ReservedValuesPolicy } from "../runtime.js";
 /** How the mock answers a permission prompt for one capability. */
 export type PermissionPolicy = "allow-all" | "deny-all";
 /**
@@ -98,15 +97,6 @@ export interface NotificationLogEntry {
     /** When the mock recorded it. */
     timestamp: number;
 }
-/** One operation a product began and has not ended. */
-export interface OpenOperation {
-    /** Product that began it. */
-    productId: ProductId;
-    /** Id the mock handed back, unique among this product's open operations. */
-    id: number;
-    /** Label the product gave, empty when it gave none. */
-    label: string;
-}
 /**
  * One permission answer the mock gave, recorded for assertions.
  *
@@ -185,6 +175,34 @@ export interface ChatMessageRecord {
     roomId: string;
     /** What was posted. */
     payload: ChatMessageContent;
+}
+/** One feed update that the product sent through the mock. */
+export interface ChatFeedRecord {
+    /** The update. */
+    update: ChatFeedUpdate;
+    /**
+     * The host had to store the update, because it keeps the messages of the
+     * room. Otherwise it only shows the update.
+     */
+    persist: boolean;
+}
+/**
+ * What the product declared for one chat room, as the Rust mock keeps it.
+ *
+ * The mock does not tell products apart: it keeps every room by its id alone.
+ */
+export interface ChatRoomDeclarations {
+    /**
+     * The configuration of the last `createChatRoom`, or undefined for a room
+     * the product did not create through the mock.
+     */
+    config?: ChatRoomConfig;
+    /** The last metadata from `setChatRoomMetadata`. */
+    metadata?: ChatRoomMetadata;
+    /** The last chat list preview since the last change of `productSource`. */
+    preview?: ChatRoomPreview;
+    /** Every feed update since the last change of `productSource`, in order. */
+    feed: ChatFeedRecord[];
 }
 /** State of the mock's chain connection, as the host sees it. */
 export type ChainStatus = "Idle" | "Connected" | "Disconnected";
@@ -345,8 +363,6 @@ export interface MockHost {
     dispose(): void;
     /** Permission answers the mock gave, in order. */
     getPermissionLog(): PermissionLogEntry[];
-    /** Operations a product began and has not ended, in the order they began. */
-    getOpenOperations(): OpenOperation[];
     /** Permissions with an explicit grant, in key order. */
     getGrantedPermissions(): string[];
     /** Answer `permission` with a grant, whatever the configured policy says. */
@@ -384,6 +400,11 @@ export interface MockHost {
     getChatBots(): HostChatRegisterBotRequest[];
     /** Messages the product posted, with the ids the mock assigned. */
     getChatMessageLog(): ChatMessageRecord[];
+    /**
+     * What the product declared for `roomId`, or undefined for a room it
+     * declared nothing for or deleted.
+     */
+    chatRoomDeclarations(roomId: string): ChatRoomDeclarations | undefined;
     /**
      * Product-scoped storage the core has written, keyed without the internal
      * namespace prefix.
@@ -488,7 +509,7 @@ export declare const MOCK_GENESIS: {
 };
 /** One chain of a {@link TestStack}. */
 export interface TestStackChain {
-    /** The chain's genesis hash, as 0x-prefixed hex or bytes. */
+    /** The chain's genesis hash, as hex or bytes. The `0x` prefix is optional. */
     genesisHash: string | Uint8Array;
 }
 /**
@@ -524,10 +545,16 @@ export interface TestStack {
     /** The relay chain. */
     relay?: TestStackChain;
     /**
-     * Whether the stack may use Polkadot's genesis hashes or the `dot` TLD.
-     * Defaults to `false`, as on a real host.
+     * The host's policy on reserved values. Defaults to refusing the core's, as on
+     * a real host.
      */
-    allowsReservedValues?: boolean;
+    reservedValues?: ReservedValuesPolicy;
+    /**
+     * The URLs of the HOP nodes the stack lists, as a descriptor's `hop`
+     * service writes them. The core takes chat media only from one of these, so
+     * a stack without them refuses every HOP media item.
+     */
+    hopNodes?: string[];
 }
 /** A {@link ProductRuntimeConfig} for a test host, with a {@link TestStack}. */
 export type MockRuntimeConfig = Omit<ProductRuntimeConfig, "stack"> & {
@@ -540,14 +567,15 @@ export type MockRuntimeConfig = Omit<ProductRuntimeConfig, "stack"> & {
  */
 export declare function mockTestStack(): TestStack;
 /**
- * `stack` with a `generation` named after its genesis hashes in lowercase,
- * for a stack whose chains were replaced: other chains are another run. A
- * stack still on the {@link mockTestStack} chains keeps its `mock`
- * generation.
+ * `stack` with a `generation` named after its genesis hashes as lowercase,
+ * `0x`-prefixed hex, however they are written, for a stack whose chains were
+ * replaced: other chains are another run. A stack still on the
+ * {@link mockTestStack} chains keeps its `mock` generation.
  */
 export declare function withChainsGeneration(stack: TestStack): TestStack;
 /**
  * A default {@link MockRuntimeConfig} for a mock host. Override any field;
- * the stack and product id are placeholders suitable for tests.
+ * the stack and product id are placeholders suitable for tests. The default
+ * product is `mock` under the test stack's TLD, an id that stack serves.
  */
 export declare function mockRuntimeConfig(overrides?: Partial<MockRuntimeConfig>): MockRuntimeConfig;

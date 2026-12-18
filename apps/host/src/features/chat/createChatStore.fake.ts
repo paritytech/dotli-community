@@ -117,6 +117,9 @@ export function createMemoryChatRepo(): ChatRepo & {
     hasRoom(productId: string, roomId: string): Promise<boolean> {
       return Promise.resolve(repo.rooms.some(r => r.productId === productId && r.roomId === roomId));
     },
+    hasBot(productId: string, botId: string): Promise<boolean> {
+      return Promise.resolve(repo.bots.some(b => b.productId === productId && b.botId === botId));
+    },
     appendMessage(message: Omit<ChatMessageRecord, 'seq'>): Promise<number> {
       const seq = repo.messages.length + 1;
       repo.messages.push({ ...message, seq });

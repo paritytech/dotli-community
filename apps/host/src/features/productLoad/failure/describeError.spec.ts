@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import { ProtocolInitFailedError, ProtocolVersionMismatchError } from '@dotli/protocol';
+import {
+  PROTOCOL_ERRORS,
+  ProtocolFatalError,
+  ProtocolInitFailedError,
+  ProtocolVersionMismatchError,
+} from '@dotli/protocol';
 import { CHAIN_HALTED_ERROR_DATA } from '@dotli/shared';
 
 import { HOST_ERRORS } from './errorCopy.js';
-import { describeError, isFromNewerRelease } from './describeError.js';
+import { describeError, isFromNewerRelease, isShortLived } from './describeError.js';
 import { ManifestRejectedError } from '../resolve/manifestRejectedError.js';
 
 describe('host error classification', () => {
@@ -64,6 +69,51 @@ describe('host error classification', () => {
 
     // Then
     expect(verdicts).toEqual([true, false]);
+  });
+
+  it.each([
+    'chain 0xaa connection failed: WebAssembly compilation aborted: Network error: Response body loading was aborted',
+    'chain 0xaa connection failed: The light spec of Relay (0xbb) from https://x.example/paseo-local.smol.json could not be fetched: Failed to fetch',
+    'chain 0xaa connection failed: Load failed',
+    `${PROTOCOL_ERRORS.FRAME_ASSET_FAILED}: Failed to fetch dynamically imported module: https://x.example/createLightClient-1.js`,
+    // Safari's loader rejects with no detail.
+    `${PROTOCOL_ERRORS.FRAME_ASSET_FAILED}: no detail from the loader`,
+  ])('As a dotli user, I hit the protocol failure "%s" and it reads as a fetch failure', message => {
+    // When
+    const described = describeError(new ProtocolFatalError(message));
+
+    // Then
+    expect({ kind: described.kind, message: described.message, recovery: described.recovery }).toEqual({
+      kind: 'protocol-fetch-failed',
+      message: HOST_ERRORS.FATAL_PANIC,
+      recovery: 'switch-backend',
+    });
+  });
+
+  it('As a dotli user, I hit a chain nobody registered and it stays a protocol fault, not a fetch failure', () => {
+    // When
+    const described = describeError(
+      new ProtocolFatalError('chain 0xaa connection failed: no chain registered for genesis 0xaa'),
+    );
+
+    // Then
+    expect(described.kind).toBe('protocol-fatal');
+  });
+
+  it('As a user whose page failed, I see only a stalled worker and a fetch failure counted as cured by a reload', () => {
+    // Given
+    const failures = [
+      new Error('worker init timed out after 30000ms'),
+      new ProtocolFatalError('chain 0xaa connection failed: Load failed'),
+      new ProtocolFatalError('chain 0xaa connection failed: no chain registered for genesis 0xaa'),
+      new ProtocolVersionMismatchError('The peer speaks wire version 2 and this end 1'),
+    ];
+
+    // When
+    const verdicts = failures.map(error => isShortLived(describeError(error)));
+
+    // Then
+    expect(verdicts).toEqual([true, true, false, false]);
   });
 
   it('As a user on an outdated page, I am told dot.li was updated and asked to reload', () => {

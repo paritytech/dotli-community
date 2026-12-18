@@ -23,8 +23,12 @@ export type ServeRule =
   | { kind: 'deny' }
   | { kind: 'refuse' };
 
-/** A review this host shows. The browser core serves no NFT purses. */
-export type ServedReview = Exclude<UserConfirmationReview, { tag: 'NftPurseDrain' }>;
+type UnservedReviewTag = 'Honour' | 'Content' | 'NftPurseDrain';
+
+const UNSERVED_REVIEW_TAGS: readonly UnservedReviewTag[] = ['Honour', 'Content', 'NftPurseDrain'];
+
+/** A review this host shows. */
+export type ServedReview = Exclude<UserConfirmationReview, { tag: UnservedReviewTag }>;
 
 /** What this browser core serves, as the questions the code that prompts and confirms asks. */
 export const servedRequests = { getDeviceRule, getRemoteRule, isServed };
@@ -62,7 +66,7 @@ function getRemoteRule(tag: RemotePermission['tag']): ServeRule {
   }
 }
 
-/** True when the host shows `review`, false for an NFT purse drain. */
+/** True when the host shows `review`. */
 function isServed(review: UserConfirmationReview): review is ServedReview {
-  return review.tag !== 'NftPurseDrain';
+  return !UNSERVED_REVIEW_TAGS.some(tag => tag === review.tag);
 }

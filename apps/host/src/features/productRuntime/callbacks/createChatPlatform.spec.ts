@@ -36,6 +36,53 @@ describe('chat platform', () => {
     ]);
   });
 
+  it('looks up a hosted room or bot only within the requesting product', async () => {
+    const repo = createMemoryChatRepo();
+    const platform = createChatPlatform({ chat: createChatStore({ repo, connections: createChatConnections() }) });
+    await platform.createChatRoom(PRODUCT, 'main', buildRoom('main'));
+    await platform.registerChatBot(PRODUCT, { botId: 'helper', name: 'Helper', icon: '' });
+
+    await expect(platform.chatRoom(PRODUCT, 'main')).resolves.toEqual({
+      tag: 'Hosted',
+      value: { config: { productSource: false, reactionDetails: false } },
+    });
+    await expect(platform.chatRoom(PRODUCT, 'helper')).resolves.toEqual({ tag: 'Bot' });
+    await expect(platform.chatRoom(OTHER, 'main')).resolves.toEqual({ tag: 'Unknown' });
+    await expect(platform.chatRoom(OTHER, 'helper')).resolves.toEqual({ tag: 'Unknown' });
+  });
+
+  it('does not replace a hosted room with an unsupported configuration', async () => {
+    const repo = createMemoryChatRepo();
+    const platform = createChatPlatform({ chat: createChatStore({ repo, connections: createChatConnections() }) });
+    await platform.createChatRoom(PRODUCT, 'main', buildRoom('main'));
+
+    const request = buildRoom('renamed');
+    request.config.productSource = true;
+    await expect(platform.createChatRoom(PRODUCT, 'main', request)).rejects.toThrow('configuration');
+    expect(repo.rooms).toMatchObject([{ roomId: 'main', name: 'main' }]);
+  });
+
+  it('does not create a room over a bot registered by the product', async () => {
+    const repo = createMemoryChatRepo();
+    const platform = createChatPlatform({ chat: createChatStore({ repo, connections: createChatConnections() }) });
+    await platform.registerChatBot(PRODUCT, { botId: 'helper', name: 'Helper', icon: '' });
+
+    await expect(platform.createChatRoom(PRODUCT, 'helper', buildRoom('helper'))).rejects.toThrow(
+      'does not host the chat room',
+    );
+    expect(repo.rooms).toEqual([]);
+  });
+
+  it('creates a room even if its optional icon cannot be loaded', async () => {
+    const repo = createMemoryChatRepo();
+    const platform = createChatPlatform({ chat: createChatStore({ repo, connections: createChatConnections() }) });
+
+    await expect(
+      platform.createChatRoom(PRODUCT, 'main', { ...buildRoom('main'), icon: { tag: 'Archive', value: 'icon.png' } }),
+    ).resolves.toBe('New');
+    expect(repo.rooms).toMatchObject([{ roomId: 'main', icon: '' }]);
+  });
+
   it('As a product developer, I set the footer of my room and it is stored on the room', async () => {
     // Given
     const repo = createMemoryChatRepo();
@@ -185,7 +232,6 @@ function buildRoom(source: string): HostChatCreateRoomRequest {
   return {
     roomIdSource: source,
     name: source,
-    icon: '',
-    config: { productSource: false, reactionDetails: false, reportSeen: false },
+    config: { productSource: false, reactionDetails: false },
   };
 }

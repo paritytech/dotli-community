@@ -14,7 +14,11 @@ export interface RawCallbacks {
     postChatMessage?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
     setChatRoomFooter?(product: Uint8Array, request: Uint8Array): Promise<void>;
     subscribeChatRooms?(product: Uint8Array, sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
-    contacts?(lookup: Uint8Array): Promise<Uint8Array>;
+    chatRoom?(product: Uint8Array, roomId: string): Promise<Uint8Array>;
+    setChatRoomMetadata?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
+    setChatRoomPreview?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
+    deleteChatRoom?(product: Uint8Array, request: Uint8Array): Promise<Uint8Array>;
+    updateChatFeed?(product: Uint8Array, request: Uint8Array, persist: boolean): Promise<Uint8Array>;
     pickContact?(product: Uint8Array): Promise<Uint8Array>;
     contactUsernames?(product: Uint8Array): Promise<Uint8Array>;
     readCoreStorage(key: Uint8Array): Promise<Uint8Array | null | undefined>;
@@ -22,7 +26,7 @@ export interface RawCallbacks {
     clearCoreStorage(key: Uint8Array): Promise<void>;
     transactionExtensionVersions(): Promise<Uint8Array>;
     featureSupported(request: Uint8Array): Promise<Uint8Array>;
-    scheduleGameReminder?(product: Uint8Array, startsAt: bigint): Promise<void>;
+    scheduleGameReminder?(product: Uint8Array, startsAt: bigint): Promise<Uint8Array>;
     cancelGameReminder?(product: Uint8Array): Promise<void>;
     subscribeLocale(sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
     localizeTimestamps(request: Uint8Array): Promise<Uint8Array>;
@@ -35,8 +39,6 @@ export interface RawCallbacks {
     subscribePocketCards?(product: Uint8Array, sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
     removePocketCard?(product: Uint8Array, request: Uint8Array): Promise<void>;
     lookupPreimage(key: Uint8Array, sendItem: (item?: Uint8Array) => void, sendError: (error: GenericError) => void): (() => void) | void;
-    beginOperation(product: Uint8Array, label: string): Promise<Uint8Array>;
-    endOperation(product: Uint8Array, id: number): Promise<void>;
     read(key: string): Promise<Uint8Array | null | undefined>;
     write(key: string, value: Uint8Array): Promise<void>;
     clear(key: string): Promise<void>;

@@ -278,7 +278,7 @@ A deployment enables one or more of these networks.
 | `net`           | TLD       | Asset Hub genesis (`chain`)                                          |
 | --------------- | --------- | -------------------------------------------------------------------- |
 | `paseo-next-v2` | `paseo`   | `0x4349b00e54897e21196fd331015fc5be0f14e118beb0375ed2bb1793737bb57a` |
-| `previewnet`    | `testnet` | `0xf7d88e2e343e911c9a5c1a7e6ed53d06ef4cd73276fc3afff87062a1f6f90514` |
+| `previewnet`    | `testnet` | `0x413886e711b79dd1bb8d8fdf0b5988670c63ac10fc7a91d52314c89003bed8e0` |
 | `pcf-devnet`    | `dot`     | `0xd6eec26135305a8ad257a20d003357284c8aa03d0bdb2b357ab0a22371e11ef2` |
 
 ## Messages

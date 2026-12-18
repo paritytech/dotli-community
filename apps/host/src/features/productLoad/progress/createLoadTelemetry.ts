@@ -8,7 +8,6 @@ import { getNetwork, hasLightClient, withActiveTld, type Backend } from '@dotli/
 import { createReporter, defineCount, m, type SpanHandle } from '@dotli/metrics';
 import { getProtocolClient, type ProtocolClient } from '@dotli/protocol';
 import type { ResolvePhase } from '@dotli/resolver';
-import { isLoadedOutcome } from '@dotli/sandbox-wire';
 import {
   createRandomId,
   createStateMachine,
@@ -367,16 +366,31 @@ export function createLoadTelemetry({
       },
       content: {
         failed: fail,
-        contentSettled({ traced: { trace } }, { report: { outcome, failedStep } }) {
+        contentSettled({ traced: { trace } }, { report }) {
           // The content fetch outlives the handoff, so each of its outcomes is heard, while the trace keeps the first.
-          if (isLoadedOutcome(outcome)) {
-            contentReport.log.event('Content loaded');
-            endJourney();
-            trace.finish('rendered');
-            return;
+          switch (report.outcome) {
+            case 'loaded':
+              contentReport.log.event('Content loaded');
+              endJourney();
+              trace.finish('rendered');
+              return;
+            case 'failed': {
+              const failedStep = report.failedStep ?? undefined;
+              // A sandbox on an older release sends no reason, so each of its failures is a content error.
+              switch (report.failedReason) {
+                case 'unsupported_browser':
+                  contentReport.log.event('Content unsupported by the browser', {
+                    failed_step: failedStep ?? 'unknown',
+                  });
+                  trace.finish('unsupported', { failedStep });
+                  return;
+                case null:
+                  contentReport.log.event('Content failed', { failed_step: failedStep ?? 'unknown' });
+                  trace.finish('content_error', { failedStep });
+                  return;
+              }
+            }
           }
-          contentReport.log.event('Content failed', { failed_step: failedStep ?? 'unknown' });
-          trace.finish('content_error', { failedStep });
         },
       },
       ended: null,

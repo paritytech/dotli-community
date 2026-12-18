@@ -74,6 +74,29 @@ describe('core storage', () => {
     expect(afterClear).toBeUndefined();
   });
 
+  it.each(['SessionTimes', 'PendingSessionRotation'] as const)(
+    'shares %s across persistent cores without letting a stale or in-memory core erase it',
+    async tag => {
+      const first = coreStorage.createAdapters();
+      const second = createWindowCoreStorage(presence).createAdapters();
+      const detached = coreStorage.createAdapters({ sessionInMemory: true });
+      const key = { tag };
+      const original = new Uint8Array([1]);
+      const replacement = new Uint8Array([2]);
+      await first.writeCoreStorage(key, original);
+      await expect(second.readCoreStorage(key)).resolves.toEqual(original);
+      await expect(detached.readCoreStorage(key)).resolves.toBeUndefined();
+
+      await second.writeCoreStorage(key, replacement);
+      await first.clearCoreStorage(key);
+      await detached.writeCoreStorage(key, original);
+      await detached.clearCoreStorage(key);
+      await expect(second.readCoreStorage(key)).resolves.toEqual(replacement);
+      await second.clearCoreStorage(key);
+      await expect(first.readCoreStorage(key)).resolves.toBeUndefined();
+    },
+  );
+
   it('As a dotli integrator, I read a corrupt shared auth session and get a cache miss', async () => {
     // Given
     const storage = coreStorage.createAdapters();

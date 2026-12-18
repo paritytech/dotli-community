@@ -248,4 +248,4 @@ writeFileSync(env.LOCK, `${text}\n`);
 '
 
 printf 'Vendored %s and %s from %s\n' "$(basename "$truapi_pack")" "$(basename "$host_pack")" "$revision"
-printf 'Run `npx npm@12.2.0 install --allow-remote=root` if their dependencies changed, then review `git diff vendor`.\n'
+printf 'Run `npm install --package-lock-only` with the project’s pinned npm if their dependencies changed, then review `git diff vendor`.\n'

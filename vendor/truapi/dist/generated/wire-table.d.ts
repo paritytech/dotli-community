@@ -393,6 +393,31 @@ export declare const SIGNING_SIGN_RAW_UNWATERMARKED_DEPRECATED_WITH_LEGACY_ACCOU
     readonly method: 7;
     readonly kind: "request";
 };
+export declare const SIGNING_CREATE_AND_SUBMIT_TRANSACTION: {
+    readonly trait: 13;
+    readonly method: 8;
+    readonly kind: "request";
+};
+export declare const SIGNING_SUBMIT_TRANSACTION: {
+    readonly trait: 13;
+    readonly method: 9;
+    readonly kind: "request";
+};
+export declare const SIGNING_QUERY_GROUP: {
+    readonly trait: 13;
+    readonly method: 10;
+    readonly kind: "request";
+};
+export declare const SIGNING_OBSERVE_GROUP: {
+    readonly trait: 13;
+    readonly method: 11;
+    readonly kind: "subscription";
+};
+export declare const SIGNING_LIST_GROUPS: {
+    readonly trait: 13;
+    readonly method: 12;
+    readonly kind: "request";
+};
 export declare const STATEMENT_STORE_SUBSCRIBE: {
     readonly trait: 14;
     readonly method: 0;
@@ -453,16 +478,6 @@ export declare const POCKET_REMOVE_CARD: {
     readonly method: 1;
     readonly kind: "request";
 };
-export declare const WORKER_BEGIN_OPERATION: {
-    readonly trait: 19;
-    readonly method: 0;
-    readonly kind: "request";
-};
-export declare const WORKER_END_OPERATION: {
-    readonly trait: 19;
-    readonly method: 1;
-    readonly kind: "request";
-};
 export declare const CONTACTS_PICK: {
     readonly trait: 20;
     readonly method: 0;
@@ -493,12 +508,12 @@ export declare const FUNDING_STATUS_SUBSCRIBE: {
     readonly method: 1;
     readonly kind: "subscription";
 };
-export declare const EXPANDED_CARD_SET_FACE_SHOWN: {
+export declare const EXPANDED_CARD_SET_CARD_COVERED: {
     readonly trait: 23;
     readonly method: 0;
     readonly kind: "request";
 };
-export declare const EXPANDED_CARD_SET_BACK_SHOWN: {
+export declare const EXPANDED_CARD_TURN_CARD: {
     readonly trait: 23;
     readonly method: 1;
     readonly kind: "request";
@@ -622,4 +637,19 @@ export declare const NFT_PURSE_LIST_CHEQUES: {
     readonly trait: 26;
     readonly method: 15;
     readonly kind: "request";
+};
+export declare const HONOUR_VOTE: {
+    readonly trait: 27;
+    readonly method: 0;
+    readonly kind: "request";
+};
+export declare const HONOUR_CLEAR: {
+    readonly trait: 27;
+    readonly method: 1;
+    readonly kind: "request";
+};
+export declare const HONOUR_STATUS_SUBSCRIBE: {
+    readonly trait: 27;
+    readonly method: 2;
+    readonly kind: "subscription";
 };

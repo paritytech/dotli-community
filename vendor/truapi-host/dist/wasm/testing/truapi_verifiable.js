@@ -83,6 +83,43 @@ export function prove(entropy, domain, member, members, context, message) {
 }
 
 /**
+ * One proof that `member` belongs to the ring `members` of the ring domain
+ * of size `domain`, in every context of `contexts` (32-byte contexts,
+ * concatenated) and over `message`, with the member's alias in each context
+ * in their order: `Result<(Vec<u8>, Vec<[u8; 32]>), String>`.
+ * @param {Uint8Array} entropy
+ * @param {number} domain
+ * @param {Uint8Array} member
+ * @param {Uint8Array} members
+ * @param {Uint8Array} contexts
+ * @param {Uint8Array} message
+ * @returns {Uint8Array}
+ */
+export function prove_multi_context(entropy, domain, member, members, contexts, message) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passArray8ToWasm0(entropy, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(member, wasm.__wbindgen_export2);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray8ToWasm0(members, wasm.__wbindgen_export2);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArray8ToWasm0(contexts, wasm.__wbindgen_export2);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArray8ToWasm0(message, wasm.__wbindgen_export2);
+        const len4 = WASM_VECTOR_LEN;
+        wasm.prove_multi_context(retptr, ptr0, len0, domain, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var v6 = getArrayU8FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export3(r0, r1 * 1, 1);
+        return v6;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * A signature over `message`: `Result<Vec<u8>, String>`.
  * @param {Uint8Array} entropy
  * @param {Uint8Array} message

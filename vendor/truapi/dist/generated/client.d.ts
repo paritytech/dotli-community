@@ -6,9 +6,9 @@ import type { CallOptions, HostInitiatedSubscriptionHandler, HostInitiatedReques
 import * as T from './types.js';
 export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
-export declare const TRUAPI_VERSION: 2;
+export declare const TRUAPI_VERSION: 3;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "6a637bda0646c075";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "66cdd0ce2d17f033";
 /** Account lookup, aliasing, and proof generation. */
 export declare class AccountClient {
     #private;
@@ -100,10 +100,16 @@ export declare class ChatClient {
      * later call names the room with the `roomId` of the answer.
      *
      * `config` declares the parts of the room that the product serves: its
-     * messages (`productSource`), who reacted (`reactionDetails`) and the
-     * reports of what the user saw (`reportSeen`). The host keeps it across
-     * restarts. Each call replaces it, also for a room that exists, so a
-     * product declares its rooms again when it starts.
+     * messages and the reports of what the user saw (`productSource`), and who
+     * reacted (`reactionDetails`). The host keeps it across restarts. Each call
+     * replaces it, also for a room that exists, so a product declares its rooms
+     * again when it starts.
+     *
+     * In version 2 the icon is an image source: inline PNG, JPEG or WebP
+     * bytes, the CID of a Bulletin preimage, or a path in the product's
+     * archive. A URL to fetch is not a source. A version 1 icon keeps its
+     * text rules, and an icon that has no image source, such as an `https` URL,
+     * creates the room without an icon.
      */
     createRoom(request: T.HostChatCreateRoomRequest, options?: CallOptions): ResultAsync<T.HostChatCreateRoomResponse, S.CallErrorValue<T.VersionedHostChatCreateRoomError>>;
     /** Register a chat bot. */
@@ -136,8 +142,10 @@ export declare class ChatClient {
      */
     setRoomFooter(request: T.HostChatSetRoomFooterRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomFooterError>>;
     /**
-     * Replace the name, description and empty-room text of a room, and its
-     * icon when the metadata names one.
+     * Replace the name, description and empty-room text of a room, and keep,
+     * remove or replace its icon. A new icon has the sources of the icon of
+     * `createRoom`. A host that does not serve room metadata answers
+     * `Unsupported`.
      */
     setRoomMetadata(request: T.HostChatSetRoomMetadataRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomMetadataError>>;
     /**
@@ -145,11 +153,14 @@ export declare class ChatClient {
      * the badge, whether the room is pinned, and the newest message and reaction
      * for the preview line, or an activity line that replaces it. In a room the
      * host stores, the preview cannot show a message or a reaction of the user.
+     * An image badge has the sources of the icon of `createRoom`. A
+     * host that does not serve previews answers `Unsupported`.
      */
     setRoomPreview(request: T.HostChatSetRoomPreviewRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatSetRoomPreviewError>>;
     /**
      * Delete a room and all the host keeps for it: messages, configuration
-     * and cache. A delete of a room that does not exist succeeds.
+     * and cache. A delete of a room that does not exist succeeds. A host that
+     * does not serve deletes answers `Unsupported`.
      */
     deleteRoom(request: T.HostChatDeleteRoomRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatDeleteRoomError>>;
     /**
@@ -157,7 +168,9 @@ export declare class ChatClient {
      * edit, a reaction, a status, new content for a message with no edit mark,
      * or a deletion.
      * The host stores the change for a room it stores, and only shows it for a
-     * room the product keeps.
+     * room the product keeps. In a room the host stores, a change cannot name
+     * the user as the author of a message, a quote or a reaction. A host that
+     * does not serve feed updates answers `Unsupported`.
      */
     updateFeed(request: T.HostChatUpdateFeedRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostChatUpdateFeedError>>;
     /**
@@ -257,11 +270,9 @@ export declare class ContactsClient {
      * Resolves with the chosen contact's handle, or with why nothing was
      * chosen. A host that serves no picker answers `Unsupported`.
      *
-     * The handle is not an address and cannot be turned into one. To pay the
-     * person it names, put the handle where the recipient goes in the call and
-     * list it in `contacts` on the transaction payload: the host replaces it
-     * with their account before anything is signed or shown. A handle sent
-     * anywhere else is 32 bytes that resolve to nobody.
+     * The handle is not an address and cannot be turned into one. A call that
+     * carries a handle is signed as given, so a product cannot pay the person
+     * it names through `create_transaction`.
      */
     pick(request: T.HostContactsPickRequest, options?: CallOptions): ResultAsync<T.HostContactsPickResponse, S.CallErrorValue<T.VersionedHostContactsPickError>>;
     /**
@@ -290,15 +301,15 @@ export declare class ExpandedCardClient {
     #private;
     constructor(transport: TrUApiTransport);
     /**
-     * Cover or uncover the face under the calling Widget.
+     * Cover or uncover the card under the calling Widget.
      *
-     * A covered face stays where it is and its touches go to the Widget;
-     * neither state moves the face or resizes the Widget. Succeeds when the
-     * face is already in that state. Fails with `NotPresented` when the Widget
+     * A covered card stays drawn where it is and touches over it go to the
+     * Widget; neither state moves the card or resizes the Widget. Succeeds when
+     * the card is already in that state. Fails with `NotPresented` when the Widget
      * is not shown under its card, and `UserMoving` while the user moves or
      * turns the card.
      */
-    setFaceShown(request: T.HostExpandedCardSetFaceShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetFaceShownError>>;
+    setCardCovered(request: T.HostExpandedCardSetCardCoveredRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetCardCoveredError>>;
     /**
      * Turn the card under the calling Widget so its back or its front is up.
      *
@@ -307,7 +318,7 @@ export declare class ExpandedCardClient {
      * or turns the card, `NoBack` when the card has no back to show
      * right now, and `Unsupported` on a host that cannot turn cards.
      */
-    setBackShown(request: T.HostExpandedCardSetBackShownRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardSetBackShownError>>;
+    turnCard(request: T.HostExpandedCardTurnCardRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostExpandedCardTurnCardError>>;
 }
 /**
  * Move value into or out of the user's balance and watch it to completion.
@@ -345,10 +356,16 @@ export declare class GameClient {
      * Replaces the reminder this product already holds. Served only to the
      * game product: any other product, or a host that cannot hold reminders,
      * gets `Unsupported`. A `startsAt` that is not in the future fails with
-     * `StartsInPast`, and a reminder the host cannot hold fails as a host
-     * failure carrying its reason.
+     * `StartsInPast`.
+     *
+     * The host asks the OS for what delivers the reminder on that device and
+     * for the calendar, and adds the game to the calendar whatever the lead
+     * time. A refusal of either, or any other reminder the host cannot hold,
+     * fails as a host failure carrying its reason, and the host drops the
+     * reminder the product held. The answer lists what the OS said about each
+     * permission.
      */
-    remindNextGame(request: T.HostRemindNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostRemindNextGameError>>;
+    remindNextGame(request: T.HostRemindNextGameRequest, options?: CallOptions): ResultAsync<T.HostRemindNextGameResponse, S.CallErrorValue<T.VersionedHostRemindNextGameError>>;
     /** Drop the reminder. Safe to call whether one is held or not. */
     cancelNextGame(request: T.HostCancelNextGameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostCancelNextGameError>>;
 }
@@ -403,7 +420,9 @@ export declare class FundingProviderClient {
     };
     /**
      * Hear whether the user accepted the provider's cancel offer. On
-     * `Accepted` the provider returns the refund and reports `Failed`; on
+     * `Accepted` the provider returns the refund: it reports `Refunding` on
+     * an outbound session, and ends an inbound one with
+     * `Failed { Refunded }`, the only failure the host takes there. On
      * `Declined` it carries on. The worker answers once it has the
      * decision.
      */
@@ -440,6 +459,51 @@ export declare class FundingProviderClient {
      * open does nothing.
      */
     closeFrame(request: T.HostFundingCloseFrameRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostFundingCloseFrameError>>;
+}
+/**
+ * Honour votes: one public score per subject that every product reads.
+ *
+ * The host casts and clears votes with the personhood key after the user
+ * confirms them on a sheet. The product receives only the status, never a
+ * proof or an alias. A paired host forwards the calls to the device with the
+ * personhood key. On a host without Honour on its People chain, `vote` and
+ * `clear` answer `Unsupported` and `statusSubscribe` reports `None`. A
+ * device with the key but without the durable engine answers `Unsupported`
+ * to all three, also when a paired host forwards them.
+ */
+export declare class HonourClient {
+    #private;
+    constructor(transport: TrUApiTransport);
+    /**
+     * Shows the user a sheet for a vote on a subject, and submits the vote
+     * once they confirm.
+     *
+     * Returns once the host registers the vote with its durable engine, which
+     * submits it. `statusSubscribe` follows it. A cancel stops the call only
+     * until the user confirms: after that the host still submits the vote,
+     * and `statusSubscribe` reports it.
+     */
+    vote(request: T.HostHonourVoteRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostHonourVoteError>>;
+    /**
+     * Shows the user a sheet to withdraw their vote on a subject, and submits
+     * the clear once they confirm.
+     *
+     * Returns once the host registers the clear with its durable engine.
+     * `statusSubscribe` follows it. As with `vote`, a cancel after the user
+     * confirms does not stop the clear.
+     */
+    clear(request: T.HostHonourClearRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostHonourClearError>>;
+    /**
+     * Follow the latest vote or clear by this product on a subject, started
+     * on the device with the personhood key or on any host paired with it.
+     *
+     * Emits the current status first, so a caller that reloads re-attaches,
+     * then each change. Ends after `None`, `Done` or `Failed`, which change
+     * only with a new vote or clear.
+     */
+    statusSubscribe({ request }: {
+        request: T.HostHonourStatusSubscribeRequest;
+    }): ObservableLike<T.HostHonourStatusSubscribeItem, S.CallErrorValue<T.VersionedHostHonourStatusSubscribeError>>;
 }
 /** Local key/value storage scoped to the calling product. */
 export declare class LocalStorageClient {
@@ -796,16 +860,7 @@ export declare class SigningClient {
      * V5 general transaction. Version 0 builds V5 when it includes
      * `VerifyMultiSignature`, and a signed V4 transaction otherwise.
      *
-     * `contacts` lists the contact handles `callData` names, and the host
-     * replaces each with the account it resolves to before the call is shown
-     * or signed. A declared handle the call does not contain, or one no
-     * contact matches, refuses the whole call as `UnknownContact` rather than
-     * signing something that names somebody else. A call paying nobody from
-     * the picker leaves it empty. Deprecated for contacts: the returned
-     * transaction carries the account each declared handle resolves to, so a
-     * product learns the account of every contact it pays, and products that
-     * pay the same contact can link it. Contact payments will move to a call
-     * where the host submits the transaction and returns only its outcome.
+     * The host signs `callData` exactly as given.
      *
      * Fails as `ChainUnavailable` when the chain stays unreachable, such as
      * during a halt. Nothing was signed, so the call can be retried. Bound the
@@ -864,6 +919,62 @@ export declare class SigningClient {
      * @deprecated Temporary unwatermarked signing; migrate to watermarked signing when the runtime supports it. This API will be removed. See <https://github.com/paritytech/trinity-user-agents/issues/612>
      */
     signRawUnwatermarkedDeprecatedWithLegacyAccount(request: T.HostSignRawWithLegacyAccountRequest, options?: CallOptions): ResultAsync<T.HostSignPayloadResponse, S.CallErrorValue<T.VersionedHostSignRawWithLegacyAccountError>>;
+    /**
+     * Hand the host a call for `origin`, under the caller's group and key.
+     *
+     * The host decodes `callData` against the metadata of the chain
+     * `genesisHash` names and asks the user to confirm the call unless
+     * `origin` is one of the caller's own accounts. It then registers the
+     * call and answers `Ok` before it broadcasts anything. From then on it
+     * builds, signs and broadcasts every attempt, retries the failures
+     * `retryRules` names, and tracks the call across restarts. Read its
+     * progress with `queryGroup` or `observeGroup`.
+     *
+     * The checks run in this order, and the first failure decides the
+     * error: a signed-in user who may use `origin`, a chain the host takes
+     * calls on, an unused group and key, fewer than 16 live transactions, a
+     * call that decodes, then a name and retry rules that fit. Only a
+     * signing host outside the browser serves the call. Other hosts answer
+     * `Unsupported`.
+     */
+    createAndSubmitTransaction(request: T.HostCreateAndSubmitTransactionRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostCreateAndSubmitTransactionError>>;
+    /**
+     * Hand the host a transaction the caller signed, under the caller's group
+     * and key.
+     *
+     * The host broadcasts the transaction and tracks it across restarts to a
+     * verdict. It never retries it and never prompts. The transaction must be
+     * mortal. The checks run in this order: a signed-in user, a chain the
+     * host takes transactions on, an unused group and key, fewer than 16
+     * live transactions, bytes that decode as one transaction of the chain, a
+     * mortal era, then a name that fits. Only a signing host outside the
+     * browser serves the call. Other hosts answer `Unsupported`.
+     */
+    submitTransaction(request: T.HostSubmitTransactionRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostSubmitTransactionError>>;
+    /**
+     * Read where every transaction of one of the caller's groups stands, in
+     * registration order.
+     *
+     * A group exists once the caller registered a transaction in it, and a
+     * caller reads only its own groups. A success the host finds after a
+     * restart shows only once its block is finalized.
+     */
+    queryGroup(request: T.HostDurableGroupRequest, options?: CallOptions): ResultAsync<T.DurableGroup, S.CallErrorValue<T.VersionedHostDurableGroupError>>;
+    /**
+     * Emit `queryGroup` for one of the caller's groups, and again after
+     * every change.
+     *
+     * An error ends the subscription, such as `GroupNotFound` before the
+     * first item.
+     */
+    observeGroup({ request }: {
+        request: T.HostDurableGroupRequest;
+    }): ObservableLike<T.DurableGroup, S.CallErrorValue<T.VersionedHostDurableGroupError>>;
+    /**
+     * List the caller's groups, in the order of each group's first
+     * transaction.
+     */
+    listGroups(request: T.HostListDurableGroupsRequest, options?: CallOptions): ResultAsync<Array<string>, S.CallErrorValue<T.VersionedHostDurableListError>>;
 }
 /** Statement store methods. */
 export declare class StatementStoreClient {
@@ -891,8 +1002,18 @@ export declare class StatementStoreClient {
      * Submit a signed statement to the network. The request body is the
      * [`SignedStatement`](crate::v01::SignedStatement) directly (no wrapping
      * struct), matching upstream `triangle-js-sdks`.
+     *
+     * The answer says how far the statement got. `Stored` means a Statement
+     * Store node accepted it. `Broadcast` means the host, on a light client,
+     * handed it to the network and no store confirmed holding it: a store can
+     * still drop it, for instance when the signer's account is full, and the
+     * product is not told.
+     *
+     * With either answer the product's own subscriptions show the statement
+     * before a store serves it, until the statement expires. Another product
+     * receives it only from a store.
      */
-    submit(request: T.SignedStatement, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedRemoteStatementStoreSubmitError>>;
+    submit(request: T.SignedStatement, options?: CallOptions): ResultAsync<T.RemoteStatementStoreSubmitResponse, S.CallErrorValue<T.VersionedRemoteStatementStoreSubmitError>>;
 }
 /**
  * General-purpose TrUAPI methods for handshake, feature detection,
@@ -914,6 +1035,10 @@ export declare class SystemClient {
      * (`mailto:`, `tel:`, `polkadot:`, `polkadotapp:`) consume no grant. The grant is
      * per host and shared with outbound data access to that host, so approving
      * one covers the other.
+     *
+     * `polkadotapp://settings/notifications` opens the notification settings the
+     * operating system keeps for the host application, with no prompt. A host
+     * without such a page can answer `Ok` and open nothing.
      */
     navigateTo(request: T.HostNavigateToRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostNavigateToError>>;
     /**
@@ -935,23 +1060,6 @@ export declare class ThemeClient {
     /** Subscribe to host theme changes. */
     subscribe(): ObservableLike<T.HostThemeSubscribeItem, S.CallErrorValue<T.VersionedHostThemeSubscribeError>>;
 }
-/**
- * Worker background-operation APIs.
- *
- * The host keeps a product's worker running while it holds at least one open
- * operation, which is how a worker outlives the surface that started it.
- */
-export declare class WorkerClient {
-    #private;
-    constructor(transport: TrUApiTransport);
-    /** Begin a pending operation. */
-    beginOperation(request: T.HostWorkerBeginOperationRequest, options?: CallOptions): ResultAsync<T.HostWorkerBeginOperationResponse, S.CallErrorValue<T.VersionedHostWorkerBeginOperationError>>;
-    /**
-     * End a pending operation. Idempotent: an unknown or already-ended id
-     * succeeds, so a retry after an ambiguous failure is safe.
-     */
-    endOperation(request: T.HostWorkerEndOperationRequest, options?: CallOptions): ResultAsync<undefined, S.CallErrorValue<T.VersionedHostWorkerEndOperationError>>;
-}
 export interface TrUApiClient {
     readonly account: AccountClient;
     readonly chain: ChainClient;
@@ -963,6 +1071,7 @@ export interface TrUApiClient {
     readonly funding: FundingClient;
     readonly game: GameClient;
     readonly fundingProvider: FundingProviderClient;
+    readonly honour: HonourClient;
     readonly localStorage: LocalStorageClient;
     readonly locale: LocaleClient;
     readonly nftPurse: NftPurseClient;
@@ -978,7 +1087,6 @@ export interface TrUApiClient {
     readonly statementStore: StatementStoreClient;
     readonly system: SystemClient;
     readonly theme: ThemeClient;
-    readonly worker: WorkerClient;
 }
 export type Client = TrUApiClient;
 /** Creates the generated client facade by binding each service namespace to the

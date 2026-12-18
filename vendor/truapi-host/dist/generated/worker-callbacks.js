@@ -10,7 +10,11 @@ export const CALLBACK_NAMES = [
     "registerChatBot",
     "postChatMessage",
     "setChatRoomFooter",
-    "contacts",
+    "chatRoom",
+    "setChatRoomMetadata",
+    "setChatRoomPreview",
+    "deleteChatRoom",
+    "updateChatFeed",
     "pickContact",
     "contactUsernames",
     "readCoreStorage",
@@ -28,8 +32,6 @@ export const CALLBACK_NAMES = [
     "devicePermission",
     "remotePermission",
     "removePocketCard",
-    "beginOperation",
-    "endOperation",
     "read",
     "write",
     "clear",
@@ -60,8 +62,6 @@ function rawCallbacks(bridge) {
         cancelNotification: (id) => bridge.callbackRequest("cancelNotification", [id]),
         devicePermission: (product, request) => bridge.callbackRequest("devicePermission", [product, request]),
         remotePermission: (product, request) => bridge.callbackRequest("remotePermission", [product, request]),
-        beginOperation: (product, label) => bridge.callbackRequest("beginOperation", [product, label]),
-        endOperation: (product, id) => bridge.callbackRequest("endOperation", [product, id]),
         read: (key) => bridge.callbackRequest("read", [key]),
         write: (key, value) => bridge.callbackRequest("write", [key, value]),
         clear: (key) => bridge.callbackRequest("clear", [key]),
@@ -85,11 +85,15 @@ function chatRawCallbacks(bridge) {
         postChatMessage: (product, request) => bridge.callbackRequest("postChatMessage", [product, request]),
         setChatRoomFooter: (product, request) => bridge.callbackRequest("setChatRoomFooter", [product, request]),
         subscribeChatRooms: (product, sendItem, sendError) => bridge.startSubscription("subscribeChatRooms", product, sendItem, sendError),
+        chatRoom: (product, roomId) => bridge.callbackRequest("chatRoom", [product, roomId]),
+        setChatRoomMetadata: (product, request) => bridge.callbackRequest("setChatRoomMetadata", [product, request]),
+        setChatRoomPreview: (product, request) => bridge.callbackRequest("setChatRoomPreview", [product, request]),
+        deleteChatRoom: (product, request) => bridge.callbackRequest("deleteChatRoom", [product, request]),
+        updateChatFeed: (product, request, persist) => bridge.callbackRequest("updateChatFeed", [product, request, persist]),
     };
 }
 function contactsRawCallbacks(bridge) {
     return {
-        contacts: (lookup) => bridge.callbackRequest("contacts", [lookup]),
         pickContact: (product) => bridge.callbackRequest("pickContact", [product]),
         contactUsernames: (product) => bridge.callbackRequest("contactUsernames", [product]),
     };

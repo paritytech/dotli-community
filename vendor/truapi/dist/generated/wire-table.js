@@ -404,6 +404,31 @@ export const SIGNING_SIGN_RAW_UNWATERMARKED_DEPRECATED_WITH_LEGACY_ACCOUNT = {
     method: 7,
     kind: "request",
 };
+export const SIGNING_CREATE_AND_SUBMIT_TRANSACTION = {
+    trait: 13,
+    method: 8,
+    kind: "request",
+};
+export const SIGNING_SUBMIT_TRANSACTION = {
+    trait: 13,
+    method: 9,
+    kind: "request",
+};
+export const SIGNING_QUERY_GROUP = {
+    trait: 13,
+    method: 10,
+    kind: "request",
+};
+export const SIGNING_OBSERVE_GROUP = {
+    trait: 13,
+    method: 11,
+    kind: "subscription",
+};
+export const SIGNING_LIST_GROUPS = {
+    trait: 13,
+    method: 12,
+    kind: "request",
+};
 export const STATEMENT_STORE_SUBSCRIBE = {
     trait: 14,
     method: 0,
@@ -464,16 +489,6 @@ export const POCKET_REMOVE_CARD = {
     method: 1,
     kind: "request",
 };
-export const WORKER_BEGIN_OPERATION = {
-    trait: 19,
-    method: 0,
-    kind: "request",
-};
-export const WORKER_END_OPERATION = {
-    trait: 19,
-    method: 1,
-    kind: "request",
-};
 export const CONTACTS_PICK = {
     trait: 20,
     method: 0,
@@ -504,12 +519,12 @@ export const FUNDING_STATUS_SUBSCRIBE = {
     method: 1,
     kind: "subscription",
 };
-export const EXPANDED_CARD_SET_FACE_SHOWN = {
+export const EXPANDED_CARD_SET_CARD_COVERED = {
     trait: 23,
     method: 0,
     kind: "request",
 };
-export const EXPANDED_CARD_SET_BACK_SHOWN = {
+export const EXPANDED_CARD_TURN_CARD = {
     trait: 23,
     method: 1,
     kind: "request",
@@ -633,4 +648,19 @@ export const NFT_PURSE_LIST_CHEQUES = {
     trait: 26,
     method: 15,
     kind: "request",
+};
+export const HONOUR_VOTE = {
+    trait: 27,
+    method: 0,
+    kind: "request",
+};
+export const HONOUR_CLEAR = {
+    trait: 27,
+    method: 1,
+    kind: "request",
+};
+export const HONOUR_STATUS_SUBSCRIBE = {
+    trait: 27,
+    method: 2,
+    kind: "subscription",
 };

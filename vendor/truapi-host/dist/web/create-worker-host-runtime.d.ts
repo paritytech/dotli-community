@@ -24,11 +24,6 @@ export interface WorkerPairingHostRuntime {
     cancelPairing(): void;
     notifySessionStoreChanged(): void;
     /**
-     * Tell the core the host's contacts changed. Call it whenever a contact is
-     * removed or blocked, so a contact handle the core cached stops resolving.
-     */
-    notifyContactsChanged(): void;
-    /**
      * Restore the session persisted in the core's `AuthSession` slot. Resolves
      * once product frames may use it, so a host can await this at boot before
      * routing. Rejects when the runtime has been disposed or the worker faulted,
@@ -93,20 +88,19 @@ export interface WorkerPairingHostRuntime {
     getSessionChatIdentityKey(): Promise<Uint8Array | undefined>;
     getDeviceStatementKey(): Promise<Uint8Array | undefined>;
     getDeviceEncryptionKey(): Promise<Uint8Array | undefined>;
-    /** Validate and normalize a product identifier through the Rust core. */
+    /**
+     * The id the host's stack serves the product `value` names under, worked out
+     * by the Rust core. `value` is a name as a person or a configuration writes
+     * it: it is normalized, and on a stack whose TLD is not `dot` a name under
+     * `dot` comes back under the stack's TLD. Pass the answer wherever the
+     * runtime takes a product id. Rejects for a name the stack does not serve.
+     */
     parseProductId(value: string): Promise<ProductId>;
     getProductSubtreePublicKey(productId: ProductId, timeoutMs?: number): Promise<Uint8Array | undefined>;
-    /**
-     * Take one reference on a product's worker for a modality holder that is on
-     * screen or in flight. Pair every call with one
-     * {@link WorkerPairingHostRuntime.releaseWorker}. The core counts; the
-     * resulting level reaches
-     * {@link WorkerPairingHostRuntime.subscribeWorkerDemand} listeners, and the
-     * host runs and stops the worker executable itself.
-     */
-    acquireWorker(productId: ProductId): void;
-    /** Release one reference. Releasing with none held is a no-op. */
-    releaseWorker(productId: ProductId): void;
+    /** Hold one reference until this consumer releases it. Repeated release is safe. */
+    claimWorker(productId: ProductId): {
+        release(): void;
+    };
     /**
      * Observe which product workers the host should run. The listener first
      * receives `wanted: true` for every product wanted right now, then each
@@ -190,11 +184,6 @@ interface CreateWebWorkerHostRuntimeOptions {
      * `wasm-signing-host`.
      */
     role?: HostRole;
-    /**
-     * How long `dispose()` waits for open `worker.beginOperation` holds before
-     * tearing down anyway. Defaults to 30s.
-     */
-    operationGraceMs?: number;
 }
 export interface CreateWebWorkerPairingHostRuntimeOptions extends CreateWebWorkerHostRuntimeOptions {
     hostConfig: WebWorkerHostConfig;

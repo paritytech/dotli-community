@@ -78,13 +78,12 @@ export type MainToWorker = {
 } | {
     kind: "notifySessionStoreChanged";
 } | {
-    kind: "notifyContactsChanged";
-} | {
-    kind: "acquireWorker";
+    kind: "claimWorker";
+    claimId: number;
     productId: ProductId;
 } | {
     kind: "releaseWorker";
-    productId: ProductId;
+    claimId: number;
 } | {
     kind: "activateStoredSession";
     requestId: number;

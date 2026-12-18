@@ -14,6 +14,12 @@ const report = createReporter({ flow: 'storage' });
  */
 const pendingResetReadMetric = defineCount<'error'>('pending_reset.read');
 
+/**
+ * A protocol purge that could not be stored before a reload. Tagged `outcome` and `reason` (what asked for the purge),
+ * as the reload then comes up on the chain database it had.
+ */
+const pendingResetScheduleMetric = defineCount<'error'>('pending_reset.schedule');
+
 export type PendingResetTarget = 'protocol' | 'sandbox';
 
 export type ResetStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -73,6 +79,24 @@ export const pendingResets = createPendingResets({
     report.expected(error, { step: 'pending_reset', metric: pendingResetReadMetric });
   },
 });
+
+/**
+ * Asks the page's next load to purge the protocol's state first, for `reason`: the failure screen's reload, or the
+ * page's own retry of a short-lived failure. A tab that cannot store the ask is reported.
+ */
+export function resetProtocolOnReload(reason: 'failure_screen' | 'auto_retry'): void {
+  try {
+    pendingResets.schedule(['protocol']);
+  } catch (error: unknown) {
+    // No session storage, as in a private window, so the reload comes up on the chain database it had.
+    report.expected(error, {
+      step: 'pending_reset',
+      metric: pendingResetScheduleMetric,
+      reason,
+      message: '[dot.li] protocol purge not stored before the reload:',
+    });
+  }
+}
 
 function getResetKey(target: PendingResetTarget): string {
   return `dotli:pending-reset:${target}`;

@@ -22,3 +22,4 @@ export const member = (...args) => module.member(...args);
 export const sign = (...args) => module.sign(...args);
 export const alias = (...args) => module.alias(...args);
 export const prove = (...args) => module.prove(...args);
+export const prove_multi_context = (...args) => module.prove_multi_context(...args);

@@ -41,7 +41,6 @@ function unchangingStream(value) {
 /** Fill in every capability a headless pairing host does not own. */
 export function createHeadlessHostCallbacks(host) {
     const supportedGenesis = new Set(host.servedChains.map((genesisHash) => genesisHash.toLowerCase()));
-    let nextOperationId = 0;
     return {
         coreStorage: host.coreStorage,
         chain: host.chain,
@@ -67,12 +66,6 @@ export function createHeadlessHostCallbacks(host) {
                 throw unsupported("Push notifications");
             },
             async cancelNotification() { },
-        },
-        productOperations: {
-            async beginOperation() {
-                return { id: nextOperationId++ };
-            },
-            async endOperation() { },
         },
         extrinsicVersion: host.extrinsicVersion ?? {
             async transactionExtensionVersions() {

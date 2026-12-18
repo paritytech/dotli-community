@@ -36,6 +36,7 @@ export { hashBlake2b } from './hashBlake2b.js';
 export { fromHex, toHex } from './hex.js';
 export { IdbOpenBlockedError } from './idbOpenBlockedError.js';
 export { isRecord } from './isRecord.js';
+export { parseUrl } from './parseUrl.js';
 export { isShallowEqual } from './isShallowEqual.js';
 export { isStringArray } from './isStringArray.js';
 export { listen } from './listen.js';

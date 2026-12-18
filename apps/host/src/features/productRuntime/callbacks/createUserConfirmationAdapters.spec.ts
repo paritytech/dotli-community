@@ -89,6 +89,28 @@ const DRAIN_REVIEW: UserConfirmationReview = {
   },
 };
 
+const UNSUPPORTED_REVIEWS: UserConfirmationReview[] = [
+  DRAIN_REVIEW,
+  {
+    tag: 'Honour',
+    value: {
+      callingProductId: PRODUCT_ACCOUNT.dotNsIdentifier,
+      subject: { tag: 'Tag', value: 'rust' },
+      action: { tag: 'Vote', value: 'Up' },
+      sheet: { tag: 'Confirm', value: {} },
+    },
+  },
+  {
+    tag: 'Content',
+    value: {
+      requester: { productId: PRODUCT_ACCOUNT.dotNsIdentifier },
+      origin: { tag: 'ProductAccount', value: PRODUCT_ACCOUNT },
+      title: { tag: 'Call', value: { palletName: 'Balances', callName: 'transfer_keep_alive' } },
+      blocks: [{ tag: 'Text', value: 'Transfer' }],
+    },
+  },
+];
+
 let page = createFakePrompts();
 
 afterEach(() => {
@@ -210,7 +232,6 @@ describe('user confirmation modal', () => {
               callData: '0x0500',
               extensions: [],
               txExtVersion: 5,
-              contacts: [],
             },
           },
         },
@@ -503,27 +524,11 @@ describe('user confirmation modal', () => {
     await expect(confirmation).rejects.toThrow('User dismissed identity disclosure dialog');
   });
 
-  it('As a product in the browser, I ask to move NFT purse items and the host refuses with no dialog', async () => {
-    // Given
-    const { confirmUserAction } = createPageAdapters();
+  it.each(UNSUPPORTED_REVIEWS)('refuses unsupported $tag reviews without a dialog or a stored denial', async review => {
+    const { confirmUserAction, confirmPermission } = createPageAdapters();
 
-    // When
-    const confirmation = confirmUserAction(DRAIN_REVIEW);
-
-    // Then
-    await expect(confirmation).resolves.toBe(false);
-    expect(page.listPending()).toEqual([]);
-  });
-
-  it('As a product in the browser, I ask for an NFT purse drain permission and the host refuses it unstored', async () => {
-    // Given
-    const { confirmPermission } = createPageAdapters();
-
-    // When
-    const decision = confirmPermission(DRAIN_REVIEW);
-
-    // Then
-    await expect(decision).rejects.toThrow('This host does not serve the request');
+    await expect(confirmUserAction(review)).resolves.toBe(false);
+    await expect(confirmPermission(review)).rejects.toThrow('This host does not serve the request');
     expect(page.listPending()).toEqual([]);
   });
 
@@ -596,7 +601,10 @@ describe('user confirmation modal', () => {
   });
 
   it('As a user, I review the upload size and allow this upload without approving later uploads', async () => {
-    const decision = createPageAdapters().confirmPermission({ tag: 'PreimageSubmit', value: { size: 2048n } });
+    const decision = createPageAdapters().confirmPermission({
+      tag: 'PreimageSubmit',
+      value: { callingProductId: asProductId('truapi-playground.dot'), size: 2048n },
+    });
     await waitForModal();
 
     expect(getModalFields()).toEqual({ 'Data size': '2 kB' });

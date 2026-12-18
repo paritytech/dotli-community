@@ -5,7 +5,7 @@
 
 import { pageSessionStorage, type SafeStorage } from '@dotli/shared';
 
-export type Continuation = 'reload_button' | 'switch_backend' | 'settings_change' | 'app_update';
+export type Continuation = 'reload_button' | 'switch_backend' | 'settings_change' | 'app_update' | 'auto_retry';
 
 type Params = {
   /** Where the reason is kept. Its reads and writes never throw. */
@@ -19,6 +19,7 @@ const CONTINUATIONS: readonly string[] = [
   'switch_backend',
   'settings_change',
   'app_update',
+  'auto_retry',
 ] satisfies readonly Continuation[];
 
 /** Builds the reload reason over `store`. */

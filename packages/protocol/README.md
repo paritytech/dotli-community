@@ -43,6 +43,7 @@ One entry, `@dotli/protocol`.
 | `ProtocolFrameConfig`, `ProtocolStatus`, `isFrameDown`                         | Frame config and status. Whether the frame is down. |
 | `ProtocolFatalError`, `ProtocolInitFailedError`                                | Frame errors.                                       |
 | `ProtocolPortReleasedError`, `ProtocolVersionMismatchError`                    | Frame errors.                                       |
+| `PROTOCOL_ERRORS`                                                              | The texts of frame failures that host code matches. |
 | `getProtocolOrigin`                                                            | The frame's origin.                                 |
 | `getBackendOfFrameMode`                                                        | The backend a frame URL's mode names.               |
 | `isRemoteChainSupported`, `isRemoteChainConnectable`, `RemoteChainProvider`    | Remote chain checks and connection.                 |

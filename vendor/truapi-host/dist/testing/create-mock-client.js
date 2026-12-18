@@ -34,7 +34,7 @@ export async function createMockClient(options = {}) {
     const glue = (await import(/* @vite-ignore */ wasmUrl));
     await glue.default();
     const { createWasmRawCallbacks } = await import("../generated/host-callbacks-adapter.js");
-    const { productId, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
+    const { productId: requestedProduct, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
     const host = createMockHost({
         servedChains: stackGenesisHashes(hostConfig.testStack),
         ...options.mock,
@@ -46,10 +46,13 @@ export async function createMockClient(options = {}) {
     }, hostConfig);
     const account = resolveAccount(options.account ?? "alice");
     await runtime.activateLocalSession(account.entropy);
+    // A suite names its product as it likes, and the core opens a product only
+    // under an id the test stack serves, so ask for that id first.
+    const productId = runtime.parseProductId(requestedProduct);
     // Both ends in one process, but still over a real MessagePort: the frames
     // crossing here are the same bytes that cross an iframe boundary.
     const channel = new MessageChannel();
-    const core = runtime.productRuntime({ productId }, {
+    const core = runtime.productRuntime({ productId, executionKind: options.executionKind }, {
         emitFrame(frame) {
             channel.port1.postMessage(frame);
         },

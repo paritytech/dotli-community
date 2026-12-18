@@ -5,9 +5,9 @@ import type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Obs
 import * as T from './internal.js';
 export { ResultAsync, SubscriptionError };
 export type { CallOptions, HostInitiatedSubscriptionHandler, ObservableLike, Observer, Result, Subscription, TrUApiTransport };
-export declare const TRUAPI_VERSION: 2;
+export declare const TRUAPI_VERSION: 3;
 export declare const TRUAPI_CODEC_VERSION: 3;
-export declare const TRUAPI_WIRE_SCHEMA_HASH: "6a637bda0646c075";
+export declare const TRUAPI_WIRE_SCHEMA_HASH: "66cdd0ce2d17f033";
 /** Permission request methods. */
 declare class PermissionsClient {
     #private;

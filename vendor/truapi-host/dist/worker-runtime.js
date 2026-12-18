@@ -129,10 +129,7 @@ function buildRawCallbacks(capabilities, coreId) {
             chainConnect,
         }, capabilities),
         /**
-         * Demand on a product's worker crossed zero. Every transition arrives
-         * here in ledger order, whether this thread asked for it through
-         * `acquireWorker`/`releaseWorker` or the core took the reference itself
-         * for an open render.
+         * Deliver worker demand changes in the order the Rust ledger reports them.
          */
         requestWorkerTransition(productId, transition) {
             postToMain({
@@ -170,6 +167,7 @@ let host = null;
 /** Set while `init` builds the runtime. */
 let initializing = false;
 const cores = new Map();
+const workerClaims = new Map();
 // Outstanding receiveFrame calls per core. wasm-bindgen holds a borrow of the
 // core for the whole duration of an async method, so `free()` throws while one
 // is in flight. `disposeCore` aborts these then awaits them before freeing.
@@ -330,13 +328,13 @@ ctx.addEventListener("message", (ev) => {
             break;
         case "parseProductId":
             try {
-                if (!wasm)
+                if (!host)
                     throw new Error("runtime is not ready");
                 postToMain({
                     kind: "parseProductIdResponse",
                     requestId: msg.requestId,
                     ok: true,
-                    value: wasm.parseProductId(msg.value),
+                    value: host.runtime.parseProductId(msg.value),
                 });
             }
             catch (error) {
@@ -356,14 +354,15 @@ ctx.addEventListener("message", (ev) => {
             if (host?.role === "pairing")
                 host.runtime.notifySessionStoreChanged();
             break;
-        case "notifyContactsChanged":
-            host?.runtime.notifyContactsChanged();
+        case "claimWorker": {
+            const claim = host?.runtime.claimWorker(msg.productId);
+            if (claim)
+                workerClaims.set(msg.claimId, claim);
             break;
-        case "acquireWorker":
-            host?.runtime.acquireWorker(msg.productId);
-            break;
+        }
         case "releaseWorker":
-            host?.runtime.releaseWorker(msg.productId);
+            workerClaims.get(msg.claimId)?.free();
+            workerClaims.delete(msg.claimId);
             break;
         case "activateStoredSession":
             void handleSessionActivation(msg.requestId, "activateStoredSession", (booted) => pairingRuntime(booted, "activateStoredSession").activateStoredSession());
@@ -427,8 +426,7 @@ ctx.addEventListener("message", (ev) => {
             break;
         case "activateLocalSessionWithIdentity": {
             const { secret, liteUsername } = msg;
-            void handleSessionActivation(msg.requestId, "activateLocalSessionWithIdentity", (booted) => signingRuntime(booted, "activateLocalSessionWithIdentity")
-                .activateLocalSessionWithIdentity(secret, liteUsername));
+            void handleSessionActivation(msg.requestId, "activateLocalSessionWithIdentity", (booted) => signingRuntime(booted, "activateLocalSessionWithIdentity").activateLocalSessionWithIdentity(secret, liteUsername));
             break;
         }
         case "refreshLocalIdentity":
@@ -507,6 +505,9 @@ ctx.addEventListener("message", (ev) => {
             host = null;
             allowanceGeneration++;
             identityAbort?.abort(new Error("runtime disposed"));
+            for (const claim of workerClaims.values())
+                claim.free();
+            workerClaims.clear();
             void (async () => {
                 try {
                     if (disposing?.role === "signing")

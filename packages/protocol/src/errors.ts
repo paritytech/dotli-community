@@ -93,6 +93,8 @@ export const PROTOCOL_ERRORS = {
   FRAME_UNCONFIGURED: 'Protocol frame was never configured',
   /** The frame did not answer the host's heartbeat in time, or its transport closed while it was asked. */
   FRAME_UNRESPONSIVE: 'Protocol frame stopped answering',
+  /** The start of a fatal for a module the frame could not load, followed by what the loader said. */
+  FRAME_ASSET_FAILED: 'Protocol iframe asset failed to load',
 } as const;
 
 /** The error a transport closed with, under the protocol's own class when it is one of the transport's. */

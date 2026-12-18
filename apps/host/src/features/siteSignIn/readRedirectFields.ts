@@ -3,6 +3,7 @@
 
 /** A redirect sign-in's fields, read from the raw params of a site's sign-in request. */
 
+import { parseUrl } from '@dotli/shared';
 import { decodeCanonicalBytes } from './parseSiteRequest.js';
 
 /** A redirect sign-in's return address and the site's temporary key, which the window seals its answer to. */
@@ -36,9 +37,10 @@ export function readRedirectFields(params: Readonly<Record<string, unknown>>): R
 
 function isReturnAddress(value: string): boolean {
   // The fragment carries the answer, and even an empty one leaves a '#' the URL parser drops.
-  if (value.includes('#') || !URL.canParse(value)) {
+  const url = value.includes('#') ? null : parseUrl(value);
+  if (url === null) {
     return false;
   }
-  const { protocol, hostname } = new URL(value);
+  const { protocol, hostname } = url;
   return protocol === 'https:' || (protocol === 'http:' && hostname === 'localhost');
 }

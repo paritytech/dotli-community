@@ -136,8 +136,8 @@ export function createUserConfirmationAdapters({ core, prompts }: Params): Requi
         : core.blockingModalScope.enqueue(async (signal, hold) =>
             isGranted(await confirm({ review, signal, allowOnce: false, hold })),
           ),
-    // The core stores AllowAlways and Deny and decides how long AllowOnce lasts. A drain review is refused by a
-    // rejection, since a Deny would be stored.
+    // The core stores AllowAlways and Deny and decides how long AllowOnce lasts. Unsupported reviews reject
+    // because a Deny would be stored.
     confirmPermission: review =>
       !servedRequests.isServed(review)
         ? Promise.reject(new Error(ERRORS.UNSERVED_REQUEST))

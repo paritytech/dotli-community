@@ -1,6 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { parseUrl } from '@dotli/shared';
 import { getHostPlace, getLocalRoot } from '@dotli/config';
 import { LOOPBACK_ROOT } from '@dotli/config/local-roots';
 
@@ -78,11 +79,8 @@ export function getOpenerParty(opener: string, self: string): OpenerParty {
 // A hostname with a trailing dot names the same host as the one without it, which the rule would read as another site,
 // so such an origin is malformed.
 function parseOrigin(value: string): URL | null {
-  if (!URL.canParse(value)) {
-    return null;
-  }
-  const url = new URL(value);
-  return url.origin === value && !url.hostname.endsWith('.') ? url : null;
+  const url = parseUrl(value);
+  return url !== null && url.origin === value && !url.hostname.endsWith('.') ? url : null;
 }
 
 /** A site's party for an opener off the window's own pages, or no party with `verdict` for one that is no site. */

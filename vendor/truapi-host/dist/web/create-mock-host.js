@@ -379,12 +379,26 @@ export function createMockHost(config = {}) {
     const reviews = [];
     const cancelledNotifications = [];
     const permissionLog = [];
-    const openOperations = [];
-    let nextOperationId = 0;
     const permissionDecisions = new Map();
     const chatRooms = new Map();
+    const chatDeclarations = new Map();
+    // A room that is not in the room list, for example one deleted while the
+    // call was on its way, keeps no declarations.
+    const declareChatRoom = (roomId, change) => {
+        if (faults.chatError)
+            throw new Error(faults.chatError);
+        if (!chatRooms.has(roomId))
+            return;
+        const room = chatDeclarations.get(roomId) ?? { feed: [] };
+        change(room);
+        chatDeclarations.set(roomId, room);
+    };
     const chatBots = new Map();
     const chatMessages = [];
+    const dropChatMessages = (roomId) => {
+        const kept = chatMessages.filter((message) => message.roomId !== roomId);
+        chatMessages.splice(0, chatMessages.length, ...kept);
+    };
     // Ids start at 1, not 0: the id is what the product cancels by, and a
     // product that treats 0 as "no id" cannot cancel the first notification it
     // ever schedules.
@@ -571,21 +585,6 @@ export function createMockHost(config = {}) {
                 });
             },
         },
-        productOperations: {
-            async beginOperation(product, label) {
-                const id = nextOperationId++;
-                openOperations.push({ productId: product.productId, id, label });
-                return { id };
-            },
-            async endOperation(product, id) {
-                // Idempotent by contract, so an unknown or already-ended id is fine.
-                // Per product too: another product holding the same id must not drop
-                // this one's demand.
-                const at = openOperations.findIndex((open) => open.id === id && open.productId === product.productId);
-                if (at !== -1)
-                    openOperations.splice(at, 1);
-            },
-        },
         coreStorage: {
             async readCoreStorage(key) {
                 if (faults.storageError)
@@ -634,7 +633,13 @@ export function createMockHost(config = {}) {
             },
         },
         game: {
-            async scheduleGameReminder() { },
+            async scheduleGameReminder() {
+                return {
+                    alarm: "NotAsked",
+                    notifications: "NotAsked",
+                    calendar: "NotAsked",
+                };
+            },
             async cancelGameReminder() { },
         },
         ...(scan === undefined
@@ -765,19 +770,33 @@ export function createMockHost(config = {}) {
             },
         },
         chat: {
-            async createChatRoom(_product, roomId) {
+            async createChatRoom(_product, roomId, request) {
                 if (faults.chatError)
                     throw new Error(faults.chatError);
-                if (chatRooms.has(roomId))
-                    return "Exists";
-                chatRooms.set(roomId, {
-                    roomId,
-                    // A product that creates a room hosts it; a product reaching a room
-                    // as a bot registers the bot instead.
-                    participatingAs: "RoomHost",
-                });
-                publishChatRooms();
-                return "New";
+                const status = chatRooms.has(roomId) ? "Exists" : "New";
+                if (status === "New") {
+                    chatRooms.set(roomId, {
+                        roomId,
+                        // A product that creates a room hosts it; a product reaching a room
+                        // as a bot registers the bot instead.
+                        participatingAs: "RoomHost",
+                    });
+                }
+                // The mock keeps every configuration, in the same call that creates
+                // the room, for a new room and for a room that exists. A change of
+                // `productSource` drops what the room holds, as on the Rust mock.
+                const room = chatDeclarations.get(roomId) ?? { feed: [] };
+                const productSource = room.config?.productSource ?? false;
+                if (productSource !== request.config.productSource) {
+                    room.feed = [];
+                    delete room.preview;
+                    dropChatMessages(roomId);
+                }
+                room.config = structuredClone(request.config);
+                chatDeclarations.set(roomId, room);
+                if (status === "New")
+                    publishChatRooms();
+                return status;
             },
             async registerChatBot(_product, request) {
                 if (faults.chatError)
@@ -807,6 +826,33 @@ export function createMockHost(config = {}) {
                 if (faults.chatError)
                     throw new Error(faults.chatError);
             },
+            async setChatRoomMetadata(_product, request) {
+                declareChatRoom(request.roomId, (room) => {
+                    room.metadata = structuredClone(request.metadata);
+                });
+                return "Applied";
+            },
+            async setChatRoomPreview(_product, request) {
+                declareChatRoom(request.roomId, (room) => {
+                    room.preview = structuredClone(request.preview);
+                });
+                return "Applied";
+            },
+            async deleteChatRoom(_product, request) {
+                if (faults.chatError)
+                    throw new Error(faults.chatError);
+                chatDeclarations.delete(request.roomId);
+                dropChatMessages(request.roomId);
+                if (chatRooms.delete(request.roomId))
+                    publishChatRooms();
+                return "Applied";
+            },
+            async updateChatFeed(_product, request, persist) {
+                declareChatRoom(request.roomId, (room) => {
+                    room.feed.push({ update: structuredClone(request.update), persist });
+                });
+                return { tag: "Applied" };
+            },
             subscribeChatRooms() {
                 // The other chat calls fail with this reason, so the subscription
                 // reports it too rather than handing back a stream that looks healthy
@@ -818,6 +864,24 @@ export function createMockHost(config = {}) {
                     chatRoomSubscribers.add(push);
                     return () => chatRoomSubscribers.delete(push);
                 });
+            },
+            async chatRoom(_product, roomId) {
+                if (faults.chatError)
+                    throw new Error(faults.chatError);
+                const room = chatRooms.get(roomId);
+                if (!room)
+                    return { tag: "Unknown" };
+                if (room.participatingAs === "Bot")
+                    return { tag: "Bot" };
+                return {
+                    tag: "Hosted",
+                    value: {
+                        config: structuredClone(chatDeclarations.get(roomId)?.config) ?? {
+                            productSource: false,
+                            reactionDetails: false,
+                        },
+                    },
+                };
             },
         },
         locale: {
@@ -983,10 +1047,12 @@ export function createMockHost(config = {}) {
         simulateReconnect: () => {
             chainStatus = "Idle";
         },
-        getOpenOperations: () => [...openOperations],
         getChatRooms: () => byKey(chatRooms),
         getChatBots: () => byKey(chatBots),
         getChatMessageLog: () => [...chatMessages],
+        // A copy, as the Rust mock clones: a test that keeps it does not see
+        // later calls, and cannot change the mock through it.
+        chatRoomDeclarations: (roomId) => structuredClone(chatDeclarations.get(roomId)),
         seedPreimage(value) {
             const key = preimageKey(value);
             const id = hex(key);
@@ -1060,6 +1126,7 @@ export function createMockHost(config = {}) {
         clearStorage: () => storage.clear(),
         clearChatState: () => {
             chatRooms.clear();
+            chatDeclarations.clear();
             chatBots.clear();
             chatMessages.length = 0;
             // Live subscriptions stay open and see the emptied list, as on Rust.
@@ -1077,8 +1144,6 @@ export function createMockHost(config = {}) {
             this.clearStorage();
             this.clearChatState();
             this.clearStatements();
-            openOperations.length = 0;
-            nextOperationId = 0;
             // Through the setter, so a subscribed product is told rather than left
             // believing the theme it last saw while `getTheme` reports the default.
             this.setTheme(theme);
@@ -1128,17 +1193,13 @@ export function mockTestStack() {
     };
 }
 /**
- * `stack` with a `generation` named after its genesis hashes in lowercase,
- * for a stack whose chains were replaced: other chains are another run. A
- * stack still on the {@link mockTestStack} chains keeps its `mock`
- * generation.
+ * `stack` with a `generation` named after its genesis hashes as lowercase,
+ * `0x`-prefixed hex, however they are written, for a stack whose chains were
+ * replaced: other chains are another run. A stack still on the
+ * {@link mockTestStack} chains keeps its `mock` generation.
  */
 export function withChainsGeneration(stack) {
-    const genesis = (chain) => chain === undefined
-        ? "none"
-        : typeof chain.genesisHash === "string"
-            ? chain.genesisHash.toLowerCase()
-            : `0x${hex(chain.genesisHash)}`;
+    const genesis = (chain) => chain === undefined ? "none" : `0x${normalizeHash(chain.genesisHash)}`;
     const chainsOf = ({ relay, assetHub, people, bulletin }) => [relay, assetHub, people, bulletin].map(genesis).join(":");
     const mock = mockTestStack();
     const chains = chainsOf(stack);
@@ -1149,11 +1210,13 @@ export function withChainsGeneration(stack) {
 }
 /**
  * A default {@link MockRuntimeConfig} for a mock host. Override any field;
- * the stack and product id are placeholders suitable for tests.
+ * the stack and product id are placeholders suitable for tests. The default
+ * product is `mock` under the test stack's TLD, an id that stack serves.
  */
 export function mockRuntimeConfig(overrides = {}) {
+    const testStack = overrides.testStack ?? mockTestStack();
     return {
-        productId: asProductId("mock.dot"),
+        productId: asProductId(`mock.${testStack.tld}`),
         host: {
             name: "Mock Host",
             icon: "https://example.invalid/mock.png",
@@ -1163,7 +1226,7 @@ export function mockRuntimeConfig(overrides = {}) {
             type: "node",
             version: "0",
         },
-        testStack: mockTestStack(),
+        testStack,
         pairing: {
             deeplinkScheme: "polkadotapp",
         },

@@ -58,7 +58,7 @@ export function publishTestHostGlobals(control) {
  * before relying on the wire.
  */
 export async function startTestHost(options) {
-    const { productId: hostProduct, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
+    const { productId: requestedProduct, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
     const host = createMockHost({
         servedChains: stackGenesisHashes(hostConfig.testStack),
         ...options.mock,
@@ -171,18 +171,29 @@ export async function startTestHost(options) {
     // normalised to the same "pipe this port" step.
     // Set when the product connects, by whichever topology is running.
     let publishChatAction;
+    // A suite names a product as it likes, and the core opens a product only
+    // under an id its stack serves: `tx-demo.dot` names `tx-demo.paseo` on the
+    // mock stack. The host asks for that id once and uses it for everything it
+    // does for the product.
+    const servedId = async (name) => directRuntime
+        ? directRuntime.parseProductId(name)
+        : workerRuntime.parseProductId(name);
+    const hostProduct = await servedId(requestedProduct).catch((error) => {
+        // The stack serves no such product, so nothing here will be used.
+        worker?.terminate();
+        host.dispose();
+        throw error;
+    });
+    const seedKey = async (served, key) => (await deriveHelpers()).productStorageKey(served, key);
     // Before the iframe exists, so a product that reads its storage once at
     // startup finds these entries rather than racing a seed.
     const seeded = Object.entries(options.productStorage ?? {});
     const bootStorage = [];
-    if (seeded.length) {
-        const helpers = await deriveHelpers();
-        for (const [key, value] of seeded) {
-            bootStorage.push([
-                helpers.productStorageKey(hostProduct, key),
-                new TextEncoder().encode(value),
-            ]);
-        }
+    for (const [key, value] of seeded) {
+        bootStorage.push([
+            await seedKey(hostProduct, key),
+            new TextEncoder().encode(value),
+        ]);
     }
     const writeBootStorage = () => {
         for (const [storedKey, value] of bootStorage) {
@@ -280,11 +291,11 @@ export async function startTestHost(options) {
         getAccounts: () => roster.map((account) => account.name),
         getActiveAccount: () => active?.name,
         async seedProductStorage(key, value, productId) {
-            const helpers = await deriveHelpers();
-            host.writeProductStorage(helpers.productStorageKey(productId ?? hostProduct, key), typeof value === "string" ? new TextEncoder().encode(value) : value);
+            const served = productId ? await servedId(productId) : hostProduct;
+            host.writeProductStorage(await seedKey(served, key), typeof value === "string" ? new TextEncoder().encode(value) : value);
         },
         async getProductAccountAddress(productId, index = 0) {
-            const target = productId ?? hostProduct;
+            const target = productId ? await servedId(productId) : hostProduct;
             const subtree = await (directRuntime
                 ? directRuntime.productSubtreePublicKey(target)
                 : workerRuntime?.getProductSubtreePublicKey(target));

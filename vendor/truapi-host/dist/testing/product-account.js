@@ -4,9 +4,15 @@
 // before any host runs and is the same on every run. That is what lets a suite
 // fund it once, in a `globalSetup`, rather than per test: funding is a property
 // of the account, not of the run.
+//
+// The product id is the one the host's stack serves the product under. On a
+// stack whose TLD is not `dot`, the name `tx-demo.dot` is the product
+// `tx-demo.<tld>`, which is the id the test host opens and the one derived
+// from here.
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { DerivationIndex } from "@parity/truapi";
+import { mockTestStack } from "../web/create-mock-host.js";
 import { checkDerivationIndex, resolveAccount, } from "./dev-accounts.js";
 import { wasmArtifact } from "./require-wasm.js";
 let loaded;
@@ -44,6 +50,7 @@ export async function productAccountAddress(query) {
         value: checkDerivationIndex(query.index ?? 0),
     });
     const core = await derivation();
-    const subtree = core.deriveProductSubtreePublicKey(entropy, query.productId);
+    const served = core.testStackServedProductId(query.testStack ?? mockTestStack(), query.productId);
+    const subtree = core.deriveProductSubtreePublicKey(entropy, served);
     return core.productAccountAddress(core.deriveProductAccountPublicKey(subtree, index));
 }

@@ -41,11 +41,14 @@ const context: CoreContext = {
   sessionInMemory: false,
 };
 
-const STACK: BundledStack = {
-  pointer: 'polkadotapp://stack?key=0x00',
+const POINTER = `polkadotapp://stack?key=0x${'00'.repeat(32)}&url=https%3A%2F%2Fstack.example%2Fdescriptor.json`;
+const CORE_STACK = {
+  config: new TextEncoder().encode(
+    JSON.stringify({ $v: 1, name: 'paseo-next-v2', link: POINTER, reservedValues: { allowed: false } }),
+  ),
   descriptor: Uint8Array.of(1),
-  allowsReservedValues: false,
 };
+const STACK: BundledStack = { pointer: POINTER, ...CORE_STACK };
 
 class FakeHostWorker {
   readonly role = 'pairing';
@@ -117,7 +120,7 @@ describe('core runtime boot', () => {
     expect(booted).toMatchObject({ runtime: pairing.runtime, local: false });
     expect(create.mock.calls[0]?.[0]).toBeInstanceOf(FakeHostWorker);
     expect(create.mock.calls[0]?.[2].role).toBeUndefined();
-    expect(create.mock.calls[0]?.[2].hostConfig.stack).toBe(STACK);
+    expect(create.mock.calls[0]?.[2].hostConfig.stack).toEqual(CORE_STACK);
     expect(callbackOptions).toEqual([expect.objectContaining({ core: context, sessionInMemory: false })]);
     expect(bootLocalWalletCore).not.toHaveBeenCalled();
   });
@@ -147,6 +150,7 @@ describe('core runtime boot', () => {
     const [localBoot] = bootLocalWalletCore.mock.calls[0] ?? [];
     expect(localBoot?.create).toBe(create);
     expect(localBoot?.hostConfig).not.toHaveProperty('productId');
+    expect(localBoot?.hostConfig.stack).toEqual(CORE_STACK);
     expect(localBoot?.wallet).toBe(WALLET);
     expect(callbackOptions).toEqual([expect.objectContaining({ sessionInMemory: true })]);
     expect(callbackOptions[0]?.core).toBe(context);

@@ -1,3 +1,4 @@
+import type { ExecutableKind } from "@parity/truapi";
 import type { TrUApiClient } from "@parity/truapi";
 import { type MockHost, type MockHostConfig, type MockRuntimeConfig } from "../web/create-mock-host.js";
 import { type DevAccount, type DevAccountName } from "./dev-accounts.js";
@@ -9,6 +10,11 @@ export interface MockClientOptions {
     runtimeConfig?: Partial<MockRuntimeConfig>;
     /** Account the host signs as. Defaults to `"alice"`. */
     account?: DevAccountName | DevAccount;
+    /**
+     * How the product runs. Defaults to `"App"`. The core serves Chat only to a
+     * `"Worker"`.
+     */
+    executionKind?: ExecutableKind;
     /**
      * Resolved WASM entry.
      *

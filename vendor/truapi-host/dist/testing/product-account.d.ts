@@ -1,4 +1,5 @@
 import type { ProductId } from "@parity/truapi";
+import { type TestStack } from "../web/create-mock-host.js";
 import { type DevAccount, type DevAccountName } from "./dev-accounts.js";
 /** Which account, product and index to derive. */
 export interface ProductAccountQuery {
@@ -8,6 +9,11 @@ export interface ProductAccountQuery {
     productId: ProductId;
     /** Index within the product's subtree. Defaults to `0`. */
     index?: number;
+    /**
+     * The test stack the host runs, which decides the id the product is served
+     * under. Defaults to the mock test stack.
+     */
+    testStack?: TestStack;
 }
 /**
  * The SS58 address of the product account `query` names.

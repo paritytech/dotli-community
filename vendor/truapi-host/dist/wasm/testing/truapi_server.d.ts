@@ -10,13 +10,6 @@ export class WasmPairingHostRuntime {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Take one reference on the product's worker for a modality holder. The
-     * first one reports `"Start"` to the host's `requestWorkerTransition`
-     * callback. Pair every call with one `releaseWorker`. An id that is not a
-     * product id is logged and dropped.
-     */
-    acquireWorker(raw_product_id: string): void;
-    /**
      * Activate an externally persisted canonical session without writing it
      * to core storage; resolves only after product frames may use it.
      */
@@ -29,6 +22,13 @@ export class WasmPairingHostRuntime {
      * Cancel an in-flight pairing flow.
      */
     cancelPairing(): void;
+    /**
+     * Claim one reference until the returned handle is freed.
+     *
+     * An invalid product id, or one the stack does not serve, is logged and
+     * returns no handle.
+     */
+    claimWorker(raw_product_id: string): WasmWorkerClaim | undefined;
     /**
      * Clear one product's durable and in-memory capability state and the
      * values it wrote to product storage.
@@ -55,14 +55,25 @@ export class WasmPairingHostRuntime {
      */
     disconnectSession(): Promise<void>;
     /**
-     * Notify the runtime that the host's contacts changed, so cached contact
-     * handles are dropped and the next resolution reads the list.
+     * Whether `productId` is eligible for a default remote grant: a privileged
+     * product under an id the stack serves, or a host-listed funding provider.
+     * Check the runtime's permission status for a specific request.
      */
-    notifyContactsChanged(): void;
+    hasTrustedRemotePermissions(raw_product_id: string): boolean;
     /**
      * Notify the runtime that the auth session slot may have changed.
      */
     notifySessionStoreChanged(): void;
+    /**
+     * The id this host's stack serves the product `name` names under.
+     *
+     * `name` is a product name as a person or a configuration writes it. It
+     * is normalized, and on a stack whose TLD is not `dot` a name under `dot`
+     * comes back under the stack's TLD. The host passes the answer wherever
+     * the runtime takes a product id, so the two never hold different ids
+     * for one product. Throws for a name the stack does not serve.
+     */
+    parseProductId(name: string): string;
     /**
      * Read a permission authorization status for a product.
      *
@@ -87,7 +98,9 @@ export class WasmPairingHostRuntime {
     /**
      * Resolve a product's hard-subtree public key from the cache, the
      * persisted slot, or the Account Holder. `timeoutMs` bounds that wait and
-     * exceeding it rejects. `undefined` when no session is active.
+     * exceeding it rejects. `undefined` when no session is active, answered
+     * before any other check. Rejects for a product the stack does not serve,
+     * whatever subtree was kept for it.
      */
     productSubtreePublicKey(raw_product_id: string, timeout_ms?: number | null): Promise<Uint8Array | undefined>;
     /**
@@ -97,12 +110,6 @@ export class WasmPairingHostRuntime {
      * for a test stack or without a `fetchStackDescriptor` callback.
      */
     refreshStack(): void;
-    /**
-     * Release one reference. The last one reports `"Stop"`, after which the
-     * host may stop the worker; releasing with none held is a no-op, and so
-     * is an id that is not a product id.
-     */
-    releaseWorker(raw_product_id: string): void;
     /**
      * Clear canonical paired-session state without notifying the peer.
      */
@@ -128,8 +135,8 @@ export class WasmPairingHostRuntime {
     setSubmitPreimagesLocally(local: boolean): void;
     /**
      * The stack the runtime runs: `{ descriptor, generation, stale, expired,
-     * restartRequired, lastRefresh? }`, the value the `stackChanged`
-     * callback receives. `undefined` for a test stack.
+     * restartRequired, lastRefresh?, mismatches }`, the value the
+     * `stackChanged` callback receives. `undefined` for a test stack.
      */
     stackStatus(): any;
     /**
@@ -170,11 +177,6 @@ export class WasmProductRuntime {
      * host can drop its end of the wiring.
      */
     dispose(): void;
-    /**
-     * Notify the runtime that the host's contacts changed, so cached contact
-     * handles are dropped and the next resolution asks the host.
-     */
-    notifyContactsChanged(): void;
     /**
      * Read a permission authorization status without prompting.
      *
@@ -253,13 +255,6 @@ export class WasmSigningHostRuntime {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Take one reference on the product's worker for a modality holder. The
-     * first one reports `"Start"` to the host's `requestWorkerTransition`
-     * callback. Pair every call with one `releaseWorker`. An id that is not a
-     * product id is logged and dropped.
-     */
-    acquireWorker(raw_product_id: string): void;
-    /**
      * Activate a wallet-local session from raw BIP-39 entropy.
      */
     activateLocalSession(secret: Uint8Array): Promise<void>;
@@ -267,6 +262,13 @@ export class WasmSigningHostRuntime {
      * Activate a wallet-local session and attach known identity metadata.
      */
     activateLocalSessionWithIdentity(secret: Uint8Array, lite_username?: string | null): Promise<void>;
+    /**
+     * Claim one reference until the returned handle is freed.
+     *
+     * An invalid product id, or one the stack does not serve, is logged and
+     * returns no handle.
+     */
+    claimWorker(raw_product_id: string): WasmWorkerClaim | undefined;
     /**
      * Revoke one product's grants from the current local activation and
      * clear the values it wrote to product storage.
@@ -292,6 +294,12 @@ export class WasmSigningHostRuntime {
      */
     getWalletAllowanceSnapshot(activation_id: string, product_ids: string[]): Promise<any>;
     /**
+     * Whether `productId` is eligible for a default remote grant: a privileged
+     * product under an id the stack serves, or a host-listed funding provider.
+     * Check the runtime's permission status for a specific request.
+     */
+    hasTrustedRemotePermissions(raw_product_id: string): boolean;
+    /**
      * Return the UID public key followed by its native sr25519 backend-auth proof.
      */
     localIdentityAuthProof(activation_id: string, challenge: Uint8Array): Uint8Array;
@@ -308,10 +316,15 @@ export class WasmSigningHostRuntime {
      */
     networkSuffix(): string;
     /**
-     * Tell the runtime that the host's contact list changed, so cached
-     * handles are dropped and the next resolution reads the list.
+     * The id this host's stack serves the product `name` names under.
+     *
+     * `name` is a product name as a person or a configuration writes it. It
+     * is normalized, and on a stack whose TLD is not `dot` a name under `dot`
+     * comes back under the stack's TLD. The host passes the answer wherever
+     * the runtime takes a product id, so the two never hold different ids
+     * for one product. Throws for a name the stack does not serve.
      */
-    notifyContactsChanged(): void;
+    parseProductId(name: string): string;
     /**
      * Read a permission authorization status for a product.
      *
@@ -335,7 +348,8 @@ export class WasmSigningHostRuntime {
     productRuntime(product: any, core_callbacks: any, platform_callbacks?: any | null): WasmProductRuntime;
     /**
      * The product's hard-subtree public key, derived from the active session
-     * root, or `undefined` while no session is active.
+     * root, or `undefined` while no session is active, answered before any
+     * other check. Throws for a product the stack does not serve.
      *
      * Paired with `deriveProductAccountPublicKey` and `productAccountAddress`
      * this gives a host the product's address without asking the product.
@@ -352,12 +366,6 @@ export class WasmSigningHostRuntime {
      * for a test stack or without a `fetchStackDescriptor` callback.
      */
     refreshStack(): void;
-    /**
-     * Release one reference. The last one reports `"Stop"`, after which the
-     * host may stop the worker; releasing with none held is a no-op, and so
-     * is an id that is not a product id.
-     */
-    releaseWorker(raw_product_id: string): void;
     /**
      * Read the active local session's X25519 chat identity private key.
      */
@@ -401,8 +409,8 @@ export class WasmSigningHostRuntime {
     setWithheldResources(tags: string[]): void;
     /**
      * The stack the runtime runs: `{ descriptor, generation, stale, expired,
-     * restartRequired, lastRefresh? }`, the value the `stackChanged`
-     * callback receives. `undefined` for a test stack.
+     * restartRequired, lastRefresh?, mismatches }`, the value the
+     * `stackChanged` callback receives. `undefined` for a test stack.
      */
     stackStatus(): any;
     /**
@@ -412,6 +420,15 @@ export class WasmSigningHostRuntime {
      * id is logged and dropped.
      */
     workerExited(product_id: string): void;
+}
+
+/**
+ * A host consumer's reference on a worker, released when the handle is freed.
+ */
+export class WasmWorkerClaim {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
 }
 
 /**
@@ -437,19 +454,6 @@ export function deriveProductSubtreePublicKey(root_entropy: Uint8Array, raw_prod
  * Strictly decode a SCALE-encoded core-storage key for host storage policy.
  */
 export function describeCoreStorageKey(encoded: Uint8Array): any;
-
-/**
- * Whether `productId` is a first-party product the host grants every
- * `RemotePermission` without prompting.
- *
- * Trusted products bypass recorded permissions and permission prompts. Device
- * permissions still need the OS grant. Hosts mediating product network access
- * can use this check before storage.
- *
- * Normalizes before matching, and answers `false` for an id that does not
- * normalize, so an unknown spelling is never read as trusted.
- */
-export function hasTrustedRemotePermissions(raw_product_id: string): boolean;
 
 /**
  * Validate and normalize an identifier before the host stores it.
@@ -487,6 +491,17 @@ export function ringVrfMember(entropy: Uint8Array): Promise<Uint8Array>;
 export function setLogLevel(level: string): void;
 
 /**
+ * The id `testStack` serves the product `productId` names under.
+ *
+ * For test hosts: a harness that seeds what the core will read, or works out
+ * an address before a host runs, names the product to something other than a
+ * runtime, so it has to read the name as the core will. On a test stack
+ * whose TLD is not `dot`, `tx-demo.dot` is `tx-demo.<tld>`. Throws for a
+ * stack the core would refuse and for a product the stack does not serve.
+ */
+export function testStackServedProductId(test_stack: any, product_id: string): string;
+
+/**
  * This core's wire-contract fingerprint, for a host to stamp on each debug
  * envelope it forwards to the debugger.
  *
@@ -507,32 +522,33 @@ export interface InitOutput {
     readonly __wbg_wasmproductruntime_free: (a: number, b: number) => void;
     readonly __wbg_wasmrenderersubscription_free: (a: number, b: number) => void;
     readonly __wbg_wasmsigninghostruntime_free: (a: number, b: number) => void;
+    readonly __wbg_wasmworkerclaim_free: (a: number, b: number) => void;
     readonly deriveProductAccountPublicKey: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly deriveProductSubtreePublicKey: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly describeCoreStorageKey: (a: number, b: number, c: number) => void;
-    readonly hasTrustedRemotePermissions: (a: number, b: number) => number;
     readonly parseProductId: (a: number, b: number, c: number) => void;
     readonly productAccountAddress: (a: number, b: number, c: number) => void;
     readonly productStorageKey: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly ringVrfMember: (a: number, b: number) => number;
     readonly setLogLevel: (a: number, b: number) => void;
-    readonly wasmpairinghostruntime_acquireWorker: (a: number, b: number, c: number) => void;
+    readonly testStackServedProductId: (a: number, b: number, c: number, d: number) => void;
     readonly wasmpairinghostruntime_activateExternalSession: (a: number, b: number, c: number) => number;
     readonly wasmpairinghostruntime_activateStoredSession: (a: number) => number;
     readonly wasmpairinghostruntime_cancelPairing: (a: number) => void;
+    readonly wasmpairinghostruntime_claimWorker: (a: number, b: number, c: number) => number;
     readonly wasmpairinghostruntime_clearProductState: (a: number, b: number, c: number) => number;
     readonly wasmpairinghostruntime_create: (a: number, b: number) => number;
     readonly wasmpairinghostruntime_deviceEncryptionKey: (a: number) => number;
     readonly wasmpairinghostruntime_deviceStatementKey: (a: number, b: number) => void;
     readonly wasmpairinghostruntime_disconnectSession: (a: number) => number;
-    readonly wasmpairinghostruntime_notifyContactsChanged: (a: number) => void;
+    readonly wasmpairinghostruntime_hasTrustedRemotePermissions: (a: number, b: number, c: number) => number;
     readonly wasmpairinghostruntime_notifySessionStoreChanged: (a: number) => void;
+    readonly wasmpairinghostruntime_parseProductId: (a: number, b: number, c: number, d: number) => void;
     readonly wasmpairinghostruntime_permissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmpairinghostruntime_permissionAuthorizationStatuses: (a: number, b: number, c: number, d: number) => number;
     readonly wasmpairinghostruntime_productRuntime: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasmpairinghostruntime_productSubtreePublicKey: (a: number, b: number, c: number, d: number) => number;
     readonly wasmpairinghostruntime_refreshStack: (a: number) => void;
-    readonly wasmpairinghostruntime_releaseWorker: (a: number, b: number, c: number) => void;
     readonly wasmpairinghostruntime_resetSessionState: (a: number) => number;
     readonly wasmpairinghostruntime_sessionChatIdentityKey: (a: number, b: number) => void;
     readonly wasmpairinghostruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
@@ -542,7 +558,6 @@ export interface InitOutput {
     readonly wasmproductruntime_create: (a: number, b: number) => number;
     readonly wasmproductruntime_disconnectSession: (a: number) => number;
     readonly wasmproductruntime_dispose: (a: number, b: number) => void;
-    readonly wasmproductruntime_notifyContactsChanged: (a: number) => void;
     readonly wasmproductruntime_permissionAuthorizationStatus: (a: number, b: number, c: number) => number;
     readonly wasmproductruntime_permissionAuthorizationStatuses: (a: number, b: number) => number;
     readonly wasmproductruntime_publishChatAction: (a: number, b: number, c: number, d: number) => void;
@@ -551,26 +566,26 @@ export interface InitOutput {
     readonly wasmproductruntime_render: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasmproductruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmrenderersubscription_cancel: (a: number) => void;
-    readonly wasmsigninghostruntime_acquireWorker: (a: number, b: number, c: number) => void;
     readonly wasmsigninghostruntime_activateLocalSession: (a: number, b: number, c: number) => number;
     readonly wasmsigninghostruntime_activateLocalSessionWithIdentity: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly wasmsigninghostruntime_claimWorker: (a: number, b: number, c: number) => number;
     readonly wasmsigninghostruntime_clearProductState: (a: number, b: number, c: number) => number;
     readonly wasmsigninghostruntime_create: (a: number, b: number) => number;
     readonly wasmsigninghostruntime_deviceEncryptionKey: (a: number) => number;
     readonly wasmsigninghostruntime_disconnectSession: (a: number) => number;
     readonly wasmsigninghostruntime_getWalletAllowanceSnapshot: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly wasmsigninghostruntime_hasTrustedRemotePermissions: (a: number, b: number, c: number) => number;
     readonly wasmsigninghostruntime_localIdentityAuthProof: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly wasmsigninghostruntime_localIdentityContext: (a: number, b: number) => void;
     readonly wasmsigninghostruntime_localLiteRegistrationBody: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly wasmsigninghostruntime_networkSuffix: (a: number, b: number) => void;
-    readonly wasmsigninghostruntime_notifyContactsChanged: (a: number) => void;
+    readonly wasmsigninghostruntime_parseProductId: (a: number, b: number, c: number, d: number) => void;
     readonly wasmsigninghostruntime_permissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmsigninghostruntime_permissionAuthorizationStatuses: (a: number, b: number, c: number, d: number) => number;
     readonly wasmsigninghostruntime_productRuntime: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasmsigninghostruntime_productSubtreePublicKey: (a: number, b: number, c: number, d: number) => void;
     readonly wasmsigninghostruntime_refreshLocalIdentity: (a: number, b: number, c: number) => number;
     readonly wasmsigninghostruntime_refreshStack: (a: number) => void;
-    readonly wasmsigninghostruntime_releaseWorker: (a: number, b: number, c: number) => void;
     readonly wasmsigninghostruntime_sessionChatIdentityKey: (a: number, b: number) => void;
     readonly wasmsigninghostruntime_setGrantAllowancesUnchecked: (a: number, b: number) => void;
     readonly wasmsigninghostruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
@@ -579,12 +594,12 @@ export interface InitOutput {
     readonly wasmsigninghostruntime_stackStatus: (a: number) => number;
     readonly wasmsigninghostruntime_workerExited: (a: number, b: number, c: number) => void;
     readonly wireSchemaHash: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_11111: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_11169: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_4707: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4700: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4704: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_10991: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_12082: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_12140: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_5224: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_5217: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_5221: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_11961: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

@@ -1,5 +1,5 @@
 /** How loud an exported marker is once a host's logger has it. */
-export type MarkerSeverity = "info" | "warn" | "error";
+export type MarkerSeverity = "warn" | "error";
 /** Whether a marker may leave the device, and at what severity if it may. */
 export type MarkerClass = {
     readonly kind: "local";

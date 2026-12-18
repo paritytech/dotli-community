@@ -1,5 +1,5 @@
 /* @ts-self-types="./truapi_server.d.ts" */
-import { alias, member, prove, read, sign, start } from './snippets/truapi-0d9d1debf5c97e93/inline0.js';
+import { alias, member, prove, prove_multi_context, read, sign, start } from './snippets/truapi-1c21538738634087/inline0.js';
 
 
 /**
@@ -22,18 +22,6 @@ export class WasmPairingHostRuntime {
     free() {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_wasmpairinghostruntime_free(ptr, 0);
-    }
-    /**
-     * Take one reference on the product's worker for a modality holder. The
-     * first one reports `"Start"` to the host's `requestWorkerTransition`
-     * callback. Pair every call with one `releaseWorker`. An id that is not a
-     * product id is logged and dropped.
-     * @param {string} raw_product_id
-     */
-    acquireWorker(raw_product_id) {
-        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.wasmpairinghostruntime_acquireWorker(this.__wbg_ptr, ptr0, len0);
     }
     /**
      * Activate an externally persisted canonical session without writing it
@@ -60,6 +48,20 @@ export class WasmPairingHostRuntime {
      */
     cancelPairing() {
         wasm.wasmpairinghostruntime_cancelPairing(this.__wbg_ptr);
+    }
+    /**
+     * Claim one reference until the returned handle is freed.
+     *
+     * An invalid product id, or one the stack does not serve, is logged and
+     * returns no handle.
+     * @param {string} raw_product_id
+     * @returns {WasmWorkerClaim | undefined}
+     */
+    claimWorker(raw_product_id) {
+        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmpairinghostruntime_claimWorker(this.__wbg_ptr, ptr0, len0);
+        return ret === 0 ? undefined : WasmWorkerClaim.__wrap(ret);
     }
     /**
      * Clear one product's durable and in-memory capability state and the
@@ -124,17 +126,60 @@ export class WasmPairingHostRuntime {
         return takeObject(ret);
     }
     /**
-     * Notify the runtime that the host's contacts changed, so cached contact
-     * handles are dropped and the next resolution reads the list.
+     * Whether `productId` is eligible for a default remote grant: a privileged
+     * product under an id the stack serves, or a host-listed funding provider.
+     * Check the runtime's permission status for a specific request.
+     * @param {string} raw_product_id
+     * @returns {boolean}
      */
-    notifyContactsChanged() {
-        wasm.wasmpairinghostruntime_notifyContactsChanged(this.__wbg_ptr);
+    hasTrustedRemotePermissions(raw_product_id) {
+        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmpairinghostruntime_hasTrustedRemotePermissions(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
      * Notify the runtime that the auth session slot may have changed.
      */
     notifySessionStoreChanged() {
         wasm.wasmpairinghostruntime_notifySessionStoreChanged(this.__wbg_ptr);
+    }
+    /**
+     * The id this host's stack serves the product `name` names under.
+     *
+     * `name` is a product name as a person or a configuration writes it. It
+     * is normalized, and on a stack whose TLD is not `dot` a name under `dot`
+     * comes back under the stack's TLD. The host passes the answer wherever
+     * the runtime takes a product id, so the two never hold different ids
+     * for one product. Throws for a name the stack does not serve.
+     * @param {string} name
+     * @returns {string}
+     */
+    parseProductId(name) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(name, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmpairinghostruntime_parseProductId(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr2 = r0;
+            var len2 = r1;
+            if (r3) {
+                ptr2 = 0; len2 = 0;
+                throw takeObject(r2);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        }
     }
     /**
      * Read a permission authorization status for a product.
@@ -196,7 +241,9 @@ export class WasmPairingHostRuntime {
     /**
      * Resolve a product's hard-subtree public key from the cache, the
      * persisted slot, or the Account Holder. `timeoutMs` bounds that wait and
-     * exceeding it rejects. `undefined` when no session is active.
+     * exceeding it rejects. `undefined` when no session is active, answered
+     * before any other check. Rejects for a product the stack does not serve,
+     * whatever subtree was kept for it.
      * @param {string} raw_product_id
      * @param {number | null} [timeout_ms]
      * @returns {Promise<Uint8Array | undefined>}
@@ -215,17 +262,6 @@ export class WasmPairingHostRuntime {
      */
     refreshStack() {
         wasm.wasmpairinghostruntime_refreshStack(this.__wbg_ptr);
-    }
-    /**
-     * Release one reference. The last one reports `"Stop"`, after which the
-     * host may stop the worker; releasing with none held is a no-op, and so
-     * is an id that is not a product id.
-     * @param {string} raw_product_id
-     */
-    releaseWorker(raw_product_id) {
-        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.wasmpairinghostruntime_releaseWorker(this.__wbg_ptr, ptr0, len0);
     }
     /**
      * Clear canonical paired-session state without notifying the peer.
@@ -288,8 +324,8 @@ export class WasmPairingHostRuntime {
     }
     /**
      * The stack the runtime runs: `{ descriptor, generation, stale, expired,
-     * restartRequired, lastRefresh? }`, the value the `stackChanged`
-     * callback receives. `undefined` for a test stack.
+     * restartRequired, lastRefresh?, mismatches }`, the value the
+     * `stackChanged` callback receives. `undefined` for a test stack.
      * @returns {any}
      */
     stackStatus() {
@@ -374,13 +410,6 @@ export class WasmProductRuntime {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
-    }
-    /**
-     * Notify the runtime that the host's contacts changed, so cached contact
-     * handles are dropped and the next resolution asks the host.
-     */
-    notifyContactsChanged() {
-        wasm.wasmproductruntime_notifyContactsChanged(this.__wbg_ptr);
     }
     /**
      * Read a permission authorization status without prompting.
@@ -570,18 +599,6 @@ export class WasmSigningHostRuntime {
         wasm.__wbg_wasmsigninghostruntime_free(ptr, 0);
     }
     /**
-     * Take one reference on the product's worker for a modality holder. The
-     * first one reports `"Start"` to the host's `requestWorkerTransition`
-     * callback. Pair every call with one `releaseWorker`. An id that is not a
-     * product id is logged and dropped.
-     * @param {string} raw_product_id
-     */
-    acquireWorker(raw_product_id) {
-        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.wasmsigninghostruntime_acquireWorker(this.__wbg_ptr, ptr0, len0);
-    }
-    /**
      * Activate a wallet-local session from raw BIP-39 entropy.
      * @param {Uint8Array} secret
      * @returns {Promise<void>}
@@ -605,6 +622,20 @@ export class WasmSigningHostRuntime {
         var len1 = WASM_VECTOR_LEN;
         const ret = wasm.wasmsigninghostruntime_activateLocalSessionWithIdentity(this.__wbg_ptr, ptr0, len0, ptr1, len1);
         return takeObject(ret);
+    }
+    /**
+     * Claim one reference until the returned handle is freed.
+     *
+     * An invalid product id, or one the stack does not serve, is logged and
+     * returns no handle.
+     * @param {string} raw_product_id
+     * @returns {WasmWorkerClaim | undefined}
+     */
+    claimWorker(raw_product_id) {
+        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmsigninghostruntime_claimWorker(this.__wbg_ptr, ptr0, len0);
+        return ret === 0 ? undefined : WasmWorkerClaim.__wrap(ret);
     }
     /**
      * Revoke one product's grants from the current local activation and
@@ -660,6 +691,19 @@ export class WasmSigningHostRuntime {
         const len1 = WASM_VECTOR_LEN;
         const ret = wasm.wasmsigninghostruntime_getWalletAllowanceSnapshot(this.__wbg_ptr, ptr0, len0, ptr1, len1);
         return takeObject(ret);
+    }
+    /**
+     * Whether `productId` is eligible for a default remote grant: a privileged
+     * product under an id the stack serves, or a host-listed funding provider.
+     * Check the runtime's permission status for a specific request.
+     * @param {string} raw_product_id
+     * @returns {boolean}
+     */
+    hasTrustedRemotePermissions(raw_product_id) {
+        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmsigninghostruntime_hasTrustedRemotePermissions(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
      * Return the UID public key followed by its native sr25519 backend-auth proof.
@@ -746,11 +790,41 @@ export class WasmSigningHostRuntime {
         }
     }
     /**
-     * Tell the runtime that the host's contact list changed, so cached
-     * handles are dropped and the next resolution reads the list.
+     * The id this host's stack serves the product `name` names under.
+     *
+     * `name` is a product name as a person or a configuration writes it. It
+     * is normalized, and on a stack whose TLD is not `dot` a name under `dot`
+     * comes back under the stack's TLD. The host passes the answer wherever
+     * the runtime takes a product id, so the two never hold different ids
+     * for one product. Throws for a name the stack does not serve.
+     * @param {string} name
+     * @returns {string}
      */
-    notifyContactsChanged() {
-        wasm.wasmsigninghostruntime_notifyContactsChanged(this.__wbg_ptr);
+    parseProductId(name) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(name, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmsigninghostruntime_parseProductId(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr2 = r0;
+            var len2 = r1;
+            if (r3) {
+                ptr2 = 0; len2 = 0;
+                throw takeObject(r2);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        }
     }
     /**
      * Read a permission authorization status for a product.
@@ -811,7 +885,8 @@ export class WasmSigningHostRuntime {
     }
     /**
      * The product's hard-subtree public key, derived from the active session
-     * root, or `undefined` while no session is active.
+     * root, or `undefined` while no session is active, answered before any
+     * other check. Throws for a product the stack does not serve.
      *
      * Paired with `deriveProductAccountPublicKey` and `productAccountAddress`
      * this gives a host the product's address without asking the product.
@@ -860,17 +935,6 @@ export class WasmSigningHostRuntime {
      */
     refreshStack() {
         wasm.wasmsigninghostruntime_refreshStack(this.__wbg_ptr);
-    }
-    /**
-     * Release one reference. The last one reports `"Stop"`, after which the
-     * host may stop the worker; releasing with none held is a no-op, and so
-     * is an id that is not a product id.
-     * @param {string} raw_product_id
-     */
-    releaseWorker(raw_product_id) {
-        const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.wasmsigninghostruntime_releaseWorker(this.__wbg_ptr, ptr0, len0);
     }
     /**
      * Read the active local session's X25519 chat identity private key.
@@ -955,8 +1019,8 @@ export class WasmSigningHostRuntime {
     }
     /**
      * The stack the runtime runs: `{ descriptor, generation, stale, expired,
-     * restartRequired, lastRefresh? }`, the value the `stackChanged`
-     * callback receives. `undefined` for a test stack.
+     * restartRequired, lastRefresh?, mismatches }`, the value the
+     * `stackChanged` callback receives. `undefined` for a test stack.
      * @returns {any}
      */
     stackStatus() {
@@ -977,6 +1041,29 @@ export class WasmSigningHostRuntime {
     }
 }
 if (Symbol.dispose) WasmSigningHostRuntime.prototype[Symbol.dispose] = WasmSigningHostRuntime.prototype.free;
+
+/**
+ * A host consumer's reference on a worker, released when the handle is freed.
+ */
+export class WasmWorkerClaim {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmWorkerClaim.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmWorkerClaimFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmWorkerClaimFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmworkerclaim_free(ptr, 0);
+    }
+}
+if (Symbol.dispose) WasmWorkerClaim.prototype[Symbol.dispose] = WasmWorkerClaim.prototype.free;
 
 /**
  * Soft-derive a product account public key from a product's hard-subtree key
@@ -1066,26 +1153,6 @@ export function describeCoreStorageKey(encoded) {
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }
-}
-
-/**
- * Whether `productId` is a first-party product the host grants every
- * `RemotePermission` without prompting.
- *
- * Trusted products bypass recorded permissions and permission prompts. Device
- * permissions still need the OS grant. Hosts mediating product network access
- * can use this check before storage.
- *
- * Normalizes before matching, and answers `false` for an id that does not
- * normalize, so an unknown spelling is never read as trusted.
- * @param {string} raw_product_id
- * @returns {boolean}
- */
-export function hasTrustedRemotePermissions(raw_product_id) {
-    const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.hasTrustedRemotePermissions(ptr0, len0);
-    return ret !== 0;
 }
 
 /**
@@ -1220,6 +1287,45 @@ export function setLogLevel(level) {
 }
 
 /**
+ * The id `testStack` serves the product `productId` names under.
+ *
+ * For test hosts: a harness that seeds what the core will read, or works out
+ * an address before a host runs, names the product to something other than a
+ * runtime, so it has to read the name as the core will. On a test stack
+ * whose TLD is not `dot`, `tx-demo.dot` is `tx-demo.<tld>`. Throws for a
+ * stack the core would refuse and for a product the stack does not serve.
+ * @param {any} test_stack
+ * @param {string} product_id
+ * @returns {string}
+ */
+export function testStackServedProductId(test_stack, product_id) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.testStackServedProductId(retptr, addHeapObject(test_stack), ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * This core's wire-contract fingerprint, for a host to stamp on each debug
  * envelope it forwards to the debugger.
  *
@@ -1297,7 +1403,7 @@ function __wbg_get_imports() {
         __wbg__wbg_cb_unref_fffb441def202758: function(arg0) {
             getObject(arg0)._wbg_cb_unref();
         },
-        __wbg_alias_b199696192c0a515: function(arg0, arg1, arg2, arg3, arg4) {
+        __wbg_alias_006a1cf06484d9aa: function(arg0, arg1, arg2, arg3, arg4) {
             const ret = alias(getArrayU8FromWasm0(arg1, arg2), getArrayU8FromWasm0(arg3, arg4));
             const ptr1 = passArray8ToWasm0(ret, wasm.__wbindgen_export);
             const len1 = WASM_VECTOR_LEN;
@@ -1349,6 +1455,10 @@ function __wbg_get_imports() {
                 wasm.__wbindgen_export4(deferred0_0, deferred0_1, 1);
             }
         },
+        __wbg_from_13e323c65fc8f464: function(arg0) {
+            const ret = Array.from(getObject(arg0));
+            return addHeapObject(ret);
+        },
         __wbg_getRandomValues_c44a50d8cfdaebeb: function() { return handleError(function (arg0, arg1) {
             getObject(arg0).getRandomValues(getObject(arg1));
         }, arguments); },
@@ -1393,6 +1503,10 @@ function __wbg_get_imports() {
             const ret = result;
             return ret;
         },
+        __wbg_isArray_0677c962b281d01a: function(arg0) {
+            const ret = Array.isArray(getObject(arg0));
+            return ret;
+        },
         __wbg_length_1f0964f4a5e2c6d8: function(arg0) {
             const ret = getObject(arg0).length;
             return ret;
@@ -1401,7 +1515,7 @@ function __wbg_get_imports() {
             const ret = getObject(arg0).length;
             return ret;
         },
-        __wbg_member_2b73540ed22585b6: function(arg0, arg1, arg2) {
+        __wbg_member_eee83b49e095c2e0: function(arg0, arg1, arg2) {
             const ret = member(getArrayU8FromWasm0(arg1, arg2));
             const ptr1 = passArray8ToWasm0(ret, wasm.__wbindgen_export);
             const len1 = WASM_VECTOR_LEN;
@@ -1439,7 +1553,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_11169(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_12140(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -1466,6 +1580,10 @@ function __wbg_get_imports() {
             const ret = getObject(arg0).now();
             return ret;
         },
+        __wbg_ownKeys_a2745e10effd5d46: function() { return handleError(function (arg0) {
+            const ret = Reflect.ownKeys(getObject(arg0));
+            return addHeapObject(ret);
+        }, arguments); },
         __wbg_parse_1c0d8a8656d7e016: function() { return handleError(function (arg0, arg1) {
             const ret = JSON.parse(getStringFromWasm0(arg0, arg1));
             return addHeapObject(ret);
@@ -1481,8 +1599,15 @@ function __wbg_get_imports() {
         __wbg_prototypesetcall_4770620bbe4688a0: function(arg0, arg1, arg2) {
             Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), getObject(arg2));
         },
-        __wbg_prove_3b98a04b6acbe861: function(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11) {
+        __wbg_prove_40172118c226646d: function(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11) {
             const ret = prove(getArrayU8FromWasm0(arg1, arg2), arg3 >>> 0, getArrayU8FromWasm0(arg4, arg5), getArrayU8FromWasm0(arg6, arg7), getArrayU8FromWasm0(arg8, arg9), getArrayU8FromWasm0(arg10, arg11));
+            const ptr1 = passArray8ToWasm0(ret, wasm.__wbindgen_export);
+            const len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+        },
+        __wbg_prove_multi_context_a24a3085b0212850: function(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11) {
+            const ret = prove_multi_context(getArrayU8FromWasm0(arg1, arg2), arg3 >>> 0, getArrayU8FromWasm0(arg4, arg5), getArrayU8FromWasm0(arg6, arg7), getArrayU8FromWasm0(arg8, arg9), getArrayU8FromWasm0(arg10, arg11));
             const ptr1 = passArray8ToWasm0(ret, wasm.__wbindgen_export);
             const len1 = WASM_VECTOR_LEN;
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
@@ -1502,7 +1627,7 @@ function __wbg_get_imports() {
         __wbg_randomFillSync_6c25eac9869eb53c: function() { return handleError(function (arg0, arg1) {
             getObject(arg0).randomFillSync(takeObject(arg1));
         }, arguments); },
-        __wbg_read_b519f5c98e7da109: function() {
+        __wbg_read_bbd1364d00a556a1: function() {
             const ret = read();
             return addHeapObject(ret);
         },
@@ -1522,7 +1647,7 @@ function __wbg_get_imports() {
             const ret = Reflect.set(getObject(arg0), getObject(arg1), getObject(arg2));
             return ret;
         }, arguments); },
-        __wbg_sign_a09c51ae5197454c: function(arg0, arg1, arg2, arg3, arg4) {
+        __wbg_sign_f74f3b1a31e55492: function(arg0, arg1, arg2, arg3, arg4) {
             const ret = sign(getArrayU8FromWasm0(arg1, arg2), getArrayU8FromWasm0(arg3, arg4));
             const ptr1 = passArray8ToWasm0(ret, wasm.__wbindgen_export);
             const len1 = WASM_VECTOR_LEN;
@@ -1536,7 +1661,7 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
-        __wbg_start_726f55dbba58e077: function(arg0) {
+        __wbg_start_2ff1d87c8d900b83: function(arg0) {
             const ret = start(getObject(arg0));
             return addHeapObject(ret);
         },
@@ -1589,27 +1714,27 @@ function __wbg_get_imports() {
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 129, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_4707);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_5224);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 501, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11111);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 504, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_12082);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 125, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4700);
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_5217);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 127, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4704);
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_5221);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 246, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_10991);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 249, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11961);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000006: function(arg0) {
@@ -1653,22 +1778,22 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_4704(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_4704(arg0, arg1);
+function __wasm_bindgen_func_elem_5221(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_5221(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_10991(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_10991(arg0, arg1);
+function __wasm_bindgen_func_elem_11961(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_11961(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_4707(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_4707(arg0, arg1, addHeapObject(arg2));
+function __wasm_bindgen_func_elem_5224(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_5224(arg0, arg1, addHeapObject(arg2));
 }
 
-function __wasm_bindgen_func_elem_4700(arg0, arg1) {
+function __wasm_bindgen_func_elem_5217(arg0, arg1) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_4700(retptr, arg0, arg1);
+        wasm.__wasm_bindgen_func_elem_5217(retptr, arg0, arg1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1679,10 +1804,10 @@ function __wasm_bindgen_func_elem_4700(arg0, arg1) {
     }
 }
 
-function __wasm_bindgen_func_elem_11111(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_12082(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_11111(retptr, arg0, arg1, addHeapObject(arg2));
+        wasm.__wasm_bindgen_func_elem_12082(retptr, arg0, arg1, addHeapObject(arg2));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1693,8 +1818,8 @@ function __wasm_bindgen_func_elem_11111(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_11169(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_11169(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
+function __wasm_bindgen_func_elem_12140(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_12140(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
 }
 
 const WasmPairingHostRuntimeFinalization = (typeof FinalizationRegistry === 'undefined')
@@ -1709,6 +1834,9 @@ const WasmRendererSubscriptionFinalization = (typeof FinalizationRegistry === 'u
 const WasmSigningHostRuntimeFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmsigninghostruntime_free(ptr, 1));
+const WasmWorkerClaimFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmworkerclaim_free(ptr, 1));
 
 function addHeapObject(obj) {
     if (heap_next === heap.length) heap.push(heap.length + 1);
