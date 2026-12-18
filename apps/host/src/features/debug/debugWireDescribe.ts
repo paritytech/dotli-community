@@ -16,6 +16,7 @@ import {
   type MethodIds,
 } from '@parity/truapi';
 import { CallError, Result, type Codec } from '@parity/truapi/scale';
+import { PHONE_METHODS } from '../signing/index.js';
 
 type WireCodec = {
   /** Decodes a frame's payload. Throws when the bytes are malformed. */
@@ -82,7 +83,6 @@ const WALLET_LINKAGE: readonly ChainLinkage[] = [
   {
     wireTableKey: 'SIGNING_CREATE_TRANSACTION',
     stem: 'CreateTransaction',
-    request: 'VersionedProductAccountTxPayload',
   },
   {
     wireTableKey: 'SIGNING_CREATE_TRANSACTION_WITH_LEGACY_ACCOUNT',
@@ -169,19 +169,24 @@ function buildFrames(): Map<number, FrameEntry> {
       });
     }
   }
-  for (const { wireTableKey, stem, request } of WALLET_LINKAGE) {
-    for (const [wireId, leg] of listLegs(WIRE_TABLE[wireTableKey])) {
+  for (const linkage of WALLET_LINKAGE) {
+    for (const [wireId, leg] of listLegs(WIRE_TABLE[linkage.wireTableKey])) {
       const entry = frames.get(wireId);
       if (entry !== undefined) {
-        const walletCodec =
-          leg === 'request' && request !== undefined
-            ? resolveCodec(request)
-            : resolveLegCodec(`VersionedHost${stem}`, leg);
-        frames.set(wireId, { ...entry, walletCodec });
+        frames.set(wireId, { ...entry, walletCodec: resolveWalletCodec(linkage, leg) });
       }
     }
   }
   return frames;
+}
+
+function resolveWalletCodec({ wireTableKey, stem, request }: ChainLinkage, leg: Leg): WireCodec | null {
+  if (wireTableKey === 'SIGNING_CREATE_TRANSACTION') {
+    return PHONE_METHODS.createTransaction[leg === 'request' ? 'request' : 'response'];
+  }
+  return leg === 'request' && request !== undefined
+    ? resolveCodec(request)
+    : resolveLegCodec(`VersionedHost${stem}`, leg);
 }
 
 function isWireMethod(value: unknown): value is MethodIds {

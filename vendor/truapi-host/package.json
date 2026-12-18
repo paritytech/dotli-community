@@ -100,13 +100,6 @@
     "@parity/truapi": "file:../truapi",
     "neverthrow": "^8.2.0"
   },
-  "devDependencies": {
-    "@playwright/test": "^1.63.0",
-    "happy-dom": "^20.11.2",
-    "@types/bun": "^1.3.0",
-    "esbuild": "^0.28.2",
-    "typescript": "^5.7"
-  },
   "peerDependencies": {
     "@playwright/test": ">=1.40",
     "esbuild": ">=0.20"

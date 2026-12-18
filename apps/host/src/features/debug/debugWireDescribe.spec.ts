@@ -72,7 +72,9 @@ const WALLET_FRAMES = [
   { ids: SIGNING_SIGN_PAYLOAD_WITH_LEGACY_ACCOUNT, version: 1 },
   { ids: SIGNING_SIGN_RAW, version: 1 },
   { ids: SIGNING_SIGN_RAW_WITH_LEGACY_ACCOUNT, version: 1 },
+  { ids: SIGNING_CREATE_TRANSACTION, version: 1 },
   { ids: SIGNING_CREATE_TRANSACTION, version: 2 },
+  { ids: SIGNING_CREATE_TRANSACTION, version: 3 },
   { ids: SIGNING_CREATE_TRANSACTION_WITH_LEGACY_ACCOUNT, version: 1 },
   { ids: RESOURCE_ALLOCATION_REQUEST, version: 1 },
 ];

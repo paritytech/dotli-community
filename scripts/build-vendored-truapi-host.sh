@@ -169,7 +169,7 @@ install_pack() {
 install_pack "$truapi_pack" truapi
 install_pack "$host_pack" truapi-host
 
-# Records the archives as packed; the vendored host then resolves @parity/truapi from its vendored sibling.
+# Keep raw archive hashes. The linked packages install only runtime dependencies and use the vendored client.
 LOCK="$lock" ROOT="$root" REVISION="$revision" REPOSITORY="$recorded_url" BRANCH="$branch" PR="$pr" \
   TRUAPI_PACK="$truapi_pack" HOST_PACK="$host_pack" WASM_LOG="$wasm_log" \
   OVERRIDE_NAME="$override_name" OVERRIDE_SPEC="$override_spec" node --input-type=module -e '
@@ -186,16 +186,18 @@ const fail = (message) => {
 const truapiDir = join(env.ROOT, "vendor/truapi");
 const hostDir = join(env.ROOT, "vendor/truapi-host");
 
+const truapiManifestPath = join(truapiDir, "package.json");
 const hostManifestPath = join(hostDir, "package.json");
-const hostManifestText = readFileSync(hostManifestPath, "utf8");
-const packedSpec = JSON.parse(hostManifestText).dependencies?.[env.OVERRIDE_NAME];
-if (packedSpec === undefined) fail(`vendor/truapi-host does not depend on ${env.OVERRIDE_NAME}`);
-const packedEntry = `${JSON.stringify(env.OVERRIDE_NAME)}: ${JSON.stringify(packedSpec)}`;
-if (hostManifestText.split(packedEntry).length !== 2) fail(`expected exactly one ${packedEntry} in vendor/truapi-host`);
-writeFileSync(
-  hostManifestPath,
-  hostManifestText.replace(packedEntry, `${JSON.stringify(env.OVERRIDE_NAME)}: ${JSON.stringify(env.OVERRIDE_SPEC)}`),
-);
+const truapiManifest = JSON.parse(readFileSync(truapiManifestPath, "utf8"));
+const hostManifest = JSON.parse(readFileSync(hostManifestPath, "utf8"));
+if (hostManifest.dependencies?.[env.OVERRIDE_NAME] === undefined) {
+  fail(`vendor/truapi-host does not depend on ${env.OVERRIDE_NAME}`);
+}
+hostManifest.dependencies[env.OVERRIDE_NAME] = env.OVERRIDE_SPEC;
+for (const [path, manifest] of [[truapiManifestPath, truapiManifest], [hostManifestPath, hostManifest]]) {
+  delete manifest.devDependencies;
+  writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
+}
 
 // build-wasm.mjs announces each bundle as "... truapi --target web --release[ --features a,b] → <dir>/<bundle>".
 const features = {};
@@ -218,14 +220,12 @@ lock.upstreamRepository = env.REPOSITORY;
 if (env.BRANCH) lock.upstreamBranch = env.BRANCH;
 lock.upstreamRevision = env.REVISION;
 lock.packages ??= {};
-const truapiManifest = JSON.parse(readFileSync(join(truapiDir, "package.json"), "utf8"));
 lock.packages["vendor/truapi"] = Object.assign(lock.packages["vendor/truapi"] ?? {}, {
   name: truapiManifest.name,
   version: truapiManifest.version,
   sourceArchiveSha256: sha256(env.TRUAPI_PACK),
   clientSha256: sha256(join(truapiDir, "dist/generated/client.js")),
 });
-const hostManifest = JSON.parse(readFileSync(hostManifestPath, "utf8"));
 lock.packages["vendor/truapi-host"] = Object.assign(lock.packages["vendor/truapi-host"] ?? {}, {
   name: hostManifest.name,
   version: hostManifest.version,
