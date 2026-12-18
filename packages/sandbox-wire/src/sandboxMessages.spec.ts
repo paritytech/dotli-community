@@ -32,6 +32,9 @@ const SANDBOX_SENDS: [string, SandboxToHostMessage][] = [
   ['a navigate to reload', { type: 'dotli:sandbox-navigate', to: 'reload' }],
   ['a block request', { type: 'dotli:bitswap-get', id: 'bitswap-1-1', cid: 'bafyX', frame: 'f-1' }],
   ['a teardown abort', { type: 'dotli:bitswap-abort', ids: ['bitswap-1-1'], frame: 'f-1' }],
+  ['an unlock key ask', { type: 'dotli:unlock-key-get', id: 'k-1', cid: 'bafyX' }],
+  ['an unlock key to keep', { type: 'dotli:unlock-key-keep', cid: 'bafyX', key: new Uint8Array(32).fill(7) }],
+  ['an unlock key to forget', { type: 'dotli:unlock-key-drop', cid: 'bafyX' }],
 ];
 
 describe('sandbox messages', () => {
@@ -52,6 +55,13 @@ describe('sandbox messages', () => {
     ['an abort with a non-string id', { type: 'dotli:bitswap-abort', ids: [1], frame: 'f-1' }],
     ['an abort without a frame id', { type: 'dotli:bitswap-abort', ids: ['r-1'] }],
     ['a debug event from another layer', { type: 'dotli:debug-event', event: { layer: 'main' } }],
+    ['an unlock key ask without an id', { type: 'dotli:unlock-key-get', cid: 'bafyX' }],
+    ['an unlock key ask without a CID', { type: 'dotli:unlock-key-get', id: 'k-1', cid: '' }],
+    ['an unlock key to keep without a CID', { type: 'dotli:unlock-key-keep', key: new Uint8Array(32) }],
+    ['an unlock key to keep that is not bytes', { type: 'dotli:unlock-key-keep', cid: 'bafyX', key: 'secret' }],
+    ['an unlock key to keep of 31 bytes', { type: 'dotli:unlock-key-keep', cid: 'bafyX', key: new Uint8Array(31) }],
+    ['an unlock key to keep of 33 bytes', { type: 'dotli:unlock-key-keep', cid: 'bafyX', key: new Uint8Array(33) }],
+    ['an unlock key to forget without a CID', { type: 'dotli:unlock-key-drop' }],
   ])('As the host, I drop %s', (_name, data) => {
     // When
     const received = parseSandboxToHostMessage(data);
@@ -184,6 +194,38 @@ describe('sandbox messages', () => {
   it('As the sandbox, I drop a result without an id', () => {
     // When
     const received = parseHostToSandboxMessage({ type: 'dotli:bitswap-result', ok: true });
+
+    // Then
+    expect(received).toBeNull();
+  });
+
+  it('As the sandbox, I read the key the host kept for my content', () => {
+    // Given
+    const key = new Uint8Array(32).fill(7);
+
+    // When
+    const received = parseHostToSandboxMessage({ type: 'dotli:unlock-key', id: 'k-1', key });
+
+    // Then
+    expect(received).toEqual({ type: 'dotli:unlock-key', id: 'k-1', key });
+  });
+
+  it.each([
+    ['no key', undefined],
+    ['a key that is not bytes', 'secret'],
+    ['a key of 31 bytes', new Uint8Array(31)],
+    ['a key of 33 bytes', new Uint8Array(33)],
+  ])('As the sandbox, I read an answer with %s as no key', (_name, key) => {
+    // When
+    const received = parseHostToSandboxMessage({ type: 'dotli:unlock-key', id: 'k-1', key });
+
+    // Then
+    expect(received).toEqual({ type: 'dotli:unlock-key', id: 'k-1' });
+  });
+
+  it('As the sandbox, I drop an unlock key answer without an id', () => {
+    // When
+    const received = parseHostToSandboxMessage({ type: 'dotli:unlock-key', key: new Uint8Array(32) });
 
     // Then
     expect(received).toBeNull();

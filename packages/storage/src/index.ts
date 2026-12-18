@@ -29,3 +29,5 @@ export { createStackOfferReader, createStackReader } from './stackReader.js';
 export type { StoredLightSpecs } from './stackStore.js';
 export type { SiteGrant, SiteGrantStore } from './siteGrants.js';
 export { createSiteGrantStore, siteGrants } from './siteGrants.js';
+export type { UnlockKeyStore } from './unlockKeys.js';
+export { createUnlockKeyStore, unlockKeys } from './unlockKeys.js';

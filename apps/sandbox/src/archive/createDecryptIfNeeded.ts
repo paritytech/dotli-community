@@ -5,6 +5,8 @@ import { CONTENT_ERRORS, type ArchiveFiles } from '@dotli/content';
 import { getErrorName } from '@dotli/shared';
 import { createReporter } from '@dotli/metrics';
 
+import type { HostUnlockKeys } from '../hostLink/createHostUnlockKeys.js';
+
 const report = createReporter({ flow: 'content' });
 
 export type CreateDecryptIfNeededParams = {
@@ -17,29 +19,35 @@ export type CreateDecryptIfNeededParams = {
   dismissHostLoading: () => void;
   /** Whether `data` is encrypted content. Never throws. */
   isEncrypted: (data: Uint8Array) => boolean;
+  /** The key that opens `data` under `password`. Rejects when it cannot derive one. */
+  deriveKey: (data: Uint8Array, password: string) => Promise<Uint8Array>;
   /**
-   * The plaintext of `data` under `password`. Rejects a wrong password with an error named
-   * `CONTENT_ERRORS.WRONG_PASSWORD`, and data it cannot decrypt otherwise with any other error.
+   * The plaintext of `data` under `key`. Throws an error named `CONTENT_ERRORS.WRONG_PASSWORD` for a key that does not
+   * open it, and any other error for data it cannot decrypt otherwise.
    */
-  decryptContent: (data: Uint8Array, password: string) => Promise<Uint8Array>;
+  decryptWithKey: (data: Uint8Array, key: Uint8Array) => Uint8Array;
+  /** Where the key of opened content outlives this document. */
+  keys: Pick<HostUnlockKeys, 'read' | 'keep' | 'drop'>;
   /** The files the decrypted `data` holds. Rejects on data that holds none. */
   parseIpfsResponse: (data: Uint8Array) => Promise<ArchiveFiles>;
 };
 
 /**
- * A function that opens encrypted content with the visitor's password. It resolves the content's files, or `null` when
- * the data is not encrypted. It asks again after a wrong password, and rejects with what the prompt rejects with, or
- * with any other decryption or parse failure.
+ * A function that opens encrypted content, with the key remembered for it or else with the password of the visitor. It
+ * resolves the files of the content, or `null` when the data is not encrypted. It asks only when no remembered key
+ * opens the content, and asks again after a wrong password. It rejects with what the prompt rejects with, or with any
+ * other decryption or parse failure.
  */
 export function createDecryptIfNeeded({
   prompt,
   dismissHostLoading,
   isEncrypted,
-  decryptContent,
+  deriveKey,
+  decryptWithKey,
+  keys,
   parseIpfsResponse,
 }: CreateDecryptIfNeededParams): (data: Uint8Array, cid: string) => Promise<ArchiveFiles | null> {
-  // So a re-fetch of the same CID in this tab does not prompt again.
-  const decryptedPasswords = new Map<string, string>();
+  const unlockedKeys = new Map<string, Uint8Array>();
 
   return decryptIfNeeded;
 
@@ -47,9 +55,13 @@ export function createDecryptIfNeeded({
     if (!isEncrypted(data)) {
       return null;
     }
-    report.log.event(`Content ${cid} is encrypted, asking for the password`);
 
-    let password = decryptedPasswords.get(cid);
+    const rememberedFiles = await openWithRememberedKey(data, cid);
+    if (rememberedFiles !== null) {
+      return rememberedFiles;
+    }
+
+    report.log.event(`Content ${cid} is encrypted, asking for the password`);
     dismissHostLoading();
 
     let shownError: string | undefined;
@@ -57,11 +69,13 @@ export function createDecryptIfNeeded({
 
     // Only a wrong password asks again. Any other failure is fatal, rather than an endless misleading prompt.
     for (;;) {
-      password ??= await prompt(shownError !== undefined ? { error: shownError } : {});
+      const password = await prompt(shownError !== undefined ? { error: shownError } : {});
       attempt += 1;
       try {
-        const plaintext = await decryptContent(data, password);
-        decryptedPasswords.set(cid, password);
+        const key = await deriveKey(data, password);
+        const plaintext = decryptWithKey(data, key);
+        unlockedKeys.set(cid, key);
+        keys.keep(cid, key);
         return await parseIpfsResponse(plaintext);
       } catch (error: unknown) {
         if (getErrorName(error) !== CONTENT_ERRORS.WRONG_PASSWORD) {
@@ -69,8 +83,30 @@ export function createDecryptIfNeeded({
         }
         report.log.event(`Wrong password on attempt ${String(attempt)}, asking again`, { attempt });
         shownError = 'Wrong password. Please try again.';
-        password = undefined;
       }
+    }
+  }
+
+  /**
+   * The files of `data` opened with the key remembered for `cid`, or `null` when none is remembered or the one
+   * remembered is wrong, which forgets it. Rejects with any other decryption or parse failure.
+   */
+  async function openWithRememberedKey(data: Uint8Array, cid: string): Promise<ArchiveFiles | null> {
+    const rememberedKey = unlockedKeys.get(cid) ?? (await keys.read(cid));
+    if (rememberedKey === null) {
+      return null;
+    }
+    try {
+      const plaintext = decryptWithKey(data, rememberedKey);
+      report.log.event(`Content ${cid} is encrypted, opened with the remembered key`);
+      unlockedKeys.set(cid, rememberedKey);
+      return await parseIpfsResponse(plaintext);
+    } catch (error: unknown) {
+      if (getErrorName(error) !== CONTENT_ERRORS.WRONG_PASSWORD) {
+        throw error;
+      }
+      keys.drop(cid);
+      return null;
     }
   }
 }

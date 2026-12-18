@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export { createCidFromHash } from './createCidFromHash.js';
-export { decryptContent, isEncrypted } from './decrypt.js';
+export { decryptWithKey, deriveContentKey, isEncrypted } from './decrypt.js';
 export { CONTENT_ERRORS } from './errors.js';
 export { fetchFromIpfs } from './fetchFromIpfs.js';
 export { loadVerify } from './lazy.js';

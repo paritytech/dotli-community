@@ -55,7 +55,7 @@ Build-time and runtime configuration:
 For a context without the runtime config. A name joins only once it reads no overridable field.
 
 `DEBUG`, `CHAIN_ROLES`, `ChainRole`, `getChainRoleForGenesis`, `getActiveFixedServicesConfig`, `FixedServicesConfig`,
-`getActiveSupportedGenesisHashes`, `isValidNetwork`, `Network`.
+`getActiveSupportedGenesisHashes`, `isValidNetwork`, `Network`, `CONTENT_KEY_BYTES`.
 
 ### `@dotli/config/local-roots`
 

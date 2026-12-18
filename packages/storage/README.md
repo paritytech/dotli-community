@@ -9,6 +9,7 @@ dotli's persistent browser data in IndexedDB:
 - the local wallet
 - site grants
 - fetch grants
+- unlock keys
 - scheduled notifications
 - each network's signed stack, read for a start
 
@@ -27,6 +28,7 @@ dotli's persistent browser data in IndexedDB:
   - local wallet
   - site grants
   - fetch grants
+  - unlock keys
   - scheduled notifications
 - **Owns** reading each network's signed stack for a start. It picks the copy to start from, then fetches and checks the
   live copy behind it. It stores that copy once its consumer accepts it, or once its signature verifies for a consumer
@@ -51,6 +53,7 @@ dotli's persistent browser data in IndexedDB:
 | `LocalWalletStore`                                                                              | Local wallet type.                                            |
 | `createSiteGrantStore`, `siteGrants`, `SiteGrant`, `SiteGrantStore`                             | Site grants.                                                  |
 | `createFetchGrantStore`, `fetchGrants`, `FetchGrant`, `FetchGrantKey`, `FetchGrantStore`        | Fetch grants.                                                 |
+| `createUnlockKeyStore`, `unlockKeys`, `UnlockKeyStore`                                          | The key that opened the encrypted content of each product.    |
 | `chat`, `ChatRoomFooter`, `ChatRoomRecord`, `ChatBotRecord`, `ChatMessageRecord`                | Chat rooms and messages. Also chat bots.                      |
 | `scheduledNotifications`, `ScheduledNotificationRecord`                                         | Scheduled notification queue.                                 |
 
@@ -107,6 +110,9 @@ In-memory databases (fake-indexeddb) for tests:
   owner.
 - **Fetch grants:** the user's lasting answer, allowed or denied, to a product fetching a host. One decision per product
   and host. They are the page's own data, so they live in its database, which a reset of the page empties.
+- **Unlock keys:** the key that opened the encrypted content of a product, kept per product with the content it opens,
+  never the password. It lives on the host, since the own origin of a product does not keep storage in every browser. A
+  new key replaces the old one, and a reset of the page empties the store.
 - **Own databases:** the wallet and site grants survive a wipe of the origin the windows share with the landing page.
 - **Chat** lives on the product origin.
 - **Scheduled notifications:** a product's scheduled pushes, at most 20 pending, and its one game reminder, which the

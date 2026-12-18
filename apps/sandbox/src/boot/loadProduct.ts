@@ -64,7 +64,7 @@ export type LoadProductDeps = {
   readArchive: typeof readArchive;
   /** The block source the host relays, or null on the IPFS gateway. */
   blockSource: BitswapBridge['requestBlock'] | null;
-  /** The files of encrypted content once its password is given, or null when it is not encrypted. */
+  /** The files of encrypted content once it is opened, or null when it is not encrypted. */
   decrypt: ReturnType<typeof createDecryptIfNeeded>;
   /** Hands the archive to the service worker that serves its files. */
   storeArchive: (files: ArchiveFiles) => Promise<void>;

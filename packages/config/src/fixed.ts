@@ -12,3 +12,6 @@ export { DEBUG } from './debug.js';
 export type { Network } from './networkNames.js';
 export { isValidNetwork } from './networkNames.js';
 export type { FixedServicesConfig } from './types.js';
+
+/** The length in bytes of the key that opens encrypted content. */
+export const CONTENT_KEY_BYTES = 32;

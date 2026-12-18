@@ -5,6 +5,7 @@
 // ChaCha20-Poly1305 comes from @noble/ciphers because Web Crypto lacks it.
 
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
+import { CONTENT_KEY_BYTES } from '@dotli/config/fixed';
 import { setErrorName } from '@dotli/shared';
 import { CONTENT_ERRORS } from './errors.js';
 
@@ -23,7 +24,6 @@ const MAGIC = new Uint8Array([
 
 const SALT_LENGTH = 16;
 const NONCE_LENGTH = 12;
-const KEY_LENGTH = 32;
 const TAG_LENGTH = 16;
 const HEADER_LENGTH = MAGIC.length + SALT_LENGTH + NONCE_LENGTH;
 const PBKDF2_ITERATIONS = 100_000;
@@ -42,16 +42,21 @@ export function isEncrypted(data: Uint8Array): boolean {
 }
 
 /**
- * The plaintext of encrypted `data` under `password`. Rejects with an error named `CONTENT_ERRORS.WRONG_PASSWORD`,
- * whose cause is the cipher's error, when the password is wrong or the bytes were altered, and with what Web Crypto
- * rejects with when it cannot derive the key.
+ * The key that opens encrypted `data` under `password`. Rejects with what Web Crypto rejects with when it cannot derive
+ * the key.
  */
-export async function decryptContent(data: Uint8Array, password: string): Promise<Uint8Array> {
-  const salt = data.slice(MAGIC.length, MAGIC.length + SALT_LENGTH);
+export function deriveContentKey(data: Uint8Array, password: string): Promise<Uint8Array> {
+  return deriveKey(password, data.slice(MAGIC.length, MAGIC.length + SALT_LENGTH));
+}
+
+/**
+ * The plaintext of encrypted `data` under `key`. Throws an error named `CONTENT_ERRORS.WRONG_PASSWORD`, whose cause is
+ * the error of the cipher, when the key does not open the data or the bytes were altered.
+ */
+export function decryptWithKey(data: Uint8Array, key: Uint8Array): Uint8Array {
   const nonce = data.slice(MAGIC.length + SALT_LENGTH, HEADER_LENGTH);
   const ciphertext = data.slice(HEADER_LENGTH);
 
-  const key = await deriveKey(password, salt);
   const aead = chacha20poly1305(key, nonce, MAGIC);
   try {
     return aead.decrypt(ciphertext);
@@ -77,7 +82,7 @@ async function deriveKey(password: string, salt: Uint8Array): Promise<Uint8Array
       hash: 'SHA-256',
     },
     keyMaterial,
-    KEY_LENGTH * 8,
+    CONTENT_KEY_BYTES * 8,
   );
   return new Uint8Array(bits);
 }

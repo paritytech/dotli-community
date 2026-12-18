@@ -4,7 +4,7 @@
 // The "dotli" database's one schema, and the frame's wallet and the session windows' grants databases.
 
 export const DB_NAME = 'dotli';
-export const DB_VERSION = 9;
+export const DB_VERSION = 10;
 
 export const CID_STORE = 'cids';
 export const NAME_LIST_STORE = 'name_lists';
@@ -22,6 +22,7 @@ export const BLOCK_META_BY_LAST_USED = 'byLastUsed';
 export const FETCH_GRANT_STORE = 'fetch_grants';
 export const STACK_STORE = 'stacks';
 export const LIGHT_SPEC_STORE = 'light_specs';
+export const UNLOCK_KEY_STORE = 'unlock_keys';
 
 type StoreSchema = {
   name: string;
@@ -66,6 +67,8 @@ const DOTLI_STORES: readonly StoreSchema[] = [
   // v9: each network's stored stack and the light specs the light client accepted.
   { name: STACK_STORE, key: { keyPath: 'network' } },
   { name: LIGHT_SPEC_STORE, key: { keyPath: 'network' } },
+  // v10: the key that opened the encrypted content of each product.
+  { name: UNLOCK_KEY_STORE, key: { keyPath: 'label' } },
 ];
 
 /** Creates the stores and indexes an older version lacks. */
