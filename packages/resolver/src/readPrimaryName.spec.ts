@@ -219,7 +219,8 @@ function createFakeApi(storage: Storage, failure?: Error): { api: Api; blocks: s
       return Promise.resolve(storage[contractAddress]?.[slotKey] ?? null);
     },
     resolveTrieIds: () => Promise.resolve(new Map()),
-    readSlots: (_contract, keys) => Promise.resolve(keys.map(() => null)),
+    readSlots: (contractAddress, slotKeys, at) =>
+      Promise.all(slotKeys.map(slotKey => api.readSlot(contractAddress, slotKey, at))),
     onStop: () => () => undefined,
     destroy: () => undefined,
   };

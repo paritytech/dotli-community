@@ -5,6 +5,14 @@ export type DotnsStorageSlots = {
   readonly REGISTRY_RECORDS: number;
   readonly CONTENTHASH: number;
   readonly TEXT_RECORDS?: number;
+  /** Registry mapping slot of the versions a node's records and subnames are checked against, keyed by the node. */
+  readonly REGISTRY_VERSIONS: number;
+  /** Registry mapping slot of each subname's parent node, keyed by the subname's node. */
+  readonly REGISTRY_PARENTS: number;
+  /** ContentResolver mapping slot of the version each contenthash was written under, keyed by the node. */
+  readonly CONTENTHASH_VERSIONS: number;
+  /** ContentResolver mapping slot of the version each text record was written under, keyed by the node, then the key. */
+  readonly TEXT_VERSIONS: number;
   /** Registry storage slot of the protocol registry's address. */
   readonly REGISTRY_PROTOCOL_REGISTRY: number;
   /** Protocol registry mapping slot of its address book, keyed by a bytes32 name. */

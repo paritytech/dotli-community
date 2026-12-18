@@ -98,6 +98,18 @@ export function readWordAsBigInt(data: Uint8Array): bigint {
   return value;
 }
 
+/**
+ * Reads the `uint64` a word holds `offset` bytes above its low end, where Solidity packs the fields of a slot. An unset
+ * word reads as zero.
+ */
+export function decodeUint64(word: Uint8Array | null, offset = 0): bigint {
+  if (word === null) {
+    return 0n;
+  }
+  const end = word.length - offset;
+  return readWordAsBigInt(word.slice(end - 8, end));
+}
+
 /** The address is right-aligned in the word. */
 export function extractAddress(data: Uint8Array): string {
   return toHex(data.slice(12));

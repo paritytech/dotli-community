@@ -19,11 +19,11 @@ import { decodeIpfsContenthashResult } from './decodeIpfsContenthashResult.js';
 import type { ExecutableKind } from './manifestTypes.js';
 import { NetworkSyncTimeoutError } from './networkSyncTimeoutError.js';
 import { readAppLabels } from './readAppLabels.js';
+import { readCurrentBytes } from './readCurrentBytes.js';
 import { readExecutableManifest } from './readExecutableManifest.js';
 import { readLabelStores } from './readLabelStores.js';
 import { readNameOwner } from './readNameOwner.js';
 import { readNewLabels, type LabelStoreCursor } from './readNewLabels.js';
-import { readPinnedBytes } from './readPinnedBytes.js';
 import { readPrimaryName } from './readPrimaryName.js';
 import { readRootManifest } from './readRootManifest.js';
 import { computeMappingSlot, computeNamehash } from './storageSlots.js';
@@ -191,10 +191,12 @@ export function createDotnsResolver({ assetHub, people, dotns, source, open = op
     const contentStart = performance.now();
 
     const readContenthash = () =>
-      readPinnedBytes({
+      readCurrentBytes({
         api,
-        contractAddress: dotns.DOTNS_CONTENT_RESOLVER,
-        baseSlotKey: computeMappingSlot(node, dotns.STORAGE_SLOTS.CONTENTHASH),
+        dotns,
+        name: domain,
+        valueSlotKey: computeMappingSlot(node, dotns.STORAGE_SLOTS.CONTENTHASH),
+        versionSlotKey: computeMappingSlot(node, dotns.STORAGE_SLOTS.CONTENTHASH_VERSIONS),
         context: { mappingKind: 'mapping bytes' },
       });
     const contenthashBytes = await (timed ? m.span(RESOLVE_STORAGE_READ, readContenthash) : readContenthash());
