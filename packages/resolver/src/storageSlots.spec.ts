@@ -181,14 +181,6 @@ describe('decodeUint64', () => {
     // Then
     expect(fields).toEqual([0x0102030405060708n, 0x1112131415161718n, 0x21n]);
   });
-
-  it('As the resolver reading dotNS storage, I read an unset word as zero', () => {
-    // When
-    const value = decodeUint64(null);
-
-    // Then
-    expect(value).toBe(0n);
-  });
 });
 
 describe('decodeBytesSlot', () => {

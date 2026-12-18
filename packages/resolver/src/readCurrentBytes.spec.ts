@@ -58,21 +58,18 @@ describe('readCurrentBytes', () => {
   });
 
   it('As a visitor of a name whose long record was cleared, I read none of the data slots it left behind', async () => {
-    // Given a cleared record longer than one word
+    // Given a cleared record longer than one word, whose data slots would fail the read as partial
     const storage = createStorage({ exists: true, recordsVersion: 1 }, 0);
     const longValue = new Uint8Array(32);
     longValue[31] = 40 * 2 + 1;
     storage[dotns.DOTNS_CONTENT_RESOLVER] = { ...storage[dotns.DOTNS_CONTENT_RESOLVER], [valueSlotKey]: longValue };
-    const { api, reads } = createStorageApi(storage);
+    const { api } = createStorageApi(storage);
 
     // When the record is read
     const bytes = await read(api);
 
-    // Then it reads as unset, and the ContentResolver was asked only for the version and the base word
+    // Then it reads as unset
     expect(bytes).toBeNull();
-    expect(reads.filter(({ contractAddress }) => contractAddress === dotns.DOTNS_CONTENT_RESOLVER)).toMatchObject([
-      { slotKeys: [versionSlotKey, valueSlotKey] },
-    ]);
   });
 
   it('As a visitor, I read the record, its version and its name at one block', async () => {

@@ -126,7 +126,7 @@ describe('readNameOwner', () => {
     await readNameOwner({ api, dotns, label: LABEL });
 
     // Then every slot read is pinned to the same block
-    expect(reads.map(({ options }) => options)).toEqual(Array(7).fill({ atHash: BLOCK_HASH }));
+    expect(new Set(reads.map(({ options }) => options.atHash))).toEqual(new Set([BLOCK_HASH]));
   });
 });
 

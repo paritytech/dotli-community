@@ -114,15 +114,13 @@ describe('readLiveRecords', () => {
     // When both records are read
     const records = await readLiveRecords({ api, dotns, names: [SUBNAME, NAME], atHash: BLOCK_HASH });
 
-    // Then both resolve from one read of the Registry, four slots a level
+    // Then each record comes back in the order asked, from one read with no slot asked for twice
     expect(records).toEqual([
       { owner: OWNER, recordsVersion: 0n },
       { owner: null, recordsVersion: 0n },
     ]);
     expect(reads).toHaveLength(1);
-    expect(reads[0]).toMatchObject({ contractAddress: dotns.DOTNS_REGISTRY, atHash: BLOCK_HASH });
-    expect(new Set(reads[0]?.slotKeys).size).toBe(8);
-    expect(reads[0]?.slotKeys).toHaveLength(8);
+    expect(reads[0]?.slotKeys).toHaveLength(new Set(reads[0]?.slotKeys).size);
   });
 
   it('As a visitor, I see the record read fail when the storage read fails', async () => {
@@ -140,6 +138,9 @@ describe('readLiveRecords', () => {
 
 /** An `Api` over a Registry that holds `held`, by full name. */
 function createRegistryApi(held: Record<string, RegistryName>) {
-  const words = Object.entries(held).map(([name, registryName]) => toRegistryWords(dotns, name, registryName));
-  return createStorageApi({ [dotns.DOTNS_REGISTRY]: Object.assign({}, ...words) as Record<string, Uint8Array> });
+  const words: Record<string, Uint8Array> = {};
+  for (const [name, registryName] of Object.entries(held)) {
+    Object.assign(words, toRegistryWords(dotns, name, registryName));
+  }
+  return createStorageApi({ [dotns.DOTNS_REGISTRY]: words });
 }

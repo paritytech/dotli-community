@@ -1,7 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/** The block a fake `Api` pins every read to. */
+/** The block the first pin of a fake `Api` holds. */
 export const BLOCK_HASH = '0x0b';
 
 /** A stand-in contract address. */

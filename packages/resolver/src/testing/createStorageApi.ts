@@ -28,11 +28,13 @@ export type RegistryName = {
 };
 
 /**
- * An `Api` that answers every read from `storage` at `BLOCK_HASH`, or rejects every slot read with `failure`. `reads`
+ * An `Api` that answers every read from `storage`, or rejects every slot read with `failure`. Its first pin holds
+ * `BLOCK_HASH` and each later pin a newer head, so a read that pins twice shows as a read at another block. `reads`
  * collects each storage read in the order it was made.
  */
 export function createStorageApi(storage: Storage, failure?: Error): { api: Api; reads: StorageRead[] } {
   const reads: StorageRead[] = [];
+  let pins = 0;
   function answer(contractAddress: string, slotKeys: readonly `0x${string}`[], atHash: string) {
     reads.push({ contractAddress, slotKeys, atHash });
     if (failure !== undefined) {
@@ -42,7 +44,11 @@ export function createStorageApi(storage: Storage, failure?: Error): { api: Api;
   }
   const api: Api = {
     whenReady: () => Promise.resolve(),
-    withBestBlock: read => read(BLOCK_HASH),
+    withBestBlock: read => {
+      const head = pins === 0 ? BLOCK_HASH : `${BLOCK_HASH}${'0b'.repeat(pins)}`;
+      pins += 1;
+      return read(head);
+    },
     resolveTrieId: contractAddress => Promise.resolve(contractAddress in storage ? new Uint8Array([1]) : null),
     readSlot: async (contractAddress, slotKey, { atHash }) => {
       const [word = null] = await answer(contractAddress, [slotKey], atHash);
