@@ -32,6 +32,9 @@ The page entry composes the source, which is grouped by runtime responsibility:
   once, since the host fails a silent sandbox. The sandbox asks the host to move its page, since its frame may not
   navigate the top window.
 - **Full reset:** the first load purges what an earlier product left, so a fresh worker starts clean.
+- **Remembered unlock:** once a visitor opens encrypted content, the sandbox hands its key to the host page, which keeps
+  it, and asks the host for it on the next load. A reload, a new tab or a later visit then opens the same content
+  without asking. New content asks again, and so does a visit after the host page was reset.
 - **Lazy UI:** the sandbox's own UI is one chunk, loaded only when needed. A failed chunk load falls back to a static
   Reload message.
 - **Checker:** a module inlined as a classic script, so it runs before any product script. A normal build drops it.

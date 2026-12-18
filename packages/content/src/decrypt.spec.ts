@@ -3,7 +3,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
-import { isEncrypted, decryptContent } from './decrypt.js';
+import { catchError } from '@dotli/shared/testing';
+import { decryptWithKey, deriveContentKey, isEncrypted } from './decrypt.js';
 import { CONTENT_ERRORS } from './errors.js';
 
 const MAGIC = new Uint8Array([0x44, 0x4f, 0x54, 0x4c, 0x49, 0x5f, 0x45, 0x4e, 0x43, 0x01]);
@@ -72,14 +73,15 @@ describe('isEncrypted', () => {
   });
 });
 
-describe('decryptContent', () => {
+describe('decryptWithKey', () => {
   it('As a visitor of an encrypted product, I enter the right password and get the page it was encrypted from', async () => {
     // Given
     const original = new TextEncoder().encode('<html><body>Secret SPA</body></html>');
     const encrypted = await encrypt(original, 'my-password');
+    const key = await deriveContentKey(encrypted, 'my-password');
 
     // When
-    const decrypted = await decryptContent(encrypted, 'my-password');
+    const decrypted = decryptWithKey(encrypted, key);
 
     // Then
     expect(decrypted).toEqual(original);
@@ -88,12 +90,13 @@ describe('decryptContent', () => {
   it('As a visitor of an encrypted product, I enter a wrong password and the decryption fails', async () => {
     // Given
     const encrypted = await encrypt(new TextEncoder().encode('secret'), 'correct');
+    const key = await deriveContentKey(encrypted, 'wrong');
 
     // When
-    const decrypted = decryptContent(encrypted, 'wrong');
+    const thrown = catchError(() => decryptWithKey(encrypted, key));
 
     // Then
-    await expect(decrypted).rejects.toHaveProperty('name', CONTENT_ERRORS.WRONG_PASSWORD);
-    await expect(decrypted).rejects.toHaveProperty('cause');
+    expect(thrown).toHaveProperty('name', CONTENT_ERRORS.WRONG_PASSWORD);
+    expect(thrown).toHaveProperty('cause');
   });
 });

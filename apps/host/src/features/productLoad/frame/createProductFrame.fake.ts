@@ -76,19 +76,22 @@ type FramePostRecord = {
   posts: FramePost[];
   /** What every post throws, or `null` while posts succeed. */
   failure: Error | null;
+  /** Called after each post is recorded, or `null` when no spec listens. */
+  onPost: (() => void) | null;
 };
 
 const framePosts = new WeakMap<HTMLIFrameElement, FramePostRecord>();
 
 /** A frame as an opaque token: the runtime hands it on, listens for its load, compares its window by identity and posts to it. */
 export function createFakeIframe(): HTMLIFrameElement {
-  const record: FramePostRecord = { posts: [], failure: null };
+  const record: FramePostRecord = { posts: [], failure: null, onPost: null };
   const contentWindow = {
     postMessage(message: unknown, options?: WindowPostMessageOptions): void {
       if (record.failure !== null) {
         throw record.failure;
       }
       record.posts.push({ message, targetOrigin: options?.targetOrigin });
+      record.onPost?.();
     },
   };
   // The runtime reads no other member of the element, so the token stands in for it.
@@ -113,4 +116,9 @@ export function readFramePosts(iframe: HTMLIFrameElement): FramePost[] {
 /** Makes every later post to the window of a frame `createFakeIframe` made throw `error`. Throws for any other frame. */
 export function breakFramePosts(iframe: HTMLIFrameElement, error: Error): void {
   readRecord(iframe).failure = error;
+}
+
+/** Calls `notify` after each later post to the window of a frame `createFakeIframe` made. Throws for any other frame. */
+export function notifyOnFramePosts(iframe: HTMLIFrameElement, notify: () => void): void {
+  readRecord(iframe).onPost = notify;
 }

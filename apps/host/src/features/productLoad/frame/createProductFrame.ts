@@ -8,6 +8,7 @@
 import { createMessagePortProvider, type ProductId } from '@parity/truapi';
 import type { IframeHost, IframeHostOptions } from '@parity/truapi-host/web';
 import type { SandboxChannel, SandboxContractMessage, SandboxSender } from '@dotli/sandbox-wire';
+import { unlockKeys as pageUnlockKeys, type UnlockKeyStore } from '@dotli/storage';
 import { createReporter, defineCount, m } from '@dotli/metrics';
 import {
   createRandomId,
@@ -34,6 +35,7 @@ import type { ShowNotification } from '@dotli/ui';
 import type { ProductFacts } from '../resolve/getProductFacts.js';
 import { openLanding } from '../../../kit/getLandingUrl.js';
 import { markAndReload } from '../../../kit/createContinuation.js';
+import { answerUnlockKeyAsks, type UnlockKeyProduct } from './answerUnlockKeyAsks.js';
 
 const walletReport = createReporter({ flow: 'wallet' });
 const uiReport = createReporter({ flow: 'ui' });
@@ -93,6 +95,8 @@ export type ProductFrameParams = {
   notify: ShowNotification;
   /** The host page around the frame. Without one, the browser's. */
   page?: ProductFramePage | undefined;
+  /** Where the key that opened the encrypted content of each product is kept. The store of the page by default. */
+  unlockKeys?: UnlockKeyStore;
   /** The clock and timers the frame stamps its events with and spaces its renders on. The page's own by default. */
   timers?: Timers;
 };
@@ -287,6 +291,7 @@ export function createProductFrame({
   view,
   notify,
   page = BROWSER_PAGE,
+  unlockKeys = pageUnlockKeys,
   timers = realTimers,
 }: ProductFrameParams) {
   // A core that goes down before the product's connection is open closes that connection with it, so the attempt
@@ -639,6 +644,7 @@ export function createProductFrame({
           stopPermissionChanges();
           stopContractAsks();
           stopNavigateAsks();
+          stopUnlockKeyAsks();
           return;
         case 'statusShown':
           view.showStatus(effect.status);
@@ -716,6 +722,8 @@ export function createProductFrame({
     }
   });
 
+  const stopUnlockKeyAsks = answerUnlockKeyAsks({ channel, keys: unlockKeys, findProduct: findShownProduct });
+
   return {
     /**
      * Replaces the product on screen once the new one has connected. Resolves when it is on screen or a newer render
@@ -729,9 +737,9 @@ export function createProductFrame({
      */
     halt,
     /**
-     * Stops hearing permission changes and the sandbox's contract and navigate asks, takes down the product on screen
-     * with its core and ends every render and wait in flight, so a render asked from above resolves as superseded and
-     * neither it nor a later render mounts anything. Safe to call twice or after a failed render.
+     * Stops hearing permission changes and every sandbox ask, takes down the product on screen with its core and ends
+     * every render and wait in flight, so a render asked from above resolves as superseded and neither it nor a later
+     * render mounts anything. Safe to call twice or after a failed render.
      */
     dispose,
   };
@@ -769,6 +777,16 @@ export function createProductFrame({
       return null;
     }
     return shown;
+  }
+
+  /** The product on screen and the content its contract gave it, when its own frame is the sender, or null. */
+  function findShownProduct(sender: SandboxSender): UnlockKeyProduct | null {
+    const cid = findAskingFrame(sender)?.contract?.cid;
+    const state = machine.state.get();
+    if (cid === undefined || !('target' in state)) {
+      return null;
+    }
+    return { label: state.target.label, cid };
   }
 
   function dispose(): void {

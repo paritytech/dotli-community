@@ -8,8 +8,8 @@ import { isExpectedDbError } from './isExpectedDbError.js';
 const storageReport = createReporter({ flow: 'storage' });
 
 /**
- * A cache's storage step that failed. Counted only on failure, tagged `outcome` (error), `reason` (the error's name),
- * `surface` (`cid_cache, block_cache, name_list, stack, light_specs`) and `step` (`read, write, touch, delete, evict, prune, clear`).
+ * A storage step of a cache that failed. Counted only on failure, tagged `outcome` (error), `reason` (the name of the
+ * error), `surface` (the cache each caller names) and `step` (its action).
  */
 const cacheStorageMetric = defineCount<'error'>('cache.storage');
 

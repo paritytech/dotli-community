@@ -27,7 +27,9 @@ Fetches a product's files by CID and proves they match the CID. No gateway or pe
 | `packArchive`                    | Packs `ArchiveFiles` into one buffer plus an offset index.                   |
 | `ArchiveFiles`, `FetchResult`    | A path to bytes map, and a fetch's result.                                   |
 | `CONTENT_ERRORS`                 | Names of the verification and gateway errors. A wrong password has its own.  |
-| `isEncrypted`, `decryptContent`  | Detect and decrypt encrypted content.                                        |
+| `isEncrypted`                    | Tells encrypted content apart.                                               |
+| `deriveContentKey`               | Derives the key that opens encrypted content from its password.              |
+| `decryptWithKey`                 | Decrypts encrypted content with its key.                                     |
 | `createCidFromHash`              | The raw-codec CIDv1 of a hex blake2b-256 hash.                               |
 | `loadVerify`                     | Loads `assertBlockMatchesCid` and `isBlockMatchingCid` on first use.         |
 | `createVerifyingBlockSource`     | Wraps a block source so every block it returns is hashed against its CID.    |

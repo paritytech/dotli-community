@@ -23,5 +23,6 @@ export type {
   SandboxLoadOutcome,
   SandboxNavigateMessage,
   SandboxToHostMessage,
+  UnlockKeyMessage,
 } from './sandboxMessages.js';
 export { isLoadedOutcome, parseApiViolationMessage, parseHostToSandboxMessage, postToHost } from './sandboxMessages.js';

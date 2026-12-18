@@ -216,6 +216,9 @@ request in session storage, so a reload answers the same round.
 - The product's worker executable is its worker manifest with the CID of its `worker` subname, read once per label in a
   page and cached per label. The load starts the read beside the CID, so the worker finds it done.
 - The product frame connects every product as an App as soon as the core is leased. Only the product worker serves chat.
+- **Unlock keys:** the page keeps the key that opened the encrypted content of a product, per product, and hands it only
+  to the frame of that product on screen, for the content it was given. A reload, a new tab or a later visit then opens
+  it without the password.
 
 ### Product worker
 

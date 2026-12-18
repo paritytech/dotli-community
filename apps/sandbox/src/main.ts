@@ -8,7 +8,7 @@
 import './boot/boot.js';
 import '@dotli/ui/styles.css';
 import { BASE_DOMAIN, getActiveServicesConfig, hasLightClient, setActiveNetwork } from '@dotli/config';
-import { decryptContent, isEncrypted, parseIpfsResponse, readArchive } from '@dotli/content';
+import { decryptWithKey, deriveContentKey, isEncrypted, parseIpfsResponse, readArchive } from '@dotli/content';
 import { m, setResolutionId } from '@dotli/metrics';
 import { getEndpointHost } from '@dotli/shared';
 
@@ -22,6 +22,7 @@ import { showPasswordPrompt } from './screens/showPasswordPrompt.js';
 import { createHostMessages } from './hostLink/createHostMessages.js';
 import { getHostUrls } from './hostLink/getHostUrls.js';
 import { createBitswapBridge, createHostOriginRule, type BitswapBridge } from './hostLink/createBitswapBridge.js';
+import { createHostUnlockKeys } from './hostLink/createHostUnlockKeys.js';
 import { loadProduct, type SandboxParams } from './boot/loadProduct.js';
 import { purgeSandboxOriginState } from './boot/purgeSandboxOriginState.js';
 import { runSandbox } from './boot/runSandbox.js';
@@ -60,7 +61,9 @@ const decryptIfNeeded = createDecryptIfNeeded({
   prompt: async options => showPasswordPrompt((await ui.loadUi()).createPasswordPromptView(options)),
   dismissHostLoading: hostMessages.dismissLoading,
   isEncrypted,
-  decryptContent,
+  deriveKey: deriveContentKey,
+  decryptWithKey,
+  keys: createHostUnlockKeys({ window, parent: window.parent, isHostOrigin, ms: SANDBOX_TIMEOUTS.UNLOCK_KEY_ANSWER }),
   parseIpfsResponse,
 });
 

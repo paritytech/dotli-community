@@ -13,4 +13,6 @@ export const SANDBOX_TIMEOUTS = {
   SW_ARCHIVE_ACK: 10_000,
   /** The service worker's answer to the version check. A worker that misses it is left as it is. */
   SW_VERSION_ANSWER: 1_000,
+  /** The answer of the host to the ask for a remembered key. Without it the visitor is asked for the password. */
+  UNLOCK_KEY_ANSWER: 1_000,
 } as const;

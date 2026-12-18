@@ -5,6 +5,8 @@
 // for a while after a deploy, so these shapes are the wire format: a change may add an optional field or a new type,
 // never rename or retype one. Any frame or extension can post to a window, so each side parses what it receives.
 
+import { CONTENT_KEY_BYTES } from '@dotli/config/fixed';
+
 /** How the sandbox's load of the product's content ended. */
 export type SandboxLoadOutcome = 'loaded' | 'failed';
 
@@ -121,15 +123,45 @@ export type BitswapResultMessage =
       code?: number;
     };
 
+/** The sandbox asks the host for the key it keeps for the content `cid` names. */
+export type UnlockKeyGetMessage = {
+  type: 'dotli:unlock-key-get';
+  id: string;
+  cid: string;
+};
+
+/** The sandbox asks the host to keep the key that opened the content `cid` names. */
+export type UnlockKeyKeepMessage = {
+  type: 'dotli:unlock-key-keep';
+  cid: string;
+  key: Uint8Array;
+};
+
+/** The sandbox asks the host to forget the key it keeps for the content `cid` names. */
+export type UnlockKeyDropMessage = {
+  type: 'dotli:unlock-key-drop';
+  cid: string;
+};
+
+/** The answer of the host to an unlock key ask, without a `key` when it keeps none for that content. */
+export type UnlockKeyMessage = {
+  type: 'dotli:unlock-key';
+  id: string;
+  key?: Uint8Array;
+};
+
 export type SandboxToHostMessage =
   | LoadingStatusMessage
   | SandboxDebugEventMessage
   | SandboxContractRequestMessage
   | SandboxNavigateMessage
   | BitswapGetMessage
-  | BitswapAbortMessage;
+  | BitswapAbortMessage
+  | UnlockKeyGetMessage
+  | UnlockKeyKeepMessage
+  | UnlockKeyDropMessage;
 
-export type HostToSandboxMessage = BitswapResultMessage | SandboxContractMessage;
+export type HostToSandboxMessage = BitswapResultMessage | SandboxContractMessage | UnlockKeyMessage;
 
 /**
  * A checker build's report that the product reached a browser API it should reach through the host. The product's page
@@ -148,6 +180,11 @@ function asRecord(data: unknown): Record<string, unknown> | null {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
+}
+
+// Bounds what a frame can make the host keep.
+function isUnlockKey(value: unknown): value is Uint8Array {
+  return value instanceof Uint8Array && value.length === CONTENT_KEY_BYTES;
 }
 
 // The host tags its Sentry reports with a failed step from another origin, so anything but a short snake_case token is
@@ -208,6 +245,29 @@ export function parseSandboxToHostMessage(data: unknown): SandboxToHostMessage |
         ? { type: 'dotli:bitswap-abort', ids, frame }
         : null;
     }
+    case 'dotli:unlock-key-get':
+    case 'dotli:unlock-key-keep':
+    case 'dotli:unlock-key-drop':
+      return parseUnlockKeyAsk(record);
+    default:
+      return null;
+  }
+}
+
+function parseUnlockKeyAsk(
+  data: Record<string, unknown>,
+): UnlockKeyGetMessage | UnlockKeyKeepMessage | UnlockKeyDropMessage | null {
+  const { type, id, cid, key } = data;
+  if (!isNonEmptyString(cid)) {
+    return null;
+  }
+  switch (type) {
+    case 'dotli:unlock-key-get':
+      return isNonEmptyString(id) ? { type, id, cid } : null;
+    case 'dotli:unlock-key-keep':
+      return isUnlockKey(key) ? { type, cid, key } : null;
+    case 'dotli:unlock-key-drop':
+      return { type, cid };
     default:
       return null;
   }
@@ -241,6 +301,8 @@ export function parseHostToSandboxMessage(data: unknown): HostToSandboxMessage |
       return parseBitswapResult(record);
     case 'dotli:sandbox-contract':
       return parseContract(record);
+    case 'dotli:unlock-key':
+      return parseUnlockKey(record);
     default:
       return null;
   }
@@ -265,6 +327,15 @@ function parseBitswapResult(data: Record<string, unknown>): BitswapResultMessage
   };
 }
 
+/** A key of the wrong shape reads as no key, so the sandbox asks for the password. */
+function parseUnlockKey(data: Record<string, unknown>): UnlockKeyMessage | null {
+  const { id, key } = data;
+  if (typeof id !== 'string') {
+    return null;
+  }
+  return { type: 'dotli:unlock-key', id, ...(isUnlockKey(key) ? { key } : {}) };
+}
+
 // Each field rides as the string the host wrote; a non-string is dropped and reads as absent, so an incomplete contract
 // surfaces at `validateSandboxContract` as a recoverable failure, exactly as a URL missing the param once did.
 function parseContract(data: Record<string, unknown>): SandboxContractMessage {
@@ -280,7 +351,9 @@ function parseContract(data: Record<string, unknown>): SandboxContractMessage {
   };
 }
 
-/** To any origin, since the sandbox cannot tell which host origin framed it and nothing it sends is secret. */
+/**
+ * To any origin, since the sandbox cannot tell which host origin framed it. Never for a message that carries a secret.
+ */
 export function postToHost(host: Pick<Window, 'postMessage'>, message: SandboxToHostMessage): void {
   host.postMessage(message, '*');
 }

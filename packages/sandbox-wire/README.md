@@ -23,7 +23,8 @@ delivers over an authenticated reply. It also holds the host's listener.
 - **Contract:** `SANDBOX_SCHEMA_VERSION`, `validateSandboxContract`, `SandboxParams`, `SandboxContractError` (has a
   `recoverable` flag).
 - **Messages:** `parseHostToSandboxMessage`, `postToHost`, `HostToSandboxMessage`, `SandboxToHostMessage`,
-  `BitswapResultMessage`, `SandboxNavigateMessage`, `SandboxContractRequestMessage`, `SandboxContractMessage`.
+  `BitswapResultMessage`, `SandboxNavigateMessage`, `SandboxContractRequestMessage`, `SandboxContractMessage`,
+  `UnlockKeyMessage`.
 - **Violation report:** `parseApiViolationMessage`, `ApiViolationMessage`.
 - **Load outcome:** `SandboxLoadOutcome`, `SandboxLoadFailureReason`, `isLoadedOutcome`.
 - **Channel:** `startSandboxChannel`, `StartedSandboxChannel`, `SandboxChannel` (without `stop`), `SandboxSender`,

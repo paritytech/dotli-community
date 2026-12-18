@@ -11,6 +11,8 @@ import {
   type SandboxMessageType,
   type SandboxNavigateMessage,
 } from '@dotli/sandbox-wire';
+import { createUnlockKeyStore } from '@dotli/storage';
+import { createMemoryIdb } from '@dotli/storage/testing';
 import { bindLogSink, createDeferred, realTimers, type Timers } from '@dotli/shared';
 import { atom } from 'nanostores';
 import { catchError, catchRejection, createManualTimers, nth, readOutcome } from '@dotli/shared/testing';
@@ -47,6 +49,7 @@ import {
   breakFramePosts,
   createFakeIframe,
   createFakeProductFrameView,
+  notifyOnFramePosts,
   readFramePosts,
 } from './createProductFrame.fake.js';
 import { createFakeStoredSession } from '../../account/session/createCoreStorage.fake.js';
@@ -86,6 +89,20 @@ type SandboxAskParams = {
   origin?: string;
 };
 
+type AskForUnlockKeyParams = SandboxAskParams & {
+  /** The id the sandbox gives its ask. */
+  id: string;
+  /** The content whose key the sandbox asks for. */
+  cid: string;
+};
+
+type AskToKeepUnlockKeyParams = SandboxAskParams & {
+  /** The content the key opens. */
+  cid: string;
+  /** The key the sandbox hands the host. */
+  key: Uint8Array;
+};
+
 type AskToNavigateParams = SandboxAskParams & {
   /** Where the sandbox asks the page to go. */
   to: SandboxNavigateMessage['to'];
@@ -120,6 +137,9 @@ const ROOT_LOCATION: PageLocation = {
   search: '',
   hash: '',
 };
+
+/** The key that opens the content of a password protected product. */
+const UNLOCK_KEY = new Uint8Array(32).fill(7);
 
 /** As the bridge wires it, over the real page core with fake runtimes and frames the test can see. */
 function createHarness({
@@ -164,6 +184,7 @@ function createHarness({
     },
   };
   const pageLocation = { ...ROOT_LOCATION, ...location };
+  const unlockKeys = createUnlockKeyStore({ idb: createMemoryIdb() });
   const page = {
     location: () => pageLocation,
     reload: vi.fn(),
@@ -190,11 +211,14 @@ function createHarness({
     },
     notify: () => undefined,
     page,
+    unlockKeys,
     timers,
   });
   return {
     ...fakes,
     frame,
+    /** Where the frame keeps the key that opened the content of each product. */
+    unlockKeys,
     /** The host page the frame reads and moves. */
     page,
     /** The page around the frame. */
@@ -224,6 +248,10 @@ function createHarness({
     askForContract,
     /** The sandbox in a frame asking the page to navigate `to`, or another window asking. */
     askToNavigate,
+    /** The sandbox in a frame asking the host for the key of the content `cid`, or another window asking. */
+    askForUnlockKey,
+    /** The sandbox in a frame handing the host `key` as the one that opens `cid`, or another window handing it. */
+    askToKeepUnlockKey,
     /** Answers the connection the render on a replacement core asks for, and waits until the product is back on screen. */
     reconnect,
     /** Puts up both screens the way the shell does, as disposers the test can count. */
@@ -291,6 +319,14 @@ function createHarness({
 
   function askToNavigate({ to, ...params }: AskToNavigateParams): void {
     postFromSandbox({ type: 'dotli:sandbox-navigate', to } satisfies SandboxNavigateMessage, params);
+  }
+
+  function askForUnlockKey({ id, cid, ...params }: AskForUnlockKeyParams): void {
+    postFromSandbox({ type: 'dotli:unlock-key-get', id, cid }, params);
+  }
+
+  function askToKeepUnlockKey({ cid, key, ...params }: AskToKeepUnlockKeyParams): void {
+    postFromSandbox({ type: 'dotli:unlock-key-keep', cid, key }, params);
   }
 
   function postFromSandbox(data: unknown, { host = 0, from, origin }: SandboxAskParams): void {
@@ -1169,6 +1205,56 @@ describe('product frame contract', () => {
     // Then the reply carries the reset, the one-shot taken once for the render
     const [post] = readFramePosts(iframe);
     expect(post?.message).toMatchObject({ type: 'dotli:sandbox-contract', fullReset: '1' });
+  });
+
+  it('As a visitor who opened a password protected app, I come back and its frame on screen is handed the key the page kept', async () => {
+    // Given
+    const fakes = createHarness();
+    await fakes.settle(buildSubdomainProduct('locked', { cid: 'real-cid' }), 0);
+    await fakes.unlockKeys.set({ label: 'locked', cid: 'real-cid', key: UNLOCK_KEY });
+    const { iframe, options } = nth(fakes.hosts, 0);
+    notifyOnFramePosts(iframe, fakes.changes.notify);
+
+    // When
+    fakes.askForUnlockKey({ id: 'shown', cid: 'real-cid' });
+    await fakes.changes.until(() => readFramePosts(iframe).length > 0);
+
+    // Then
+    expect(readFramePosts(iframe)).toEqual([
+      { message: { type: 'dotli:unlock-key', id: 'shown', key: UNLOCK_KEY }, targetOrigin: options.allowedOrigin },
+    ]);
+  });
+
+  it('As a visitor on a password protected app, a nested window or another product asks for its key and gets none and keeps none', async () => {
+    // Given
+    const fakes = createHarness();
+    await fakes.settle(buildSubdomainProduct('locked', { cid: 'real-cid' }), 0);
+    await fakes.unlockKeys.set({ label: 'locked', cid: 'real-cid', key: UNLOCK_KEY });
+    const { iframe, options } = nth(fakes.hosts, 0);
+    notifyOnFramePosts(iframe, fakes.changes.notify);
+    const nestedPosts: unknown[] = [];
+    const nested = {
+      postMessage: (message: unknown) => {
+        nestedPosts.push(message);
+      },
+    };
+    const other = new URL(options.allowedOrigin ?? '');
+    other.hostname = 'other.app.localhost';
+
+    // When
+    fakes.askForUnlockKey({ id: 'nested', cid: 'real-cid', from: nested });
+    fakes.askForUnlockKey({ id: 'other', cid: 'real-cid', origin: other.origin });
+    fakes.askToKeepUnlockKey({ cid: 'real-cid', key: new Uint8Array(32).fill(1), origin: other.origin });
+    fakes.askForUnlockKey({ id: 'shown', cid: 'real-cid' });
+    await fakes.changes.until(() => readFramePosts(iframe).length > 0);
+    const kept = await fakes.unlockKeys.get('locked', 'real-cid');
+
+    // Then
+    expect(nestedPosts).toEqual([]);
+    expect(readFramePosts(iframe)).toEqual([
+      { message: { type: 'dotli:unlock-key', id: 'shown', key: UNLOCK_KEY }, targetOrigin: options.allowedOrigin },
+    ]);
+    expect(kept).toEqual(UNLOCK_KEY);
   });
 });
 
