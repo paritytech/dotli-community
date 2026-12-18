@@ -37,6 +37,9 @@ export const BUILTIN_NETWORK_SERVICES: Record<Network, ServicesConfig> = {
       rpcs: ['wss://paseo-people-next-system-rpc.polkadot.io'],
       blockTimeMs: 2000,
     },
+    extraLightClientGenesisHashes: [
+      '0xdfb80c44df898cc9b35198b73893f4b46a6686ac9861f11f36b5561e26edba9a', // SQLchain
+    ],
     dotns: {
       DOTNS_REGISTRY: '0xf34054fd76BbF85f216cf9908226D5f0A72E50CA',
       DOTNS_CONTENT_RESOLVER: '0x7F74D7CD50f5a834270E2ad395a01b01891AB37d',

@@ -40,7 +40,13 @@ export function getActiveFixedServicesConfig(): FixedServicesConfig {
 export function getActiveSupportedGenesisHashes(): Set<string> {
   const cfg = getActiveFixedServicesConfig();
   return new Set(
-    [cfg.relay.genesis, cfg.assethub.genesis, cfg.bulletin.genesis, cfg.people.genesis].map(h => h.toLowerCase()),
+    [
+      cfg.relay.genesis,
+      cfg.assethub.genesis,
+      cfg.bulletin.genesis,
+      cfg.people.genesis,
+      ...(cfg.extraLightClientGenesisHashes ?? []),
+    ].map(hash => hash.toLowerCase()),
   );
 }
 

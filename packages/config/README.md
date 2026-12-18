@@ -82,7 +82,8 @@ The network table for Node tooling. Reads no page state.
   - `smoldot-direct`, `smoldot-shared-worker` or `rpc-gateway` as the backend
   - cache switches
 - **Backend facts:** ask what a backend can do (`hasLightClient`), never compare its name.
-- **Chain roles:** a chain is named by its role (`relay`, `assethub`, `bulletin`, `people`) everywhere.
+- **Chain roles:** the stack's core services each have a role (`relay`, `assethub`, `bulletin`, `people`). A network can
+  expose additional stack chains to products through the light client by listing their genesis hashes.
 - **URL form:** settings travel between origins as URL params. Defaults are stripped, so a clean URL means defaults.
 - **Fixed entry:** a worker never receives the runtime config, so it imports `./fixed`, never the bare entry.
 - **Stacks:** each network's link and signed descriptor are build copies that the `trinity-stack` CLI keeps and
