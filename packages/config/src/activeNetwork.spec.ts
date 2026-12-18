@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   getActiveCoreGatewayChains,
+  getActiveCoreGatewaySupportedGenesisHashes,
   getActiveGatewayChains,
   getActiveGatewaySupportedGenesisHashes,
   getActiveServicesConfig,
@@ -16,7 +17,7 @@ import { getSettings } from './settings.js';
 const paseo = NETWORK_NAME_TO_SERVICES_CONFIG['paseo-next-v2'];
 
 // The core set is wider than the advertised gateway set because it also carries host-owned Bulletin operations.
-describe('gateway-supported chains (rpc-gateway mode)', () => {
+describe('Paseo chain support', () => {
   let clearOverride: () => void;
 
   beforeEach(() => {
@@ -81,5 +82,20 @@ describe('gateway-supported chains (rpc-gateway mode)', () => {
 
     // Then
     expect(hashes.has(paseo.bulletin.genesis.toLowerCase())).toBe(true);
+  });
+
+  it('As a product on Paseo, I can target SQLchain through the light client alone', () => {
+    // Given SQLchain's genesis hash
+    const genesis = '0xdfb80c44df898cc9b35198b73893f4b46a6686ac9861f11f36b5561e26edba9a';
+
+    // When the host reads the supported chains for each transport
+    const lightClient = getActiveSupportedGenesisHashes();
+    const gateway = getActiveGatewaySupportedGenesisHashes();
+    const coreGateway = getActiveCoreGatewaySupportedGenesisHashes();
+
+    // Then only the light client serves SQLchain
+    expect(lightClient.has(genesis)).toBe(true);
+    expect(gateway.has(genesis)).toBe(false);
+    expect(coreGateway.has(genesis)).toBe(false);
   });
 });

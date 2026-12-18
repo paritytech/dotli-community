@@ -58,6 +58,8 @@ export type FixedServicesConfig = {
   readonly assethub: FixedChainService;
   readonly bulletin: FixedChainService;
   readonly people: FixedChainService;
+  /** Additional product chains served through the signed stack's light specs. */
+  readonly extraLightClientGenesisHashes?: readonly string[];
   readonly dotns: DotnsContracts;
 };
 
