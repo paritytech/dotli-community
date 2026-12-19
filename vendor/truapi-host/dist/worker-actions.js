@@ -13,14 +13,14 @@ export const RENDERER_ACTION_ENTRY_POINT = {
     publish: (core, item) => core.publishRendererAction(item),
 };
 /** Hand one host-authored action to the core and answer the caller. */
-export function handlePublishAction(entryPoint, core, postToMain, coreId, requestId, item) {
+export function handlePublishAction(entryPoint, core, postToMain, requestId, item) {
     const kind = `${entryPoint.name}Response`;
     if (!core) {
         postToMain({
             kind,
             requestId,
             ok: false,
-            error: `${entryPoint.name} received for unknown core ${coreId}`,
+            error: "worker execution is closed",
         });
         return;
     }

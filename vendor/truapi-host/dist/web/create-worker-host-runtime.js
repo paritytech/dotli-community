@@ -1,3 +1,5 @@
+import { WebWorkerInstances } from "./worker-engine.js";
+import { WorkerObservation } from "./worker-observation.js";
 import { HostChatActionSubscribeItem as HostChatActionSubscribeItemCodec, HostRendererActionSubscribeItem as HostRendererActionSubscribeItemCodec, ProductRendererRenderRequest as ProductRendererRenderRequestCodec, RendererNode as RendererNodeCodec, } from "@parity/truapi";
 import { PermissionAuthorizationRequest as PermissionAuthorizationRequestCodec } from "../generated/host-callbacks.js";
 import { createWasmRawCallbacks } from "../generated/host-callbacks-adapter.js";
@@ -398,6 +400,7 @@ function rejectPendingRuntimeRequests(state, error) {
     rejectAll(state.pendingDeviceEncryptionKeys, error);
     rejectAll(state.pendingProductSubtreePublicKeys, error);
     rejectAll(state.pendingProductIds, error);
+    rejectAll(state.pendingClaims, error);
     rejectAll(state.pendingActions, error);
     for (const renderId of [...state.renders.keys()]) {
         const sink = takeRender(state, renderId);
@@ -526,8 +529,14 @@ function closeCoreState(core, error) {
         return;
     core.disposed = true;
     core.closedError = error;
-    for (const listener of [...core.closeListeners])
-        listener(error);
+    for (const listener of [...core.closeListeners]) {
+        try {
+            listener(error);
+        }
+        catch (err) {
+            console.warn("[truapi worker] provider close listener threw:", err);
+        }
+    }
     core.listeners.clear();
     core.closeListeners.clear();
 }
@@ -560,11 +569,9 @@ function teardown(state, error, fault) {
         }
     }
     state.chainConnections.clear();
-    // A worker nothing can call any more is not wanted.
-    for (const productId of [...state.wantedWorkers]) {
-        handleWorkerDemandChanged(state, productId, false);
-    }
-    state.workerDemandListeners.clear();
+    state.workers.close();
+    for (const observer of state.workerObservers.values())
+        observer.close();
     releaseDebuggerDial(state);
     if (fault) {
         state.worker.terminate();
@@ -626,19 +633,25 @@ function createWebWorkerHostRuntime(worker, host, options) {
             pendingSessionChatIdentityKeys: new Map(),
             pendingProductSubtreePublicKeys: new Map(),
             pendingProductIds: new Map(),
+            pendingClaims: new Map(),
             pendingDeviceStatementKeys: new Map(),
             pendingDeviceEncryptionKeys: new Map(),
             pendingActions: new Map(),
             renders: new Map(),
-            wantedWorkers: new Set(),
-            workerDemandListeners: new Set(),
+            hasWorkerEngine: options.workerEngine !== undefined,
+            workers: new WebWorkerInstances(options.workerEngine, (msg) => postUnlessDisposed(state, msg), () => ++state.nextCoreId, (product, attemptId, coreId) => openProvider(state, product, {
+                kind: "openWorkerExecution",
+                coreId,
+                attemptId,
+            }), (coreId) => handleCoreError(state, coreId, "worker attempt is closed")),
+            workerObservers: new Map(),
             closedError: null,
             logLevel: devLogLevelOverride ?? options.logLevel ?? "off",
             disposed: false,
             nextCoreId: 0,
             coreWireSchemaHash: undefined,
         };
-        let runtime = null;
+        const runtime = buildRuntime(state);
         const notifyFault = (error) => {
             teardown(state, error, true);
         };
@@ -727,12 +740,42 @@ function createWebWorkerHostRuntime(worker, host, options) {
                 case "parseProductIdResponse":
                     settlePending(state.pendingProductIds, msg.requestId, msg);
                     break;
-                case "workerDemandChanged":
-                    // Teardown has already reported every worker unwanted, so a level
-                    // still in flight would put one back that nothing can serve.
-                    if (!state.disposed) {
-                        handleWorkerDemandChanged(state, msg.productId, msg.wanted);
+                case "workerClaimed":
+                    settlePending(state.pendingClaims, msg.claimId, {
+                        ok: true,
+                        value: msg.accepted,
+                    });
+                    break;
+                case "workerObservationFinished":
+                    state.workerObservers.get(msg.observationId)?.finish();
+                    break;
+                case "workerState": {
+                    const value = msg.state;
+                    state.workerObservers.get(msg.observationId)?.publish(value.state === "running"
+                        ? {
+                            state: "running",
+                            execution: buildExecutionCalls(state, value.executionId),
+                        }
+                        : value);
+                    break;
+                }
+                case "workerCrashing":
+                    if (state.disposed)
+                        break;
+                    try {
+                        host.workerCrashing?.(msg.productId, msg.crashes);
                     }
+                    catch (error) {
+                        console.warn("[truapi worker] workerCrashing callback threw:", error);
+                    }
+                    break;
+                case "startWorker":
+                    if (!state.disposed)
+                        state.workers.start(msg.productId, msg.attemptId);
+                    break;
+                case "stopWorker":
+                    failExecutionRenders(state, msg.attemptId, new Error("worker execution is closed"));
+                    state.workers.stop(msg.attemptId);
                     break;
                 case "publishChatActionResponse":
                 case "publishRendererActionResponse":
@@ -804,13 +847,9 @@ function createWebWorkerHostRuntime(worker, host, options) {
                 }
             }
         };
-        // A worker that never loads still installed its dial, and nothing will stream
-        // on its account, so the badge comes off with it. Its own exit rather than
-        // part of `cleanupInit`, which the `ready` path also calls.
         const failInit = (error) => {
             cleanupInit();
-            releaseDebuggerDial(state);
-            worker.terminate();
+            notifyFault(error);
             reject(error);
         };
         const onError = (e) => {
@@ -853,7 +892,6 @@ function createWebWorkerHostRuntime(worker, host, options) {
                 worker.addEventListener("message", onMessage);
                 worker.addEventListener("error", onRuntimeError);
                 worker.addEventListener("messageerror", onMessageError);
-                runtime = buildRuntime(state);
                 exposeDevGlobal(runtime);
                 resolve(runtime);
             }
@@ -887,8 +925,11 @@ function createWebWorkerHostRuntime(worker, host, options) {
 }
 function handleCoreReady(state, coreId, runtime) {
     const pending = state.pendingCores.get(coreId);
-    if (!pending || !runtime)
+    if (!pending) {
+        if (!state.cores.has(coreId))
+            postUnlessDisposed(state, { kind: "disposeCore", coreId });
         return;
+    }
     state.pendingCores.delete(coreId);
     const core = {
         coreId,
@@ -918,9 +959,6 @@ function handleFrameError(state, coreId, error) {
     closeCoreState(core, failure);
     state.cores.delete(coreId);
     state.coreCallbacks.delete(coreId);
-    // Renders left registered would never settle: the worker cancels them with
-    // the core, so nothing further arrives to complete the sink.
-    failRendersForCore(state, coreId, failure);
     try {
         state.worker.postMessage({
             kind: "disposeCore",
@@ -931,41 +969,64 @@ function handleFrameError(state, coreId, error) {
         // ignore if worker is already gone
     }
 }
+function openProvider(state, productId, message, callbacks) {
+    if (state.disposed)
+        return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+    const { promise, resolve, reject } = Promise.withResolvers();
+    state.pendingCores.set(message.coreId, { productId, resolve, reject });
+    try {
+        if (callbacks)
+            state.coreCallbacks.set(message.coreId, createWasmRawCallbacks(callbacks));
+        state.worker.postMessage(message);
+    }
+    catch (error) {
+        state.pendingCores.delete(message.coreId);
+        state.coreCallbacks.delete(message.coreId);
+        reject(toError(error));
+    }
+    return promise;
+}
 function buildRuntime(state) {
     let nextClaimId = 0;
-    const runtime = {
-        coreWireSchemaHash: state.coreWireSchemaHash,
-        createProvider(product, callbacks) {
-            if (state.disposed) {
-                return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+    let nextObservationId = 0;
+    function subscribeWorkerState(request) {
+        const observationId = ++nextObservationId;
+        const observation = new WorkerObservation(() => {
+            if (state.workerObservers.delete(observationId)) {
+                postUnlessDisposed(state, { kind: "unobserveWorker", observationId });
             }
-            return new Promise((resolve, reject) => {
-                const coreId = ++state.nextCoreId;
-                state.pendingCores.set(coreId, {
-                    productId: product.productId,
-                    resolve,
-                    reject,
+        });
+        if (state.disposed) {
+            observation.close();
+        }
+        else {
+            state.workerObservers.set(observationId, observation);
+            try {
+                state.worker.postMessage({
+                    ...request,
+                    observationId,
                 });
-                try {
-                    if (callbacks)
-                        state.coreCallbacks.set(coreId, createWasmRawCallbacks(callbacks));
-                    state.worker.postMessage({
-                        kind: "createCore",
-                        coreId,
-                        product,
-                        ...(callbacks === undefined
-                            ? {}
-                            : {
-                                capabilities: optionalCapabilities(callbacks),
-                            }),
-                    });
-                }
-                catch (err) {
-                    state.pendingCores.delete(coreId);
-                    state.coreCallbacks.delete(coreId);
-                    reject(err instanceof Error ? err : new Error(String(err)));
-                }
-            });
+            }
+            catch (error) {
+                state.workerObservers.delete(observationId);
+                throw error;
+            }
+        }
+        return observation;
+    }
+    const runtime = {
+        get coreWireSchemaHash() {
+            return state.coreWireSchemaHash;
+        },
+        createProvider(product, callbacks) {
+            return openProvider(state, product.productId, {
+                kind: "createCore",
+                coreId: ++state.nextCoreId,
+                product,
+                ...(callbacks === undefined
+                    ? {}
+                    : { capabilities: optionalCapabilities(callbacks) }),
+            }, callbacks);
         },
         disconnectSession() {
             invalidateAllowanceIdentity(state);
@@ -1021,30 +1082,41 @@ function buildRuntime(state) {
                 kind: "notifySessionStoreChanged",
             });
         },
-        claimWorker(productId) {
+        async claimWorker(productId) {
+            if (!state.hasWorkerEngine)
+                throw new Error("no worker engine was supplied");
             const claimId = ++nextClaimId;
-            postUnlessDisposed(state, { kind: "claimWorker", claimId, productId });
+            const accepted = await sendWorkerRequest(state, state.pendingClaims, () => claimId, false, () => ({ kind: "claimWorker", claimId, productId }));
+            if (!accepted || state.disposed)
+                return;
             let released = false;
             return {
+                async waitForExecution() {
+                    if (released || state.disposed)
+                        return;
+                    const step = await subscribeWorkerState({
+                        kind: "waitForExecution",
+                        claimId,
+                    }).next();
+                    if (step.done || released || state.disposed)
+                        return;
+                    if (step.value.state === "running")
+                        return step.value.execution;
+                },
                 release() {
                     if (released)
                         return;
-                    postUnlessDisposed(state, { kind: "releaseWorker", claimId });
                     released = true;
+                    postUnlessDisposed(state, { kind: "releaseWorker", claimId });
                 },
             };
         },
-        subscribeWorkerDemand(listener) {
-            // Teardown cleared the listeners, so one added now would only be
-            // retained, never called.
-            if (state.disposed)
-                return () => { };
-            state.workerDemandListeners.add(listener);
-            for (const productId of state.wantedWorkers) {
-                deliverWorkerDemand(listener, { productId, wanted: true });
-            }
-            return () => {
-                state.workerDemandListeners.delete(listener);
+        reloadWorker(productId) {
+            postUnlessDisposed(state, { kind: "reloadWorker", productId });
+        },
+        workerExecutionState(productId) {
+            return {
+                [Symbol.asyncIterator]: () => subscribeWorkerState({ kind: "observeWorker", productId }),
             };
         },
         activateStoredSession() {
@@ -1171,31 +1243,6 @@ function postUnlessDisposed(state, message) {
         return;
     state.worker.postMessage(message);
 }
-/** Hand one change to one listener, keeping its throw off the caller. */
-function deliverWorkerDemand(listener, change) {
-    try {
-        listener(change);
-    }
-    catch (err) {
-        console.warn("[truapi worker] worker demand listener threw:", err);
-    }
-}
-/** Record one product's wanted level and fan it out to every listener. */
-function handleWorkerDemandChanged(state, productId, wanted) {
-    if (wanted)
-        state.wantedWorkers.add(productId);
-    else
-        state.wantedWorkers.delete(productId);
-    // Delivery runs over a snapshot, and skips anyone no longer subscribed when
-    // their turn comes: a listener that subscribes from inside a listener has
-    // already had this change replayed to it, and one that unsubscribes, or
-    // disposes the runtime, must hear nothing further.
-    for (const listener of [...state.workerDemandListeners]) {
-        if (!state.workerDemandListeners.has(listener))
-            continue;
-        deliverWorkerDemand(listener, { productId, wanted });
-    }
-}
 /** Deliver a render failure without letting the sink's own throw escape. */
 function reportRenderFailure(sink, cause) {
     try {
@@ -1216,10 +1263,10 @@ function takeRender(state, renderId) {
     state.renders.delete(renderId);
     return entry;
 }
-/** Settle and drop every render belonging to one product connection. */
-function failRendersForCore(state, coreId, error) {
+/** Settle every render belonging to the retiring execution. */
+function failExecutionRenders(state, executionId, error) {
     for (const [renderId, entry] of [...state.renders]) {
-        if (entry.coreId !== coreId)
+        if (entry.executionId !== executionId)
             continue;
         const sink = takeRender(state, renderId);
         if (sink)
@@ -1231,9 +1278,9 @@ function failRendersForCore(state, coreId, error) {
  * Encoding runs before registering, so a payload the codec rejects leaves no
  * pending entry behind.
  */
-function publishAction(state, core, kind, encode) {
-    if (state.disposed || core.disposed) {
-        return Promise.reject(new Error("product connection is closed"));
+function publishAction(state, executionId, kind, encode) {
+    if (state.disposed) {
+        return Promise.reject(new Error("worker execution is closed"));
     }
     let action;
     try {
@@ -1242,7 +1289,62 @@ function publishAction(state, core, kind, encode) {
     catch (err) {
         return Promise.reject(toError(err));
     }
-    return sendWorkerRequest(state, state.pendingActions, () => nextActionRequestId++, undefined, (requestId) => ({ kind, coreId: core.coreId, requestId, action }));
+    return sendWorkerRequest(state, state.pendingActions, () => nextActionRequestId++, undefined, (requestId) => ({ kind, executionId, requestId, action }));
+}
+function buildExecutionCalls(state, executionId) {
+    return {
+        publishChatAction(action) {
+            return publishAction(state, executionId, "publishChatAction", () => HostChatActionSubscribeItemCodec.enc(action));
+        },
+        publishRendererAction(item) {
+            return publishAction(state, executionId, "publishRendererAction", () => HostRendererActionSubscribeItemCodec.enc(item));
+        },
+        render(request, sink) {
+            if (state.disposed) {
+                reportRenderFailure(sink, new Error("worker execution is closed"));
+                return () => { };
+            }
+            // Encode before registering, so a request the codec rejects leaves no
+            // render behind that the worker was never told about.
+            let encoded;
+            try {
+                encoded = ProductRendererRenderRequestCodec.enc(request);
+            }
+            catch (err) {
+                reportRenderFailure(sink, err);
+                return () => { };
+            }
+            const renderId = nextRenderId++;
+            state.renders.set(renderId, {
+                executionId,
+                onUpdate: (node) => sink.onUpdate(node),
+                onComplete: () => sink.onComplete?.(),
+                onError: (error) => sink.onError?.(error),
+            });
+            try {
+                state.worker.postMessage({
+                    kind: "renderStart",
+                    executionId,
+                    renderId,
+                    request: encoded,
+                });
+            }
+            catch (err) {
+                const failed = takeRender(state, renderId);
+                if (failed)
+                    reportRenderFailure(failed, err);
+                return () => { };
+            }
+            return () => {
+                if (!takeRender(state, renderId))
+                    return;
+                state.worker.postMessage({
+                    kind: "renderStop",
+                    renderId,
+                });
+            };
+        },
+    };
 }
 function buildProvider(state, core, runtime) {
     const provider = {
@@ -1324,66 +1426,12 @@ function buildProvider(state, core, runtime) {
                 return;
             runtime.setLogLevel(level);
         },
-        publishChatAction(action) {
-            return publishAction(state, core, "publishChatAction", () => HostChatActionSubscribeItemCodec.enc(action));
-        },
-        publishRendererAction(item) {
-            return publishAction(state, core, "publishRendererAction", () => HostRendererActionSubscribeItemCodec.enc(item));
-        },
-        render(request, sink) {
-            if (state.disposed || core.disposed) {
-                sink.onError?.(new Error("product connection is closed"));
-                return () => { };
-            }
-            // Encode before registering, so a request the codec rejects leaves no
-            // render behind that the worker was never told about.
-            let encoded;
-            try {
-                encoded = ProductRendererRenderRequestCodec.enc(request);
-            }
-            catch (err) {
-                reportRenderFailure(sink, err);
-                return () => { };
-            }
-            const renderId = nextRenderId++;
-            state.renders.set(renderId, {
-                coreId: core.coreId,
-                onUpdate: (node) => sink.onUpdate(node),
-                onComplete: () => sink.onComplete?.(),
-                onError: (error) => sink.onError?.(error),
-            });
-            try {
-                state.worker.postMessage({
-                    kind: "renderStart",
-                    coreId: core.coreId,
-                    renderId,
-                    request: encoded,
-                });
-            }
-            catch (err) {
-                const failed = takeRender(state, renderId);
-                if (failed)
-                    reportRenderFailure(failed, err);
-                return () => { };
-            }
-            return () => {
-                if (!takeRender(state, renderId))
-                    return;
-                state.worker.postMessage({
-                    kind: "renderStop",
-                    renderId,
-                });
-            };
-        },
         dispose() {
             if (core.disposed)
                 return;
             closeCoreState(core, new Error("provider disposed"));
             state.cores.delete(core.coreId);
             state.coreCallbacks.delete(core.coreId);
-            // Renders left registered would never settle: the worker cancels them
-            // with the core, so nothing further arrives to complete the sink.
-            failRendersForCore(state, core.coreId, new Error("provider disposed"));
             state.worker.postMessage({
                 kind: "disposeCore",
                 coreId: core.coreId,

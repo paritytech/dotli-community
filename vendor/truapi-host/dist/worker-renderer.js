@@ -4,15 +4,15 @@
 import { errorMessage } from "./error.js";
 /**
  * Open one render stream on the core and forward its items to the main thread.
- * Exactly one terminal is posted per render: the core rejects a request it
- * cannot start by throwing, and otherwise delivers the terminal asynchronously.
+ * The core rejects a request it cannot start by throwing. It delivers each
+ * redraw and the terminal callback asynchronously until cancellation.
  */
-export function handleRenderStart(core, postToMain, renders, coreId, renderId, request) {
+export function handleRenderStart(core, postToMain, renders, executionId, renderId, request) {
     if (!core) {
         postToMain({
             kind: "renderError",
             renderId,
-            error: `render received for unknown core ${coreId}`,
+            error: "worker execution is closed",
         });
         return;
     }
@@ -24,7 +24,7 @@ export function handleRenderStart(core, postToMain, renders, coreId, renderId, r
             stopRender(renders, renderId);
             postToMain({ kind: "renderError", renderId, error: reason });
         });
-        renders.set(renderId, { coreId, subscription });
+        renders.set(renderId, { executionId, subscription });
     }
     catch (err) {
         postToMain({
@@ -40,13 +40,12 @@ export function stopRender(renders, renderId) {
     if (!entry)
         return;
     renders.delete(renderId);
-    entry.subscription.cancel();
     entry.subscription.free();
 }
-/** Cancel every render belonging to one core, before that core is freed. */
-export function stopRendersForCore(renders, coreId) {
+/** Cancel every render belonging to the retiring execution. */
+export function stopExecutionRenders(renders, executionId) {
     for (const [renderId, entry] of [...renders]) {
-        if (entry.coreId === coreId)
+        if (entry.executionId === executionId)
             stopRender(renders, renderId);
     }
 }

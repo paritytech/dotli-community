@@ -113,7 +113,7 @@ export async function startTestHost(options) {
             // is supplied here the way the worker runtime does. The test host runs
             // one product and starts no workers.
             ...createWasmRawCallbacks(host.callbacks),
-            requestWorkerTransition: () => { },
+            startWorker: () => ({ stop() { } }),
         }, hostConfig);
         // The direct core takes a name through a separate entry point, so the
         // shared `activate` above cannot call it directly. Adapt here rather than
@@ -170,7 +170,6 @@ export async function startTestHost(options) {
     // wire provider, the main thread hands back a product core -- so each is
     // normalised to the same "pipe this port" step.
     // Set when the product connects, by whichever topology is running.
-    let publishChatAction;
     // A suite names a product as it likes, and the core opens a product only
     // under an id its stack serves: `tx-demo.dot` names `tx-demo.paseo` on the
     // mock stack. The host asks for that id once and uses it for everything it
@@ -230,14 +229,8 @@ export async function startTestHost(options) {
                         }
                         provider.postMessage(frame);
                     };
-                    const publish = provider.publishChatAction
-                        ? (action) => provider.publishChatAction(action)
-                        : undefined;
-                    publishChatAction = publish;
                     detach = () => {
                         unsubscribe();
-                        if (publishChatAction === publish)
-                            publishChatAction = undefined;
                         provider.dispose();
                     };
                 }
@@ -256,20 +249,7 @@ export async function startTestHost(options) {
                         }
                         void core.receiveFrame(frame);
                     };
-                    // The direct core takes bytes, so the value is encoded here rather
-                    // than inside the provider.
-                    const publish = core.publishChatAction
-                        ? async (action) => {
-                            const { HostChatActionSubscribeItem } = await import("@parity/truapi");
-                            core.publishChatAction(HostChatActionSubscribeItem.enc(action));
-                        }
-                        : undefined;
-                    publishChatAction = publish;
-                    detach = () => {
-                        if (publishChatAction === publish)
-                            publishChatAction = undefined;
-                        core.dispose();
-                    };
+                    detach = () => core.dispose();
                 }
                 port.start();
             })();
@@ -311,12 +291,8 @@ export async function startTestHost(options) {
             });
             return helpers.productAccountAddress(helpers.deriveProductAccountPublicKey(subtree, encoded));
         },
-        injectChatAction: async (action) => {
-            if (!publishChatAction) {
-                throw new Error("no product is connected, so there is no Chat action stream to " +
-                    "publish into; wait for the product frame before injecting");
-            }
-            await publishChatAction(action);
+        async injectChatAction() {
+            throw new Error("operation denied for this execution");
         },
         async switchAccount(name) {
             await loginRequests.settled();

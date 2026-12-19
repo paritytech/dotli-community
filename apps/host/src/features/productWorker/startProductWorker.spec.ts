@@ -1,16 +1,14 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it, onTestFinished } from 'vitest';
-import { asProductId } from '@parity/truapi';
-import type { ExecutableKind, WorkerDemandChange } from '@parity/truapi-host';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { asProductId, type WireProvider } from '@parity/truapi';
+import type { TrUApiProductProvider, WorkerAttempt } from '@parity/truapi-host';
 import { recordReports } from '@dotli/metrics/testing';
-import { createAsyncTaskPool, createDeferred, noop } from '@dotli/shared';
+import { createDeferred, noop } from '@dotli/shared';
 import type { ModuleFiles } from '@dotli/quickjs-runtime';
 import type { WorkerExecutable } from '../productLoad/index.js';
-import type { CoreConnection, CoreProvider } from '../productRuntime/index.js';
-import { createChanges, type Changes } from '../../testing/changes.js';
-import { startProductWorker, type WorkerLease } from './startProductWorker.js';
+import { startProductWorker, type ProductWorkerParams, type WorkerFetchGate } from './startProductWorker.js';
 
 const PRODUCT_ID = asProductId('shop');
 
@@ -20,461 +18,322 @@ const CHAT_EXECUTABLE: WorkerExecutable = { ...EXECUTABLE, includes: { chat: tru
 
 const FILES: ModuleFiles = new Map([['index.js', new TextEncoder().encode('export {};')]]);
 
-type HarnessParams = {
-  /** What the product publishes. A worker by default. */
-  executable?: WorkerExecutable | null;
-  /** Holds the first executable read until the test lets it through. */
-  holdFirstRead?: boolean;
-  /** Leaves the initial demand notification to the test, as when it is still in flight from the core. */
-  holdInitialDemand?: boolean;
-};
-
-/** One worker over a fake page core, whose leases, ledger, reads and VMs the test drives. */
-function createHarness({
-  executable = EXECUTABLE,
-  holdFirstRead = false,
-  holdInitialDemand = false,
-}: HarnessParams = {}) {
-  const changes = createChanges();
+/** Gives the test control over the asynchronous worker startup and both ends of its wire. */
+function createHarness(executable = EXECUTABLE) {
   const reports = recordReports({ onFinished: onTestFinished });
-  const passes = createAsyncTaskPool({ poolSize: 1 });
-  const leases: FakeLease[] = [];
-  const vms: FakeVm[] = [];
-  const served: ServedChat[] = [];
-  const heldRead = createDeferred<undefined>();
-  let reads = 0;
-
-  return {
-    changes,
-    reports,
-    leases,
-    vms,
-    served,
-    reads: () => reads,
-    releaseRead: () => {
-      heldRead.resolve(undefined);
-    },
-    /** Starts the worker, which the test stops when it finishes. */
-    start(): () => void {
-      const stop = startProductWorker({
-        label: 'shop',
-        core: {
-          acquire: () => {
-            const lease = createFakeLease(changes, holdInitialDemand);
-            leases.push(lease);
-            return Promise.resolve(lease.lease);
-          },
-        },
-        readExecutable: async () => {
-          reads += 1;
-          changes.notify();
-          if (holdFirstRead && reads === 1) {
-            await heldRead.promise;
-          }
-          return executable;
-        },
-        readFiles: () => Promise.resolve(FILES),
-        openGate: () => ({ isHostAllowed: () => Promise.resolve(false), dispose: noop }),
-        startVm: () => {
-          const vm = createFakeVm(changes);
-          vms.push(vm);
-          changes.notify();
-          return vm.vm;
-        },
-        serveChat: (connection, files) => {
-          const chat = { connection, files, stopped: false };
-          served.push(chat);
-          return () => {
-            chat.stopped = true;
-          };
-        },
-        passes,
-      });
-      onTestFinished(stop);
-      return stop;
-    },
-    /** Resolves once every pass queued so far has run. */
-    settled: () => passes.call(noop),
-    /** Resolves once the worker runs its `count`th VM. */
-    running: (count = 1) => changes.until(() => vms.length === count),
-  };
-}
-
-/** A chat the worker served, on which connection and with which files, and whether it stopped. */
-type ServedChat = { connection: CoreConnection; files: ModuleFiles; stopped: boolean };
-
-type FakeLease = ReturnType<typeof createFakeLease>;
-
-/** A lease whose ledger counts references as the core does, and whose demand and core loss the test drives. */
-function createFakeLease(changes: Changes, holdInitialDemand: boolean) {
-  let references = 0;
-  let wanted = false;
-  let released = false;
-  let downListener: (() => void) | null = null;
-  const demandListeners = new Set<(change: WorkerDemandChange) => void>();
-  const connections: ExecutableKind[] = [];
-  const opened: CoreConnection[] = [];
-  const providers: { disposed: boolean }[] = [];
-
-  function setDemand(next: boolean): void {
-    wanted = next;
-    for (const listener of [...demandListeners]) {
-      listener({ productId: PRODUCT_ID, wanted });
-    }
-  }
-
-  const lease: WorkerLease = {
-    productId: PRODUCT_ID,
-    runtime: {
-      claimWorker: () => {
-        references += 1;
-        if (references === 1 && !holdInitialDemand) {
-          setDemand(true);
-        }
-        let claimReleased = false;
-        return {
-          release() {
-            if (claimReleased) {
-              return;
-            }
-            claimReleased = true;
-            references -= 1;
-            if (references === 0 && wanted) {
-              setDemand(false);
-            }
-          },
-        };
-      },
-      subscribeWorkerDemand: listener => {
-        demandListeners.add(listener);
-        if (wanted) {
-          listener({ productId: PRODUCT_ID, wanted: true });
-        }
-        changes.notify();
-        return () => {
-          demandListeners.delete(listener);
-        };
-      },
-    },
-    connect: ({ executionKind = 'App' } = {}) => {
-      connections.push(executionKind);
-      // The worker hands the connection on to `own` and the chat it serves, which the fakes answer without reading it.
-      const connection = { productId: PRODUCT_ID, close: noop } as unknown as CoreConnection;
-      opened.push(connection);
-      return Promise.resolve(connection);
-    },
-    own: () => {
-      const provider = createFakeProvider(changes);
-      providers.push(provider.state);
-      return provider.provider;
-    },
-    subscribeDown: listener => {
-      downListener = listener;
+  const files = createDeferred<ModuleFiles>();
+  const opened = createDeferred<TrUApiProductProvider>();
+  const run = createDeferred<undefined>();
+  const approval = createDeferred<boolean>();
+  const toCore = createDeferred<Uint8Array>();
+  const listeners = new Set<(frame: Uint8Array) => void>();
+  const disposeProvider = vi.fn(noop);
+  const providerWire: WireProvider = {
+    postMessage: vi.fn((frame: Uint8Array) => toCore.resolve(frame)),
+    subscribe: listener => {
+      listeners.add(listener);
       return () => {
-        downListener = null;
+        listeners.delete(listener);
       };
     },
-    release: () => {
-      released = true;
-      changes.notify();
-    },
+    dispose: disposeProvider,
   };
+  const provider = providerWire as TrUApiProductProvider;
+  const attempt = {
+    productId: PRODUCT_ID,
+    openExecution: vi.fn(() => opened.promise),
+    moduleStarted: vi.fn(),
+    failed: vi.fn(),
+  } satisfies WorkerAttempt;
 
-  return {
-    lease,
-    connections,
-    opened,
-    providers,
-    references: () => references,
-    released: () => released,
-    subscribed: () => demandListeners.size > 0,
-    /** Tells every demand listener the worker is wanted or not, as other holders come and go. */
-    setDemand,
-    /** The core under the lease goes down. */
-    goDown: () => {
-      downListener?.();
-    },
-  };
-}
-
-type FakeVm = ReturnType<typeof createFakeVm>;
-
-function createFakeVm(changes: Changes) {
   const channel = new MessageChannel();
-  const run = createDeferred<undefined>();
-  let disposed = false;
-  return {
-    vm: {
+  onTestFinished(() => {
+    channel.port1.close();
+    channel.port2.close();
+  });
+  const disposeVm = vi.fn(() => channel.port1.close());
+  const stopChat = vi.fn();
+  const serveChat = vi.fn<NonNullable<ProductWorkerParams['serveChat']>>(() => stopChat);
+  const disposeTap = vi.fn();
+  const forwardToCore = vi.fn((frame: Uint8Array) => provider.postMessage(frame));
+  const gate = {
+    isHostAllowed: vi.fn<WorkerFetchGate['isHostAllowed']>(() => approval.promise),
+    dispose: vi.fn(() => approval.resolve(false)),
+  };
+  const params = {
+    label: 'shop',
+    executable,
+    readFiles: vi.fn<ProductWorkerParams['readFiles']>(() => files.promise),
+    connectProvider: vi.fn<ProductWorkerParams['connectProvider']>(core => ({
+      ...core,
+      postMessage: forwardToCore,
+      dispose: () => {
+        disposeTap();
+        core.dispose();
+      },
+    })),
+    openGate: vi.fn(() => gate),
+    startVm: vi.fn<ProductWorkerParams['startVm']>(() => ({
       wire: channel.port1,
       run: run.promise,
-      dispose: () => {
-        disposed = true;
-        channel.port1.close();
-        changes.notify();
-      },
-    },
-    /** Ends the run as the entrypoint throwing. */
-    fail: (error: Error) => {
-      run.reject(error);
-    },
-    disposed: () => disposed,
-  };
-}
+      dispose: disposeVm,
+    })),
+  } satisfies ProductWorkerParams;
 
-function createFakeProvider(changes: Changes) {
-  const state = { disposed: false };
-  const provider: CoreProvider = {
-    postMessage: noop,
-    subscribe: () => noop,
-    subscribeClose: () => noop,
-    getPermissionAuthorizationStatus: () => Promise.resolve('NotDetermined'),
-    getPermissionAuthorizationStatuses: requests => Promise.resolve(requests.map(() => 'NotDetermined')),
-    setPermissionAuthorizationStatus: () => Promise.resolve(),
-    dispose: () => {
-      state.disposed = true;
-      changes.notify();
+  function start(withChat = true) {
+    const launch = startProductWorker(withChat ? { ...params, serveChat } : params, attempt);
+    onTestFinished(() => launch.stop());
+    return launch;
+  }
+
+  return {
+    attempt,
+    params,
+    reports,
+    files,
+    opened,
+    provider,
+    disposeProvider,
+    run,
+    gate,
+    disposeTap,
+    disposeVm,
+    serveChat,
+    stopChat,
+    forwardToCore,
+    fromVm: toCore.promise,
+    vmPort: channel.port2,
+    emitFromCore(frame: Uint8Array) {
+      for (const listener of listeners) {
+        listener(frame);
+      }
+    },
+    start,
+    async startRunning(withChat = true) {
+      const launch = start(withChat);
+      files.resolve(FILES);
+      opened.resolve(provider);
+      await files.promise;
+      await opened.promise;
+      return launch;
     },
   };
-  return { provider, state };
 }
 
 describe('startProductWorker', () => {
-  it('As a page whose product publishes a worker, I run it in one VM on a Worker-kind connection', async () => {
-    // Given
-    const harness = createHarness();
+  it('opens the attempt once and exchanges frames between the worker VM and its provider', async () => {
+    const worker = createHarness();
+    await worker.startRunning();
+    const request = Uint8Array.of(1, 2);
+    const response = Uint8Array.of(3, 4);
+    const toVm = createDeferred<Uint8Array>();
+    worker.vmPort.onmessage = ({ data }: MessageEvent<Uint8Array>) => toVm.resolve(data);
 
-    // When
-    harness.start();
-    await harness.running();
+    worker.vmPort.postMessage(request);
+    expect(await worker.fromVm).toEqual(request);
+    expect(worker.forwardToCore).toHaveBeenCalledExactlyOnceWith(request);
+    worker.emitFromCore(response);
+    expect(await toVm.promise).toEqual(response);
 
-    // Then
-    expect(harness.leases.map(lease => lease.connections)).toEqual([['Worker']]);
+    expect(worker.attempt.openExecution).toHaveBeenCalledTimes(1);
+    expect(worker.params.connectProvider).toHaveBeenCalledExactlyOnceWith(worker.provider, PRODUCT_ID);
+    expect(worker.params.readFiles).toHaveBeenCalledWith(EXECUTABLE.cid);
+    expect(worker.params.startVm).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ files: FILES, entrypoint: EXECUTABLE.entrypoint }),
+    );
   });
 
-  it('As a page, I wait for demand before starting a worker I claimed', async () => {
-    const harness = createHarness({ holdInitialDemand: true });
-    harness.start();
-    await harness.changes.until(() => harness.leases[0]?.subscribed() === true);
-    await harness.settled();
-    const [lease] = harness.leases;
+  it('does not open the execution if stopped while reading the files', async () => {
+    const worker = createHarness();
+    const launch = worker.start();
 
-    expect(harness.reads()).toBe(0);
+    launch.stop();
+    worker.files.resolve(FILES);
+    await worker.files.promise;
 
-    lease?.setDemand(true);
-    await harness.running();
-
-    expect(lease?.connections).toEqual(['Worker']);
+    expect(worker.attempt.openExecution).not.toHaveBeenCalled();
+    expect(worker.params.startVm).not.toHaveBeenCalled();
+    expect(worker.attempt.failed).not.toHaveBeenCalled();
   });
 
-  it('As a page, I end the VM and its connection once the core no longer wants the worker', async () => {
-    // Given
-    const harness = createHarness();
-    harness.start();
-    await harness.running();
-    const [lease] = harness.leases;
+  it('disposes a late execution without attaching taps or starting a VM', async () => {
+    const worker = createHarness();
+    const launch = worker.start();
+    worker.files.resolve(FILES);
+    await worker.files.promise;
+    expect(worker.attempt.openExecution).toHaveBeenCalledTimes(1);
 
-    // When
-    lease?.setDemand(false);
+    launch.stop();
+    worker.opened.resolve(worker.provider);
+    await worker.opened.promise;
 
-    // Then
-    expect({ vm: harness.vms[0]?.disposed(), connection: lease?.providers[0]?.disposed }).toEqual({
-      vm: true,
-      connection: true,
+    expect(worker.disposeProvider).toHaveBeenCalledTimes(1);
+    expect(worker.params.connectProvider).not.toHaveBeenCalled();
+    expect(worker.params.openGate).not.toHaveBeenCalled();
+    expect(worker.params.startVm).not.toHaveBeenCalled();
+    expect(worker.attempt.failed).not.toHaveBeenCalled();
+  });
+
+  it('ignores an open failure after stop', async () => {
+    const worker = createHarness();
+    const launch = worker.start();
+    worker.files.resolve(FILES);
+    await worker.files.promise;
+
+    launch.stop();
+    worker.opened.reject(new Error('execution closed'));
+    await worker.opened.promise.catch(noop);
+
+    expect(worker.attempt.failed).not.toHaveBeenCalled();
+    expect(worker.reports.expected).toEqual([]);
+  });
+
+  it('unpipes and disposes the running VM, gate and provider adapter only once', async () => {
+    const worker = createHarness();
+    const launch = await worker.startRunning();
+    const approval = worker.params.startVm.mock.lastCall?.[0].isHostAllowed('media.example:443');
+
+    launch.stop();
+    launch.stop();
+    worker.emitFromCore(Uint8Array.of(1));
+    worker.run.resolve(undefined);
+    await worker.run.promise;
+
+    expect(worker.gate.isHostAllowed).toHaveBeenCalledWith('media.example:443');
+    expect(await approval).toBe(false);
+    expect(worker.disposeVm).toHaveBeenCalledTimes(1);
+    expect(worker.disposeTap).toHaveBeenCalledTimes(1);
+    expect(worker.disposeProvider).toHaveBeenCalledTimes(1);
+    expect(worker.gate.dispose).toHaveBeenCalledTimes(1);
+    expect(worker.attempt.moduleStarted).not.toHaveBeenCalled();
+  });
+
+  it('signals readiness when the entrypoint completes, not when the VM opens', async () => {
+    const worker = createHarness();
+    await worker.startRunning();
+
+    expect(worker.attempt.moduleStarted).not.toHaveBeenCalled();
+    worker.run.resolve(undefined);
+    await worker.run.promise;
+
+    expect(worker.attempt.moduleStarted).toHaveBeenCalledTimes(1);
+    expect(worker.disposeVm).not.toHaveBeenCalled();
+    expect(worker.attempt.failed).not.toHaveBeenCalled();
+  });
+
+  it('reports a live file read failure without opening the execution', async () => {
+    const worker = createHarness();
+    worker.start();
+    const error = new Error('worker files unavailable');
+    worker.files.reject(error);
+    await worker.files.promise.catch(noop);
+
+    expect(worker.reports.expected).toMatchObject([{ step: 'worker_files', error }]);
+    expect(worker.attempt.failed).toHaveBeenCalledExactlyOnceWith(error.message);
+    expect(worker.attempt.openExecution).not.toHaveBeenCalled();
+  });
+
+  it('reports a live open failure without opening the gate or starting the VM', async () => {
+    const worker = createHarness();
+    worker.start();
+    worker.files.resolve(FILES);
+    await worker.files.promise;
+    const error = new Error('execution unavailable');
+    worker.opened.reject(error);
+    await worker.opened.promise.catch(noop);
+
+    expect(worker.reports.expected).toMatchObject([{ step: 'worker_connect', error }]);
+    expect(worker.attempt.failed).toHaveBeenCalledExactlyOnceWith(error.message);
+    expect(worker.params.openGate).not.toHaveBeenCalled();
+    expect(worker.params.startVm).not.toHaveBeenCalled();
+  });
+
+  it('closes the raw execution if its provider adapter cannot be created', async () => {
+    const worker = createHarness();
+    const error = new Error('provider instrumentation failed');
+    worker.params.connectProvider.mockImplementation(() => {
+      throw error;
     });
+    await worker.startRunning();
+
+    expect(worker.attempt.failed).toHaveBeenCalledExactlyOnceWith(error.message);
+    expect(worker.disposeProvider).toHaveBeenCalledTimes(1);
+    expect(worker.params.startVm).not.toHaveBeenCalled();
   });
 
-  it('As a page whose product publishes no worker, I run nothing', async () => {
-    // Given
-    const harness = createHarness({ executable: null });
-
-    // When
-    harness.start();
-    await harness.changes.until(() => harness.leases[0]?.subscribed() === true);
-    await harness.settled();
-
-    // Then
-    expect({ reads: harness.reads(), connections: harness.leases[0]?.connections, vms: harness.vms }).toEqual({
-      reads: 1,
-      connections: [],
-      vms: [],
+  it('closes the gate and provider adapter if the VM cannot start', async () => {
+    const worker = createHarness();
+    const error = new Error('VM unavailable');
+    worker.params.startVm.mockImplementation(() => {
+      throw error;
     });
+    await worker.startRunning();
+
+    expect(worker.reports.expected).toMatchObject([{ step: 'worker_start', error }]);
+    expect(worker.attempt.failed).toHaveBeenCalledExactlyOnceWith(error.message);
+    expect(worker.gate.dispose).toHaveBeenCalledTimes(1);
+    expect(worker.disposeTap).toHaveBeenCalledTimes(1);
+    expect(worker.disposeProvider).toHaveBeenCalledTimes(1);
+    expect(worker.attempt.moduleStarted).not.toHaveBeenCalled();
   });
 
-  it('As a page whose worker failed, I report it and run it again only once the demand turns wanted again', async () => {
-    // Given
-    const harness = createHarness();
-    harness.start();
-    await harness.running();
-    const [lease] = harness.leases;
+  it('reports a live entrypoint failure and stops serving Chat and the VM', async () => {
+    const worker = createHarness(CHAT_EXECUTABLE);
+    await worker.startRunning();
+    const error = new Error('entrypoint threw');
+    worker.run.reject(error);
+    await worker.run.promise.catch(noop);
 
-    // When
-    harness.vms[0]?.fail(new Error('The entrypoint threw'));
-    await harness.changes.until(() => harness.vms[0]?.disposed() === true);
-    lease?.setDemand(true);
-    await harness.settled();
-    const runsBeforeTurn = harness.vms.length;
-    lease?.setDemand(false);
-    lease?.setDemand(true);
-    await harness.running(2);
-
-    // Then
-    expect(harness.reports.expected).toMatchObject([{ step: 'worker_run' }]);
-    expect(runsBeforeTurn).toBe(1);
+    expect(worker.reports.expected).toMatchObject([{ step: 'worker_run', error }]);
+    expect(worker.attempt.failed).toHaveBeenCalledExactlyOnceWith(error.message);
+    expect(worker.attempt.moduleStarted).not.toHaveBeenCalled();
+    expect(worker.stopChat).toHaveBeenCalledTimes(1);
+    expect(worker.disposeVm).toHaveBeenCalledTimes(1);
+    expect(worker.gate.dispose).toHaveBeenCalledTimes(1);
+    expect(worker.disposeTap).toHaveBeenCalledTimes(1);
   });
 
-  it('As a page whose core went down, I take the reference again on the replacement and run the worker there', async () => {
-    // Given
-    const harness = createHarness();
-    harness.start();
-    await harness.running();
-    const [first] = harness.leases;
+  it('reports nonfatal VM faults only while live and ignores a late entrypoint rejection', async () => {
+    const worker = createHarness();
+    const launch = await worker.startRunning();
+    const handlers = worker.params.startVm.mock.lastCall?.[0];
+    const error = new Error('product timer threw');
+    handlers?.onError(error);
 
-    // When
-    first?.goDown();
-    await harness.running(2);
+    launch.stop();
+    handlers?.onError(new Error('late fault'));
+    worker.run.reject(new Error('late rejection'));
+    await worker.run.promise.catch(noop);
 
-    // Then
-    const [, replacement] = harness.leases;
-    expect({
-      vm: harness.vms[0]?.disposed(),
-      firstReferences: first?.references(),
-      firstReleased: first?.released(),
-      replacementReferences: replacement?.references(),
-      replacementConnections: replacement?.connections,
-    }).toEqual({
-      vm: true,
-      firstReferences: 0,
-      firstReleased: true,
-      replacementReferences: 1,
-      replacementConnections: ['Worker'],
-    });
+    expect(worker.reports.expected).toMatchObject([{ step: 'worker_fault', error }]);
+    expect(worker.attempt.failed).not.toHaveBeenCalled();
+    expect(worker.attempt.moduleStarted).not.toHaveBeenCalled();
   });
 
-  it('As a page leaving the product, I release only my claim and close the lease and VM', async () => {
-    // Given
-    const harness = createHarness();
-    const stop = harness.start();
-    await harness.running();
-    const [lease] = harness.leases;
-    const otherClaim = lease?.lease.runtime.claimWorker(PRODUCT_ID);
+  it('serves Chat with the worker files until stop when the executable declares it', async () => {
+    const worker = createHarness(CHAT_EXECUTABLE);
+    const launch = await worker.startRunning();
 
-    // When
-    stop();
-    stop();
-
-    // Then
-    expect({
-      vm: harness.vms[0]?.disposed(),
-      references: lease?.references(),
-      released: lease?.released(),
-      subscribed: lease?.subscribed(),
-    }).toEqual({
-      vm: true,
-      references: 1,
-      released: true,
-      subscribed: false,
-    });
-    otherClaim?.release();
+    expect(worker.serveChat).toHaveBeenCalledExactlyOnceWith(FILES);
+    launch.stop();
+    launch.stop();
+    expect(worker.stopChat).toHaveBeenCalledTimes(1);
   });
 
-  it('As a page leaving before demand arrives, I release the claim and never start the worker', async () => {
-    const harness = createHarness({ holdInitialDemand: true });
-    const stop = harness.start();
-    await harness.changes.until(() => harness.leases[0]?.subscribed() === true);
-    const [lease] = harness.leases;
+  it('does not serve Chat when the executable does not declare it', async () => {
+    const worker = createHarness();
+    await worker.startRunning();
 
-    stop();
-    lease?.setDemand(true);
-    await harness.settled();
-
-    expect({
-      reads: harness.reads(),
-      references: lease?.references(),
-      released: lease?.released(),
-      subscribed: lease?.subscribed(),
-    }).toEqual({
-      reads: 0,
-      references: 0,
-      released: true,
-      subscribed: false,
-    });
+    expect(worker.serveChat).not.toHaveBeenCalled();
   });
 
-  it('As a page, I abandon a pending start when the core no longer wants the worker', async () => {
-    const harness = createHarness({ holdFirstRead: true });
-    harness.start();
-    await harness.changes.until(() => harness.reads() === 1);
-    const [lease] = harness.leases;
+  it('starts a Chat-enabled worker without a launch-local Chat hook', async () => {
+    const worker = createHarness(CHAT_EXECUTABLE);
+    await worker.startRunning(false);
+    worker.run.resolve(undefined);
+    await worker.run.promise;
 
-    lease?.setDemand(false);
-    harness.releaseRead();
-    await harness.settled();
-    expect(lease?.connections).toEqual([]);
-
-    lease?.setDemand(true);
-    await harness.running();
-    expect(lease?.connections).toEqual(['Worker']);
-  });
-
-  it('As a page, I start the worker once for demand that repeats while it starts', async () => {
-    // Given
-    const harness = createHarness({ holdFirstRead: true });
-    harness.start();
-    await harness.changes.until(() => harness.reads() === 1);
-    const [lease] = harness.leases;
-
-    // When
-    lease?.setDemand(true);
-    lease?.setDemand(true);
-    harness.releaseRead();
-    await harness.running();
-    await harness.settled();
-
-    // Then
-    expect({ vms: harness.vms.length, reads: harness.reads() }).toEqual({ vms: 1, reads: 1 });
-  });
-
-  it('As a page whose product declares chat, I serve chat on its worker connection with the files the run read', async () => {
-    // Given
-    const harness = createHarness({ executable: CHAT_EXECUTABLE });
-
-    // When
-    harness.start();
-    await harness.running();
-
-    // Then
-    const [lease] = harness.leases;
-    expect(harness.served).toHaveLength(1);
-    expect(harness.served[0]?.connection).toBe(lease?.opened[0]);
-    expect(harness.served[0]?.files).toBe(FILES);
-  });
-
-  it('As a page whose product declares no chat, I serve no chat', async () => {
-    // Given
-    const harness = createHarness();
-
-    // When
-    harness.start();
-    await harness.running();
-
-    // Then
-    expect(harness.served).toEqual([]);
-  });
-
-  it.each([
-    ['the core no longer wants the worker', (lease: FakeLease | undefined) => lease?.setDemand(false)],
-    ['the core under it goes down', (lease: FakeLease | undefined) => lease?.goDown()],
-    ['the page stops the worker', (_lease: FakeLease | undefined, stop: () => void) => stop()],
-  ] as const)('As a page, I stop serving chat as the run ends when %s', async (_case, end) => {
-    // Given
-    const harness = createHarness({ executable: CHAT_EXECUTABLE });
-    const stop = harness.start();
-    await harness.running();
-
-    // When
-    end(harness.leases[0], stop);
-
-    // Then
-    expect(harness.served[0]?.stopped).toBe(true);
+    expect(worker.attempt.moduleStarted).toHaveBeenCalledTimes(1);
+    expect(worker.attempt.failed).not.toHaveBeenCalled();
   });
 });

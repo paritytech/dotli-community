@@ -72,6 +72,7 @@ export type FrameProduct =
       cid: string;
       base?: string | undefined;
       executableManifest?: string | undefined;
+      createWorkerEngine?: PageProduct['createWorkerEngine'];
       facts: ProductFacts;
     };
 
@@ -911,7 +912,13 @@ export function createProductFrame({
     }
     transition.emitSideEffect({
       kind: 'productNamed',
-      product: { label: product.label, productId: product.mode === 'iframe' ? product.productId : undefined },
+      product: {
+        label: product.label,
+        productId: product.mode === 'iframe' ? product.productId : undefined,
+        ...(product.mode === 'subdomain' && product.createWorkerEngine !== undefined
+          ? { createWorkerEngine: product.createWorkerEngine }
+          : undefined),
+      },
     });
     transition.update(leaseCore(run.attempt));
   }

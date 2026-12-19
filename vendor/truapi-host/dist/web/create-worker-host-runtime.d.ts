@@ -1,5 +1,5 @@
 import type { ProductId } from "@parity/truapi";
-import type { ProductRuntimeConfig, LogLevel, PermissionAuthorizationRequest, PermissionAuthorizationStatus, ExecutableKind, RequiredHostCallbacks, TrUApiProductProvider, WorkerDemandChange } from "../index.js";
+import type { ProductRuntimeConfig, LogLevel, PermissionAuthorizationRequest, PermissionAuthorizationStatus, RequiredHostCallbacks, TrUApiProductProvider, WorkerClaim, WorkerEngine, WorkerExecutionState } from "../index.js";
 import type { HostRole, LocalIdentity, LocalIdentityProgress } from "../worker-protocol.js";
 import { type WalletAllowanceSnapshot } from "../wallet-allowances.js";
 export type WebWorkerHostConfig = Omit<ProductRuntimeConfig, "productId" | "executionKind">;
@@ -16,10 +16,7 @@ export interface WorkerPairingHostRuntime {
      * should. Undefined for a core built before the export existed.
      */
     readonly coreWireSchemaHash: string | undefined;
-    createProvider(product: {
-        productId: ProductId;
-        executionKind?: ExecutableKind;
-    }, callbacks?: WebWorkerHostCallbacks): Promise<TrUApiProductProvider>;
+    createProvider(product: Pick<ProductRuntimeConfig, "productId" | "executionKind">, callbacks?: WebWorkerHostCallbacks): Promise<TrUApiProductProvider>;
     disconnectSession(): Promise<void>;
     cancelPairing(): void;
     notifySessionStoreChanged(): void;
@@ -97,17 +94,12 @@ export interface WorkerPairingHostRuntime {
      */
     parseProductId(value: string): Promise<ProductId>;
     getProductSubtreePublicKey(productId: ProductId, timeoutMs?: number): Promise<Uint8Array | undefined>;
-    /** Hold one reference until this consumer releases it. Repeated release is safe. */
-    claimWorker(productId: ProductId): {
-        release(): void;
-    };
-    /**
-     * Observe which product workers the host should run. The listener first
-     * receives `wanted: true` for every product wanted right now, then each
-     * change as it happens, and `wanted: false` for every remaining product
-     * when the runtime is disposed. Returns the unsubscribe.
-     */
-    subscribeWorkerDemand(listener: (change: WorkerDemandChange) => void): () => void;
+    /** Hold a reference until release. An unserved product has no claim. */
+    claimWorker(productId: ProductId): Promise<WorkerClaim | undefined>;
+    /** Replace the current worker for a claimed product. */
+    reloadWorker(productId: ProductId): void;
+    /** Each collector receives the current state and subsequent changes until it exits or the host closes. */
+    workerExecutionState(productId: ProductId): AsyncIterable<WorkerExecutionState>;
     setLogLevel(level: LogLevel): void;
     dispose(): void;
 }
@@ -153,6 +145,8 @@ export declare function productionReason(fromOption: string | null | undefined, 
  */
 export declare function resolveDebuggerEnablement(fromOption: string | null | undefined, fromBuild: string | null): DebuggerEnablement;
 interface CreateWebWorkerHostRuntimeOptions {
+    /** Runs product workers for hosts that claim them. */
+    workerEngine?: WorkerEngine;
     logLevel?: LogLevel;
     hostConfig: WebWorkerHostConfig;
     /**
@@ -191,7 +185,9 @@ export interface CreateWebWorkerPairingHostRuntimeOptions extends CreateWebWorke
 export interface CreateWebWorkerSigningHostRuntimeOptions extends CreateWebWorkerHostRuntimeOptions {
     hostConfig: WebWorkerSigningHostConfig;
 }
-export type WebWorkerHostCallbacks = RequiredHostCallbacks;
+export type WebWorkerHostCallbacks = RequiredHostCallbacks & {
+    workerCrashing?(productId: ProductId, crashes: number): void;
+};
 export declare function createWebWorkerPairingHostRuntime(worker: Worker, host: WebWorkerHostCallbacks, options: CreateWebWorkerPairingHostRuntimeOptions): Promise<WorkerPairingHostRuntime>;
 export declare function createWebWorkerSigningHostRuntime(worker: Worker, host: WebWorkerHostCallbacks, options: CreateWebWorkerSigningHostRuntimeOptions): Promise<WorkerSigningHostRuntime>;
 /**

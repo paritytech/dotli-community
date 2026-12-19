@@ -43,6 +43,23 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// dist/error.js
+function errorMessage(err2) {
+  if (err2 instanceof Error)
+    return err2.message;
+  if (typeof err2 === "string")
+    return err2;
+  return JSON.stringify(err2) ?? String(err2);
+}
+function toError(err2) {
+  return err2 instanceof Error ? err2 : new Error(errorMessage(err2));
+}
+var init_error = __esm({
+  "dist/error.js"() {
+    "use strict";
+  }
+});
+
 // dist/generated/host-callbacks.js
 var S, import_truapi2, AccountAccessReview, AccountAliasReview, AuthState, BulletinCid, ChainExtensionVersion, ChatFeedOutcome, ChatRoomChangeOutcome, ChatRoomState, ConfirmationBlock, ConfirmationOrigin, ConfirmationRequester, ConfirmationTitle, ContentReview, CoreStorageKey, CreateProofReview, CreateTransactionReview, CrossProductSignatureKind, DevicePermissionStatus, ExpandedCardCoverOutcome, ExpandedCardTurnOutcome, ExtensionVersionMap, FundingAmountIssue, FundingPresentOutcome, FundingPresentation, FundingQuoteList, FundingQuoteRow, FundingQuoteState, FundingQuoteUnavailable, HonourNotice, HonourReview, HonourSheet, HonourVoteRemoval, HostContactPick, HostContactUsernames, HostScan, IdentityDisclosureReview, ImageFormat, ImageReference, LegacySigningAccount, LoginFailureKind, NftPurseDrainDestination, NftPurseDrainReview, PermissionAuthorizationRequest, PermissionAuthorizationStatus, PermissionDecision, PreimageSubmitReview, ProductBrand, ProductContext, ProductSubtreeReview, ResourceAllocationReview, SessionUiInfo, SignPayloadReview, SignRawReview, SignVrfReview, StatementStoreProductSignReview, StoredPermissionRequest, UserConfirmationReview;
 var init_host_callbacks = __esm({
@@ -107,23 +124,6 @@ var init_host_callbacks = __esm({
     StatementStoreProductSignReview = S.lazy(() => S.Struct({ callingProductId: S.Option(import_truapi2.ProductId), account: import_truapi2.ProductAccountId, payload: S.Bytes() }));
     StoredPermissionRequest = S.lazy(() => S.TaggedUnion({ Device: import_truapi2.HostDevicePermissionRequest, Remote: import_truapi2.RemotePermissionRequest, IdentityDisclosure: S._void, AccountAccess: S.Struct({ target: S.str }), CrossProductSignature: S.Struct({ target: S.str, kind: CrossProductSignatureKind }) }));
     UserConfirmationReview = S.lazy(() => S.TaggedUnion({ SignPayload: SignPayloadReview, SignRaw: SignRawReview, StatementStoreProductSign: StatementStoreProductSignReview, CreateTransaction: CreateTransactionReview, AccountAlias: AccountAliasReview, CreateProof: CreateProofReview, IdentityDisclosure: IdentityDisclosureReview, ResourceAllocation: ResourceAllocationReview, PreimageSubmit: PreimageSubmitReview, AccountAccess: AccountAccessReview, SignVrf: SignVrfReview, ProductSubtree: ProductSubtreeReview, NftPurseDrain: NftPurseDrainReview, Honour: HonourReview, Content: ContentReview }));
-  }
-});
-
-// dist/error.js
-function errorMessage(err2) {
-  if (err2 instanceof Error)
-    return err2.message;
-  if (typeof err2 === "string")
-    return err2;
-  return JSON.stringify(err2) ?? String(err2);
-}
-function toError(err2) {
-  return err2 instanceof Error ? err2 : new Error(errorMessage(err2));
-}
-var init_error = __esm({
-  "dist/error.js"() {
-    "use strict";
   }
 });
 
@@ -1035,6 +1035,143 @@ function retire(connection) {
   }
 }
 
+// dist/web/worker-engine.js
+init_error();
+var closed = () => new Error("worker execution is closed");
+var WebWorkerInstances = class {
+  engine;
+  post;
+  nextCoreId;
+  openCore;
+  cancelOpen;
+  instances = /* @__PURE__ */ new Map();
+  constructor(engine, post, nextCoreId, openCore, cancelOpen) {
+    this.engine = engine;
+    this.post = post;
+    this.nextCoreId = nextCoreId;
+    this.openCore = openCore;
+    this.cancelOpen = cancelOpen;
+  }
+  start(productId, id) {
+    if (this.instances.has(id))
+      return;
+    const entry = {};
+    this.instances.set(id, entry);
+    const active = () => this.instances.get(id) === entry;
+    const attempt = {
+      productId,
+      openExecution: async () => {
+        if (!active())
+          throw closed();
+        if (entry.coreId !== void 0)
+          throw new Error("worker execution was already opened");
+        entry.coreId = this.nextCoreId();
+        const provider = await this.openCore(productId, id, entry.coreId);
+        if (!active()) {
+          provider.dispose();
+          throw closed();
+        }
+        entry.provider = provider;
+        return provider;
+      },
+      moduleStarted: () => {
+        if (active())
+          this.post({ kind: "moduleStarted", attemptId: id });
+      },
+      failed: (reason) => {
+        if (active())
+          this.post({ kind: "workerFailed", attemptId: id, reason });
+      }
+    };
+    if (!this.engine) {
+      attempt.failed("no worker engine was supplied");
+      return;
+    }
+    try {
+      const launch = this.engine.start(attempt);
+      if (typeof launch?.stop !== "function")
+        throw new Error("worker engine start must return a launch with stop()");
+      if (active())
+        entry.launch = launch;
+      else
+        stopLaunch(launch);
+    } catch (error) {
+      attempt.failed(errorMessage(error));
+    }
+  }
+  stop(id) {
+    const entry = this.instances.get(id);
+    if (!entry)
+      return;
+    this.instances.delete(id);
+    if (entry.coreId !== void 0)
+      this.cancelOpen(entry.coreId);
+    try {
+      entry.provider?.dispose();
+    } catch (error) {
+      console.warn("[truapi worker] provider disposal failed:", error);
+    }
+    if (entry.launch)
+      stopLaunch(entry.launch);
+  }
+  close() {
+    for (const id of this.instances.keys())
+      this.stop(id);
+  }
+};
+function stopLaunch(launch) {
+  try {
+    launch.stop();
+  } catch (error) {
+    console.warn("[truapi worker] engine stop failed:", error);
+  }
+}
+
+// dist/web/worker-observation.js
+var done = { done: true, value: void 0 };
+var WorkerObservation = class {
+  unsubscribe;
+  buffered = [];
+  pending = [];
+  closed = false;
+  constructor(unsubscribe) {
+    this.unsubscribe = unsubscribe;
+  }
+  publish(state) {
+    if (this.closed)
+      return;
+    const read = this.pending.shift();
+    if (read)
+      read({ done: false, value: state });
+    else
+      this.buffered.push(state);
+  }
+  async next() {
+    const value = this.buffered.shift();
+    if (value)
+      return { done: false, value };
+    if (this.closed)
+      return done;
+    return new Promise((resolve) => this.pending.push(resolve));
+  }
+  finish() {
+    if (this.closed)
+      return;
+    this.closed = true;
+    for (const read of this.pending.splice(0))
+      read(done);
+    this.unsubscribe();
+  }
+  close() {
+    this.buffered.length = 0;
+    this.finish();
+  }
+  async return() {
+    this.close();
+    return done;
+  }
+};
+
 // dist/web/create-worker-host-runtime.js
 var import_truapi4 = require("@parity/truapi");
 init_host_callbacks();
@@ -1406,6 +1543,7 @@ function rejectPendingRuntimeRequests(state, error) {
   rejectAll(state.pendingDeviceEncryptionKeys, error);
   rejectAll(state.pendingProductSubtreePublicKeys, error);
   rejectAll(state.pendingProductIds, error);
+  rejectAll(state.pendingClaims, error);
   rejectAll(state.pendingActions, error);
   for (const renderId of [...state.renders.keys()]) {
     const sink = takeRender(state, renderId);
@@ -1520,8 +1658,13 @@ function closeCoreState(core, error) {
     return;
   core.disposed = true;
   core.closedError = error;
-  for (const listener of [...core.closeListeners])
-    listener(error);
+  for (const listener of [...core.closeListeners]) {
+    try {
+      listener(error);
+    } catch (err2) {
+      console.warn("[truapi worker] provider close listener threw:", err2);
+    }
+  }
   core.listeners.clear();
   core.closeListeners.clear();
 }
@@ -1550,10 +1693,9 @@ function teardown(state, error, fault) {
     }
   }
   state.chainConnections.clear();
-  for (const productId of [...state.wantedWorkers]) {
-    handleWorkerDemandChanged(state, productId, false);
-  }
-  state.workerDemandListeners.clear();
+  state.workers.close();
+  for (const observer of state.workerObservers.values())
+    observer.close();
   releaseDebuggerDial(state);
   if (fault) {
     state.worker.terminate();
@@ -1606,19 +1748,25 @@ function createWebWorkerHostRuntime(worker, host, options) {
       pendingSessionChatIdentityKeys: /* @__PURE__ */ new Map(),
       pendingProductSubtreePublicKeys: /* @__PURE__ */ new Map(),
       pendingProductIds: /* @__PURE__ */ new Map(),
+      pendingClaims: /* @__PURE__ */ new Map(),
       pendingDeviceStatementKeys: /* @__PURE__ */ new Map(),
       pendingDeviceEncryptionKeys: /* @__PURE__ */ new Map(),
       pendingActions: /* @__PURE__ */ new Map(),
       renders: /* @__PURE__ */ new Map(),
-      wantedWorkers: /* @__PURE__ */ new Set(),
-      workerDemandListeners: /* @__PURE__ */ new Set(),
+      hasWorkerEngine: options.workerEngine !== void 0,
+      workers: new WebWorkerInstances(options.workerEngine, (msg) => postUnlessDisposed(state, msg), () => ++state.nextCoreId, (product, attemptId, coreId) => openProvider(state, product, {
+        kind: "openWorkerExecution",
+        coreId,
+        attemptId
+      }), (coreId) => handleCoreError(state, coreId, "worker attempt is closed")),
+      workerObservers: /* @__PURE__ */ new Map(),
       closedError: null,
       logLevel: devLogLevelOverride ?? options.logLevel ?? "off",
       disposed: false,
       nextCoreId: 0,
       coreWireSchemaHash: void 0
     };
-    let runtime = null;
+    const runtime = buildRuntime(state);
     const notifyFault = (error) => {
       teardown(state, error, true);
     };
@@ -1699,10 +1847,39 @@ function createWebWorkerHostRuntime(worker, host, options) {
         case "parseProductIdResponse":
           settlePending(state.pendingProductIds, msg.requestId, msg);
           break;
-        case "workerDemandChanged":
-          if (!state.disposed) {
-            handleWorkerDemandChanged(state, msg.productId, msg.wanted);
+        case "workerClaimed":
+          settlePending(state.pendingClaims, msg.claimId, {
+            ok: true,
+            value: msg.accepted
+          });
+          break;
+        case "workerObservationFinished":
+          state.workerObservers.get(msg.observationId)?.finish();
+          break;
+        case "workerState": {
+          const value = msg.state;
+          state.workerObservers.get(msg.observationId)?.publish(value.state === "running" ? {
+            state: "running",
+            execution: buildExecutionCalls(state, value.executionId)
+          } : value);
+          break;
+        }
+        case "workerCrashing":
+          if (state.disposed)
+            break;
+          try {
+            host.workerCrashing?.(msg.productId, msg.crashes);
+          } catch (error) {
+            console.warn("[truapi worker] workerCrashing callback threw:", error);
           }
+          break;
+        case "startWorker":
+          if (!state.disposed)
+            state.workers.start(msg.productId, msg.attemptId);
+          break;
+        case "stopWorker":
+          failExecutionRenders(state, msg.attemptId, new Error("worker execution is closed"));
+          state.workers.stop(msg.attemptId);
           break;
         case "publishChatActionResponse":
         case "publishRendererActionResponse":
@@ -1771,8 +1948,7 @@ function createWebWorkerHostRuntime(worker, host, options) {
     };
     const failInit = (error) => {
       cleanupInit();
-      releaseDebuggerDial(state);
-      worker.terminate();
+      notifyFault(error);
       reject(error);
     };
     const onError = (e) => {
@@ -1813,7 +1989,6 @@ function createWebWorkerHostRuntime(worker, host, options) {
         worker.addEventListener("message", onMessage);
         worker.addEventListener("error", onRuntimeError);
         worker.addEventListener("messageerror", onMessageError);
-        runtime = buildRuntime(state);
         exposeDevGlobal(runtime);
         resolve(runtime);
       } else if (msg.kind === "fatalError") {
@@ -1843,8 +2018,11 @@ function createWebWorkerHostRuntime(worker, host, options) {
 }
 function handleCoreReady(state, coreId, runtime) {
   const pending = state.pendingCores.get(coreId);
-  if (!pending || !runtime)
+  if (!pending) {
+    if (!state.cores.has(coreId))
+      postUnlessDisposed(state, { kind: "disposeCore", coreId });
     return;
+  }
   state.pendingCores.delete(coreId);
   const core = {
     coreId,
@@ -1874,7 +2052,6 @@ function handleFrameError(state, coreId, error) {
   closeCoreState(core, failure);
   state.cores.delete(coreId);
   state.coreCallbacks.delete(coreId);
-  failRendersForCore(state, coreId, failure);
   try {
     state.worker.postMessage({
       kind: "disposeCore",
@@ -1883,38 +2060,59 @@ function handleFrameError(state, coreId, error) {
   } catch {
   }
 }
+function openProvider(state, productId, message, callbacks) {
+  if (state.disposed)
+    return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+  const { promise, resolve, reject } = Promise.withResolvers();
+  state.pendingCores.set(message.coreId, { productId, resolve, reject });
+  try {
+    if (callbacks)
+      state.coreCallbacks.set(message.coreId, createWasmRawCallbacks(callbacks));
+    state.worker.postMessage(message);
+  } catch (error) {
+    state.pendingCores.delete(message.coreId);
+    state.coreCallbacks.delete(message.coreId);
+    reject(toError(error));
+  }
+  return promise;
+}
 function buildRuntime(state) {
   let nextClaimId = 0;
-  const runtime = {
-    coreWireSchemaHash: state.coreWireSchemaHash,
-    createProvider(product, callbacks) {
-      if (state.disposed) {
-        return Promise.reject(state.closedError ?? new Error("runtime disposed"));
+  let nextObservationId = 0;
+  function subscribeWorkerState(request) {
+    const observationId = ++nextObservationId;
+    const observation = new WorkerObservation(() => {
+      if (state.workerObservers.delete(observationId)) {
+        postUnlessDisposed(state, { kind: "unobserveWorker", observationId });
       }
-      return new Promise((resolve, reject) => {
-        const coreId = ++state.nextCoreId;
-        state.pendingCores.set(coreId, {
-          productId: product.productId,
-          resolve,
-          reject
+    });
+    if (state.disposed) {
+      observation.close();
+    } else {
+      state.workerObservers.set(observationId, observation);
+      try {
+        state.worker.postMessage({
+          ...request,
+          observationId
         });
-        try {
-          if (callbacks)
-            state.coreCallbacks.set(coreId, createWasmRawCallbacks(callbacks));
-          state.worker.postMessage({
-            kind: "createCore",
-            coreId,
-            product,
-            ...callbacks === void 0 ? {} : {
-              capabilities: optionalCapabilities(callbacks)
-            }
-          });
-        } catch (err2) {
-          state.pendingCores.delete(coreId);
-          state.coreCallbacks.delete(coreId);
-          reject(err2 instanceof Error ? err2 : new Error(String(err2)));
-        }
-      });
+      } catch (error) {
+        state.workerObservers.delete(observationId);
+        throw error;
+      }
+    }
+    return observation;
+  }
+  const runtime = {
+    get coreWireSchemaHash() {
+      return state.coreWireSchemaHash;
+    },
+    createProvider(product, callbacks) {
+      return openProvider(state, product.productId, {
+        kind: "createCore",
+        coreId: ++state.nextCoreId,
+        product,
+        ...callbacks === void 0 ? {} : { capabilities: optionalCapabilities(callbacks) }
+      }, callbacks);
     },
     disconnectSession() {
       invalidateAllowanceIdentity(state);
@@ -1969,29 +2167,41 @@ function buildRuntime(state) {
         kind: "notifySessionStoreChanged"
       });
     },
-    claimWorker(productId) {
+    async claimWorker(productId) {
+      if (!state.hasWorkerEngine)
+        throw new Error("no worker engine was supplied");
       const claimId = ++nextClaimId;
-      postUnlessDisposed(state, { kind: "claimWorker", claimId, productId });
+      const accepted = await sendWorkerRequest(state, state.pendingClaims, () => claimId, false, () => ({ kind: "claimWorker", claimId, productId }));
+      if (!accepted || state.disposed)
+        return;
       let released = false;
       return {
+        async waitForExecution() {
+          if (released || state.disposed)
+            return;
+          const step = await subscribeWorkerState({
+            kind: "waitForExecution",
+            claimId
+          }).next();
+          if (step.done || released || state.disposed)
+            return;
+          if (step.value.state === "running")
+            return step.value.execution;
+        },
         release() {
           if (released)
             return;
-          postUnlessDisposed(state, { kind: "releaseWorker", claimId });
           released = true;
+          postUnlessDisposed(state, { kind: "releaseWorker", claimId });
         }
       };
     },
-    subscribeWorkerDemand(listener) {
-      if (state.disposed)
-        return () => {
-        };
-      state.workerDemandListeners.add(listener);
-      for (const productId of state.wantedWorkers) {
-        deliverWorkerDemand(listener, { productId, wanted: true });
-      }
-      return () => {
-        state.workerDemandListeners.delete(listener);
+    reloadWorker(productId) {
+      postUnlessDisposed(state, { kind: "reloadWorker", productId });
+    },
+    workerExecutionState(productId) {
+      return {
+        [Symbol.asyncIterator]: () => subscribeWorkerState({ kind: "observeWorker", productId })
       };
     },
     activateStoredSession() {
@@ -2117,24 +2327,6 @@ function postUnlessDisposed(state, message) {
     return;
   state.worker.postMessage(message);
 }
-function deliverWorkerDemand(listener, change) {
-  try {
-    listener(change);
-  } catch (err2) {
-    console.warn("[truapi worker] worker demand listener threw:", err2);
-  }
-}
-function handleWorkerDemandChanged(state, productId, wanted) {
-  if (wanted)
-    state.wantedWorkers.add(productId);
-  else
-    state.wantedWorkers.delete(productId);
-  for (const listener of [...state.workerDemandListeners]) {
-    if (!state.workerDemandListeners.has(listener))
-      continue;
-    deliverWorkerDemand(listener, { productId, wanted });
-  }
-}
 function reportRenderFailure(sink, cause) {
   try {
     sink.onError?.(toError(cause));
@@ -2149,18 +2341,18 @@ function takeRender(state, renderId) {
   state.renders.delete(renderId);
   return entry;
 }
-function failRendersForCore(state, coreId, error) {
+function failExecutionRenders(state, executionId, error) {
   for (const [renderId, entry] of [...state.renders]) {
-    if (entry.coreId !== coreId)
+    if (entry.executionId !== executionId)
       continue;
     const sink = takeRender(state, renderId);
     if (sink)
       reportRenderFailure(sink, error);
   }
 }
-function publishAction(state, core, kind, encode) {
-  if (state.disposed || core.disposed) {
-    return Promise.reject(new Error("product connection is closed"));
+function publishAction(state, executionId, kind, encode) {
+  if (state.disposed) {
+    return Promise.reject(new Error("worker execution is closed"));
   }
   let action;
   try {
@@ -2168,7 +2360,61 @@ function publishAction(state, core, kind, encode) {
   } catch (err2) {
     return Promise.reject(toError(err2));
   }
-  return sendWorkerRequest(state, state.pendingActions, () => nextActionRequestId++, void 0, (requestId) => ({ kind, coreId: core.coreId, requestId, action }));
+  return sendWorkerRequest(state, state.pendingActions, () => nextActionRequestId++, void 0, (requestId) => ({ kind, executionId, requestId, action }));
+}
+function buildExecutionCalls(state, executionId) {
+  return {
+    publishChatAction(action) {
+      return publishAction(state, executionId, "publishChatAction", () => import_truapi4.HostChatActionSubscribeItem.enc(action));
+    },
+    publishRendererAction(item) {
+      return publishAction(state, executionId, "publishRendererAction", () => import_truapi4.HostRendererActionSubscribeItem.enc(item));
+    },
+    render(request, sink) {
+      if (state.disposed) {
+        reportRenderFailure(sink, new Error("worker execution is closed"));
+        return () => {
+        };
+      }
+      let encoded;
+      try {
+        encoded = import_truapi4.ProductRendererRenderRequest.enc(request);
+      } catch (err2) {
+        reportRenderFailure(sink, err2);
+        return () => {
+        };
+      }
+      const renderId = nextRenderId++;
+      state.renders.set(renderId, {
+        executionId,
+        onUpdate: (node) => sink.onUpdate(node),
+        onComplete: () => sink.onComplete?.(),
+        onError: (error) => sink.onError?.(error)
+      });
+      try {
+        state.worker.postMessage({
+          kind: "renderStart",
+          executionId,
+          renderId,
+          request: encoded
+        });
+      } catch (err2) {
+        const failed = takeRender(state, renderId);
+        if (failed)
+          reportRenderFailure(failed, err2);
+        return () => {
+        };
+      }
+      return () => {
+        if (!takeRender(state, renderId))
+          return;
+        state.worker.postMessage({
+          kind: "renderStop",
+          renderId
+        });
+      };
+    }
+  };
 }
 function buildProvider(state, core, runtime) {
   const provider = {
@@ -2191,9 +2437,9 @@ function buildProvider(state, core, runtime) {
       };
     },
     subscribeClose(callback) {
-      const closed = core.closedError ?? state.closedError;
-      if (closed) {
-        callback(closed);
+      const closed2 = core.closedError ?? state.closedError;
+      if (closed2) {
+        callback(closed2);
         return () => {
         };
       }
@@ -2251,63 +2497,12 @@ function buildProvider(state, core, runtime) {
         return;
       runtime.setLogLevel(level);
     },
-    publishChatAction(action) {
-      return publishAction(state, core, "publishChatAction", () => import_truapi4.HostChatActionSubscribeItem.enc(action));
-    },
-    publishRendererAction(item) {
-      return publishAction(state, core, "publishRendererAction", () => import_truapi4.HostRendererActionSubscribeItem.enc(item));
-    },
-    render(request, sink) {
-      if (state.disposed || core.disposed) {
-        sink.onError?.(new Error("product connection is closed"));
-        return () => {
-        };
-      }
-      let encoded;
-      try {
-        encoded = import_truapi4.ProductRendererRenderRequest.enc(request);
-      } catch (err2) {
-        reportRenderFailure(sink, err2);
-        return () => {
-        };
-      }
-      const renderId = nextRenderId++;
-      state.renders.set(renderId, {
-        coreId: core.coreId,
-        onUpdate: (node) => sink.onUpdate(node),
-        onComplete: () => sink.onComplete?.(),
-        onError: (error) => sink.onError?.(error)
-      });
-      try {
-        state.worker.postMessage({
-          kind: "renderStart",
-          coreId: core.coreId,
-          renderId,
-          request: encoded
-        });
-      } catch (err2) {
-        const failed = takeRender(state, renderId);
-        if (failed)
-          reportRenderFailure(failed, err2);
-        return () => {
-        };
-      }
-      return () => {
-        if (!takeRender(state, renderId))
-          return;
-        state.worker.postMessage({
-          kind: "renderStop",
-          renderId
-        });
-      };
-    },
     dispose() {
       if (core.disposed)
         return;
       closeCoreState(core, new Error("provider disposed"));
       state.cores.delete(core.coreId);
       state.coreCallbacks.delete(core.coreId);
-      failRendersForCore(state, core.coreId, new Error("provider disposed"));
       state.worker.postMessage({
         kind: "disposeCore",
         coreId: core.coreId
@@ -3442,7 +3637,7 @@ function connectToChain(proxy, sentRpc, statementSubscriptions, loopback, inject
   const socket = new WebSocket(proxy.rpcUrl);
   const queued = [];
   const waiting = [];
-  let closed = false;
+  let closed2 = false;
   const pendingStatementRequests = /* @__PURE__ */ new Set();
   const open = new Promise((resolve, reject) => {
     socket.addEventListener("open", () => resolve(), { once: true });
@@ -3475,12 +3670,12 @@ function connectToChain(proxy, sentRpc, statementSubscriptions, loopback, inject
     }
   };
   const inject = (frame) => {
-    if (!closed)
+    if (!closed2)
       deliver(frame);
   };
   injectors?.add(inject);
   const finish = () => {
-    closed = true;
+    closed2 = true;
     injectors?.delete(inject);
     disconnectors?.delete(finish);
     for (const id of ownStatementSubscriptions)
@@ -3509,7 +3704,7 @@ function connectToChain(proxy, sentRpc, statementSubscriptions, loopback, inject
         }
       }
       void open.then(() => {
-        if (!closed)
+        if (!closed2)
           socket.send(request);
       });
     },
@@ -3522,7 +3717,7 @@ function connectToChain(proxy, sentRpc, statementSubscriptions, loopback, inject
               if (buffered !== void 0) {
                 return Promise.resolve({ value: buffered, done: false });
               }
-              if (closed)
+              if (closed2)
                 return Promise.resolve({ value: void 0, done: true });
               return new Promise((resolve) => waiting.push(resolve));
             }
@@ -4378,8 +4573,8 @@ async function startTestHost(options) {
       // is supplied here the way the worker runtime does. The test host runs
       // one product and starts no workers.
       ...createWasmRawCallbacks2(host.callbacks),
-      requestWorkerTransition: () => {
-      }
+      startWorker: () => ({ stop() {
+      } })
     }, hostConfig);
     if ((options.allowances ?? "granted") === "granted") {
       directRuntime.setGrantAllowancesUnchecked?.(true);
@@ -4422,7 +4617,6 @@ async function startTestHost(options) {
       await activate(account);
     }
   });
-  let publishChatAction;
   const servedId = async (name) => directRuntime ? directRuntime.parseProductId(name) : workerRuntime.parseProductId(name);
   const hostProduct = await servedId(requestedProduct).catch((error) => {
     worker?.terminate();
@@ -4473,12 +4667,8 @@ async function startTestHost(options) {
             }
             provider.postMessage(frame);
           };
-          const publish = provider.publishChatAction ? (action) => provider.publishChatAction(action) : void 0;
-          publishChatAction = publish;
           detach = () => {
             unsubscribe();
-            if (publishChatAction === publish)
-              publishChatAction = void 0;
             provider.dispose();
           };
         } else {
@@ -4496,16 +4686,7 @@ async function startTestHost(options) {
             }
             void core.receiveFrame(frame);
           };
-          const publish = core.publishChatAction ? async (action) => {
-            const { HostChatActionSubscribeItem } = await import("@parity/truapi");
-            core.publishChatAction(HostChatActionSubscribeItem.enc(action));
-          } : void 0;
-          publishChatAction = publish;
-          detach = () => {
-            if (publishChatAction === publish)
-              publishChatAction = void 0;
-            core.dispose();
-          };
+          detach = () => core.dispose();
         }
         port.start();
       })();
@@ -4542,11 +4723,8 @@ async function startTestHost(options) {
       });
       return helpers.productAccountAddress(helpers.deriveProductAccountPublicKey(subtree, encoded));
     },
-    injectChatAction: async (action) => {
-      if (!publishChatAction) {
-        throw new Error("no product is connected, so there is no Chat action stream to publish into; wait for the product frame before injecting");
-      }
-      await publishChatAction(action);
+    async injectChatAction() {
+      throw new Error("operation denied for this execution");
     },
     async switchAccount(name) {
       await loginRequests.settled();

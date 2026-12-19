@@ -96,12 +96,7 @@ export interface AccountControl {
     getAccounts(): string[];
     /** The account the current session is activated from, if any. */
     getActiveAccount(): string | undefined;
-    /**
-     * Deliver a host-authored Chat action to the product, the way a posted
-     * message or a tapped `Actions` button reaches it.
-     *
-     * Rejects when no product is connected: there is no stream to publish into.
-     */
+    /** The test page hosts an app iframe. Only a running worker can receive Chat actions. */
     injectChatAction(action: unknown): Promise<void>;
     /** Re-activate the session as `name`. */
     switchAccount(name: string): Promise<void>;

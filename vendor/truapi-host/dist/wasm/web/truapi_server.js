@@ -52,16 +52,16 @@ export class WasmPairingHostRuntime {
     /**
      * Claim one reference until the returned handle is freed.
      *
-     * An invalid product id, or one the stack does not serve, is logged and
-     * returns no handle.
+     * An invalid product id, one the stack does not serve, or a claim after
+     * the host shut its workers down is logged and returns no handle.
      * @param {string} raw_product_id
-     * @returns {WasmWorkerClaim | undefined}
+     * @returns {WorkerHold | undefined}
      */
     claimWorker(raw_product_id) {
         const ptr0 = passStringToWasm0(raw_product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.wasmpairinghostruntime_claimWorker(this.__wbg_ptr, ptr0, len0);
-        return ret === 0 ? undefined : WasmWorkerClaim.__wrap(ret);
+        return ret === 0 ? undefined : WorkerHold.__wrap(ret);
     }
     /**
      * Clear one product's durable and in-memory capability state and the
@@ -143,6 +143,29 @@ export class WasmPairingHostRuntime {
      */
     notifySessionStoreChanged() {
         wasm.wasmpairinghostruntime_notifySessionStoreChanged(this.__wbg_ptr);
+    }
+    /**
+     * Observe the shared manager's current state and subsequent changes.
+     * @param {string} product
+     * @param {Function} listener
+     * @returns {WasmWorkerObservation}
+     */
+    observeWorker(product, listener) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(product, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmpairinghostruntime_observeWorker(retptr, this.__wbg_ptr, ptr0, len0, addHeapObject(listener));
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return WasmWorkerObservation.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
     /**
      * The id this host's stack serves the product `name` names under.
@@ -264,6 +287,25 @@ export class WasmPairingHostRuntime {
         wasm.wasmpairinghostruntime_refreshStack(this.__wbg_ptr);
     }
     /**
+     * Replace this product's worker while its claims remain held.
+     * @param {string} product
+     */
+    reloadWorker(product) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(product, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmpairinghostruntime_reloadWorker(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * Clear canonical paired-session state without notifying the peer.
      * @returns {Promise<void>}
      */
@@ -318,18 +360,6 @@ export class WasmPairingHostRuntime {
     stackStatus() {
         const ret = wasm.wasmpairinghostruntime_stackStatus(this.__wbg_ptr);
         return takeObject(ret);
-    }
-    /**
-     * Report that the product's worker stopped running without being asked
-     * to. While references remain, `"Start"` is reported again to the
-     * host's `requestWorkerTransition` callback. An id that is not a product
-     * id is logged and dropped.
-     * @param {string} product_id
-     */
-    workerExited(product_id) {
-        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.wasmpairinghostruntime_workerExited(this.__wbg_ptr, ptr0, len0);
     }
 }
 if (Symbol.dispose) WasmPairingHostRuntime.prototype[Symbol.dispose] = WasmPairingHostRuntime.prototype.free;
@@ -432,48 +462,6 @@ export class WasmProductRuntime {
         return takeObject(ret);
     }
     /**
-     * Publish one host-authored Chat action into this connection's action
-     * stream, buffered until the product subscribes. Takes a SCALE-encoded
-     * `HostChatActionSubscribeItem`.
-     * @param {Uint8Array} action
-     */
-    publishChatAction(action) {
-        try {
-            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-            const ptr0 = passArray8ToWasm0(action, wasm.__wbindgen_export);
-            const len0 = WASM_VECTOR_LEN;
-            wasm.wasmproductruntime_publishChatAction(retptr, this.__wbg_ptr, ptr0, len0);
-            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            if (r1) {
-                throw takeObject(r0);
-            }
-        } finally {
-            wasm.__wbindgen_add_to_stack_pointer(16);
-        }
-    }
-    /**
-     * Publish one action triggered inside a product-rendered body, buffered
-     * until the product subscribes. Takes a SCALE-encoded
-     * `HostRendererActionSubscribeItem`.
-     * @param {Uint8Array} item
-     */
-    publishRendererAction(item) {
-        try {
-            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-            const ptr0 = passArray8ToWasm0(item, wasm.__wbindgen_export);
-            const len0 = WASM_VECTOR_LEN;
-            wasm.wasmproductruntime_publishRendererAction(retptr, this.__wbg_ptr, ptr0, len0);
-            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            if (r1) {
-                throw takeObject(r0);
-            }
-        } finally {
-            wasm.__wbindgen_add_to_stack_pointer(16);
-        }
-    }
-    /**
      * Push a SCALE-encoded protocol frame into the dispatcher. Responses
      * (and subscription items) flow back through the `emitFrame`
      * callback.
@@ -485,36 +473,6 @@ export class WasmProductRuntime {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.wasmproductruntime_receiveFrame(this.__wbg_ptr, ptr0, len0);
         return takeObject(ret);
-    }
-    /**
-     * Start the host-initiated render subscription for one body. `request` is
-     * a SCALE-encoded `ProductRendererRenderRequest`. `onUpdate` receives each
-     * replacement tree as a SCALE-encoded `RendererNode`. Exactly one terminal
-     * follows: `onComplete` when the stream ended with the last tree standing,
-     * or `onError` when the product could not serve the render and the last
-     * tree is partial. Rejects when this connection may not render.
-     * @param {Uint8Array} request
-     * @param {Function} on_update
-     * @param {Function} on_complete
-     * @param {Function} on_error
-     * @returns {WasmRendererSubscription}
-     */
-    render(request, on_update, on_complete, on_error) {
-        try {
-            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-            const ptr0 = passArray8ToWasm0(request, wasm.__wbindgen_export);
-            const len0 = WASM_VECTOR_LEN;
-            wasm.wasmproductruntime_render(retptr, this.__wbg_ptr, ptr0, len0, addHeapObject(on_update), addHeapObject(on_complete), addHeapObject(on_error));
-            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-            if (r2) {
-                throw takeObject(r1);
-            }
-            return WasmRendererSubscription.__wrap(r0);
-        } finally {
-            wasm.__wbindgen_add_to_stack_pointer(16);
-        }
     }
     /**
      * Update a stored permission authorization status. Passing
@@ -536,8 +494,8 @@ export class WasmProductRuntime {
 if (Symbol.dispose) WasmProductRuntime.prototype[Symbol.dispose] = WasmProductRuntime.prototype.free;
 
 /**
- * Cancellable observation of one render instance. Dropping the handle on the
- * JS side does not stop the stream; call `cancel`.
+ * Cancellable observation of one render instance. Delivery stops when `cancel`
+ * is called or the handle is freed.
  */
 export class WasmRendererSubscription {
     static __wrap(ptr) {
@@ -566,27 +524,252 @@ export class WasmRendererSubscription {
 if (Symbol.dispose) WasmRendererSubscription.prototype[Symbol.dispose] = WasmRendererSubscription.prototype.free;
 
 /**
- * A host consumer's reference on a worker, released when the handle is freed.
+ * Callable worker execution borrowed from a running observation.
  */
-export class WasmWorkerClaim {
+export class WasmWorkerExecution {
     static __wrap(ptr) {
-        const obj = Object.create(WasmWorkerClaim.prototype);
+        const obj = Object.create(WasmWorkerExecution.prototype);
         obj.__wbg_ptr = ptr;
-        WasmWorkerClaimFinalization.register(obj, obj.__wbg_ptr, obj);
+        WasmWorkerExecutionFinalization.register(obj, obj.__wbg_ptr, obj);
         return obj;
     }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
-        WasmWorkerClaimFinalization.unregister(this);
+        WasmWorkerExecutionFinalization.unregister(this);
         return ptr;
     }
     free() {
         const ptr = this.__destroy_into_raw();
-        wasm.__wbg_wasmworkerclaim_free(ptr, 0);
+        wasm.__wbg_wasmworkerexecution_free(ptr, 0);
+    }
+    /**
+     * The attempt to which these calls are routed.
+     * @returns {bigint}
+     */
+    get id() {
+        const ret = wasm.wasmworkerexecution_id(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
+     * Send a Chat action to this worker.
+     * @param {Uint8Array} action
+     */
+    publishChatAction(action) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passArray8ToWasm0(action, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmworkerexecution_publishChatAction(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Send a renderer action to this worker.
+     * @param {Uint8Array} item
+     */
+    publishRendererAction(item) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passArray8ToWasm0(item, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmworkerexecution_publishRendererAction(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Open a render subscription on this worker.
+     * @param {Uint8Array} request
+     * @param {Function} update
+     * @param {Function} complete
+     * @param {Function} error
+     * @returns {WasmRendererSubscription}
+     */
+    render(request, update, complete, error) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passArray8ToWasm0(request, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmworkerexecution_render(retptr, this.__wbg_ptr, ptr0, len0, addHeapObject(update), addHeapObject(complete), addHeapObject(error));
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return WasmRendererSubscription.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
 }
-if (Symbol.dispose) WasmWorkerClaim.prototype[Symbol.dispose] = WasmWorkerClaim.prototype.free;
+if (Symbol.dispose) WasmWorkerExecution.prototype[Symbol.dispose] = WasmWorkerExecution.prototype.free;
+
+/**
+ * A worker observation that ends when its handle is freed.
+ */
+export class WasmWorkerObservation {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmWorkerObservation.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmWorkerObservationFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmWorkerObservationFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmworkerobservation_free(ptr, 0);
+    }
+}
+if (Symbol.dispose) WasmWorkerObservation.prototype[Symbol.dispose] = WasmWorkerObservation.prototype.free;
+
+/**
+ * The engine's capability to open one execution and report the outcome of its start.
+ */
+export class WorkerAttempt {
+    static __wrap(ptr) {
+        const obj = Object.create(WorkerAttempt.prototype);
+        obj.__wbg_ptr = ptr;
+        WorkerAttemptFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WorkerAttemptFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_workerattempt_free(ptr, 0);
+    }
+    /**
+     * Retire this attempt and retry it while demand remains.
+     * @param {string} reason
+     * @returns {boolean}
+     */
+    failed(reason) {
+        const ptr0 = passStringToWasm0(reason, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.workerattempt_failed(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
+     * The identity used to route messages to this attempt.
+     * @returns {bigint}
+     */
+    get id() {
+        const ret = wasm.workerattempt_id(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
+     * Report that the engine started this attempt's module.
+     * @returns {boolean}
+     */
+    moduleStarted() {
+        const ret = wasm.workerattempt_moduleStarted(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Open the transport on the host that issued this attempt.
+     * @param {any} callbacks
+     * @returns {WasmProductRuntime}
+     */
+    openExecution(callbacks) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.workerattempt_openExecution(retptr, this.__wbg_ptr, addHeapObject(callbacks));
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return WasmProductRuntime.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * The product whose module the engine should start.
+     * @returns {string}
+     */
+    get productId() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.workerattempt_productId(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred1_0 = r0;
+            deferred1_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export4(deferred1_0, deferred1_1, 1);
+        }
+    }
+}
+if (Symbol.dispose) WorkerAttempt.prototype[Symbol.dispose] = WorkerAttempt.prototype.free;
+
+/**
+ * One reference held on a product's worker. Acquiring and dropping it may call
+ * into the host, so neither operation should run under a lock.
+ */
+export class WorkerHold {
+    static __wrap(ptr) {
+        const obj = Object.create(WorkerHold.prototype);
+        obj.__wbg_ptr = ptr;
+        WorkerHoldFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WorkerHoldFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_workerhold_free(ptr, 0);
+    }
+    /**
+     * Release this reference once. Other consumers keep their claims.
+     */
+    release() {
+        wasm.workerhold_release(this.__wbg_ptr);
+    }
+    /**
+     * Emit one ready execution, then finish. Release or shutdown finishes a pending wait.
+     *
+     * Returns no observation if the claim is already released or the manager is gone.
+     * @param {Function} listener
+     * @returns {WasmWorkerObservation | undefined}
+     */
+    waitForExecution(listener) {
+        const ret = wasm.workerhold_waitForExecution(this.__wbg_ptr, addHeapObject(listener));
+        return ret === 0 ? undefined : WasmWorkerObservation.__wrap(ret);
+    }
+}
+if (Symbol.dispose) WorkerHold.prototype[Symbol.dispose] = WorkerHold.prototype.free;
 
 /**
  * Soft-derive a product account public key from a product's hard-subtree key
@@ -1017,7 +1200,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_9613(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_9772(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -1161,29 +1344,37 @@ function __wbg_get_imports() {
             const ret = WasmProductRuntime.__wrap(arg0);
             return addHeapObject(ret);
         },
+        __wbg_wasmworkerexecution_new: function(arg0) {
+            const ret = WasmWorkerExecution.__wrap(arg0);
+            return addHeapObject(ret);
+        },
+        __wbg_workerattempt_new: function(arg0) {
+            const ret = WorkerAttempt.__wrap(arg0);
+            return addHeapObject(ret);
+        },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 115, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_4280);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 118, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_4356);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 452, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_9556);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 454, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_9716);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 111, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4273);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 114, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: false }) -> Externref`.
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4349);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 113, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4277);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 116, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
+            const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4353);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 224, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_9435);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 226, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_9595);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000006: function(arg0) {
@@ -1227,22 +1418,22 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_4277(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_4277(arg0, arg1);
+function __wasm_bindgen_func_elem_4353(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_4353(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_9435(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_9435(arg0, arg1);
+function __wasm_bindgen_func_elem_9595(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_9595(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_4280(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_4280(arg0, arg1, addHeapObject(arg2));
+function __wasm_bindgen_func_elem_4356(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_4356(arg0, arg1, addHeapObject(arg2));
 }
 
-function __wasm_bindgen_func_elem_4273(arg0, arg1) {
+function __wasm_bindgen_func_elem_4349(arg0, arg1) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_4273(retptr, arg0, arg1);
+        wasm.__wasm_bindgen_func_elem_4349(retptr, arg0, arg1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1253,10 +1444,10 @@ function __wasm_bindgen_func_elem_4273(arg0, arg1) {
     }
 }
 
-function __wasm_bindgen_func_elem_9556(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_9716(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.__wasm_bindgen_func_elem_9556(retptr, arg0, arg1, addHeapObject(arg2));
+        wasm.__wasm_bindgen_func_elem_9716(retptr, arg0, arg1, addHeapObject(arg2));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1267,8 +1458,8 @@ function __wasm_bindgen_func_elem_9556(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_9613(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_9613(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
+function __wasm_bindgen_func_elem_9772(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_9772(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
 }
 
 const WasmPairingHostRuntimeFinalization = (typeof FinalizationRegistry === 'undefined')
@@ -1280,9 +1471,18 @@ const WasmProductRuntimeFinalization = (typeof FinalizationRegistry === 'undefin
 const WasmRendererSubscriptionFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmrenderersubscription_free(ptr, 1));
-const WasmWorkerClaimFinalization = (typeof FinalizationRegistry === 'undefined')
+const WasmWorkerExecutionFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_wasmworkerclaim_free(ptr, 1));
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmworkerexecution_free(ptr, 1));
+const WasmWorkerObservationFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmworkerobservation_free(ptr, 1));
+const WorkerAttemptFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_workerattempt_free(ptr, 1));
+const WorkerHoldFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_workerhold_free(ptr, 1));
 
 function addHeapObject(obj) {
     if (heap_next === heap.length) heap.push(heap.length + 1);

@@ -63,13 +63,12 @@ export function createCoreRuntimeBoot({
 }: CoreRuntimeBootParams) {
   /** Resolves with the booted runtime. Rejects when a step of the boot fails. */
   async function bootCoreRuntime(core: CoreContext): Promise<BootedCoreRuntime> {
-    // Set once the core parsed it, which needs the booted core, while the callbacks are built before the boot.
-    let productId: ProductId | undefined;
+    const ready: { productId?: ProductId; runtime?: WorkerPairingHostRuntime } = {};
     function getProductId(): ProductId {
-      if (productId === undefined) {
+      if (ready.productId === undefined) {
         throw new Error(ERRORS.PRODUCT_ID_NOT_READY);
       }
-      return productId;
+      return ready.productId;
     }
     const createCoreCallbacks = (local: boolean): WebWorkerHostCallbacks =>
       createCallbacks({ core, getProductId, sessionInMemory: local || core.sessionInMemory });
@@ -81,24 +80,42 @@ export function createCoreRuntimeBoot({
       loadStack(),
     ]);
     const hostConfig = createTruapiRuntimeConfig(stack);
+    const workerEngine = core.product.createWorkerEngine?.(
+      core,
+      () => {
+        if (ready.runtime === undefined) {
+          throw new Error('Worker runtime is not initialized');
+        }
+        return ready.runtime;
+      },
+      getProductId,
+    );
+    const workerOptions = workerEngine === undefined ? undefined : { workerEngine };
+    let runtime: WorkerPairingHostRuntime;
     if (wallet !== null) {
       const { bootLocalWalletCore } = await loadLocalWalletCore();
-      const runtime = await bootLocalWalletCore({
+      runtime = await bootLocalWalletCore({
         create: createWebWorkerPairingHostRuntime,
         callbacks: createCoreCallbacks(true),
         hostConfig,
+        ...workerOptions,
         wallet,
         isLive: () => !core.ended.aborted,
       });
-      productId = await parseProductId(runtime, core.product);
+    } else {
+      runtime = await createWebWorkerPairingHostRuntime(new HostWorker(), createCoreCallbacks(false), {
+        hostConfig,
+        ...workerOptions,
+      });
+    }
+    const productId = await parseProductId(runtime, core.product);
+    ready.productId = productId;
+    ready.runtime = runtime;
+    if (wallet !== null) {
       report.log.event('wallet core booted', { local: true });
       // A local wallet is forgotten only by a switch, which reloads the page.
       return { runtime, productId, local: true, isStale: () => Promise.resolve(false) };
     }
-    const runtime = await createWebWorkerPairingHostRuntime(new HostWorker(), createCoreCallbacks(false), {
-      hostConfig,
-    });
-    productId = await parseProductId(runtime, core.product);
     report.log.event('wallet core booted');
     return { runtime, productId, local: false, isStale: async () => (await readWallet()) !== null };
   }

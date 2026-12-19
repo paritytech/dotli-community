@@ -25,10 +25,10 @@ export class WasmPairingHostRuntime {
     /**
      * Claim one reference until the returned handle is freed.
      *
-     * An invalid product id, or one the stack does not serve, is logged and
-     * returns no handle.
+     * An invalid product id, one the stack does not serve, or a claim after
+     * the host shut its workers down is logged and returns no handle.
      */
-    claimWorker(raw_product_id: string): WasmWorkerClaim | undefined;
+    claimWorker(raw_product_id: string): WorkerHold | undefined;
     /**
      * Clear one product's durable and in-memory capability state and the
      * values it wrote to product storage.
@@ -64,6 +64,10 @@ export class WasmPairingHostRuntime {
      * Notify the runtime that the auth session slot may have changed.
      */
     notifySessionStoreChanged(): void;
+    /**
+     * Observe the shared manager's current state and subsequent changes.
+     */
+    observeWorker(product: string, listener: Function): WasmWorkerObservation;
     /**
      * The id this host's stack serves the product `name` names under.
      *
@@ -111,6 +115,10 @@ export class WasmPairingHostRuntime {
      */
     refreshStack(): void;
     /**
+     * Replace this product's worker while its claims remain held.
+     */
+    reloadWorker(product: string): void;
+    /**
      * Clear canonical paired-session state without notifying the peer.
      */
     resetSessionState(): Promise<void>;
@@ -129,13 +137,6 @@ export class WasmPairingHostRuntime {
      * `stackChanged` callback receives. `undefined` for a test stack.
      */
     stackStatus(): any;
-    /**
-     * Report that the product's worker stopped running without being asked
-     * to. While references remain, `"Start"` is reported again to the
-     * host's `requestWorkerTransition` callback. An id that is not a product
-     * id is logged and dropped.
-     */
-    workerExited(product_id: string): void;
 }
 
 /**
@@ -189,32 +190,11 @@ export class WasmProductRuntime {
      */
     permissionAuthorizationStatuses(payloads: Array<any>): Promise<Array<any>>;
     /**
-     * Publish one host-authored Chat action into this connection's action
-     * stream, buffered until the product subscribes. Takes a SCALE-encoded
-     * `HostChatActionSubscribeItem`.
-     */
-    publishChatAction(action: Uint8Array): void;
-    /**
-     * Publish one action triggered inside a product-rendered body, buffered
-     * until the product subscribes. Takes a SCALE-encoded
-     * `HostRendererActionSubscribeItem`.
-     */
-    publishRendererAction(item: Uint8Array): void;
-    /**
      * Push a SCALE-encoded protocol frame into the dispatcher. Responses
      * (and subscription items) flow back through the `emitFrame`
      * callback.
      */
     receiveFrame(frame: Uint8Array): Promise<void>;
-    /**
-     * Start the host-initiated render subscription for one body. `request` is
-     * a SCALE-encoded `ProductRendererRenderRequest`. `onUpdate` receives each
-     * replacement tree as a SCALE-encoded `RendererNode`. Exactly one terminal
-     * follows: `onComplete` when the stream ended with the last tree standing,
-     * or `onError` when the product could not serve the render and the last
-     * tree is partial. Rejects when this connection may not render.
-     */
-    render(request: Uint8Array, on_update: Function, on_complete: Function, on_error: Function): WasmRendererSubscription;
     /**
      * Update a stored permission authorization status. Passing
      * `"NotDetermined"` clears the stored value so the next product request
@@ -224,8 +204,8 @@ export class WasmProductRuntime {
 }
 
 /**
- * Cancellable observation of one render instance. Dropping the handle on the
- * JS side does not stop the stream; call `cancel`.
+ * Cancellable observation of one render instance. Delivery stops when `cancel`
+ * is called or the handle is freed.
  */
 export class WasmRendererSubscription {
     private constructor();
@@ -238,12 +218,86 @@ export class WasmRendererSubscription {
 }
 
 /**
- * A host consumer's reference on a worker, released when the handle is freed.
+ * Callable worker execution borrowed from a running observation.
  */
-export class WasmWorkerClaim {
+export class WasmWorkerExecution {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Send a Chat action to this worker.
+     */
+    publishChatAction(action: Uint8Array): void;
+    /**
+     * Send a renderer action to this worker.
+     */
+    publishRendererAction(item: Uint8Array): void;
+    /**
+     * Open a render subscription on this worker.
+     */
+    render(request: Uint8Array, update: Function, complete: Function, error: Function): WasmRendererSubscription;
+    /**
+     * The attempt to which these calls are routed.
+     */
+    readonly id: bigint;
+}
+
+/**
+ * A worker observation that ends when its handle is freed.
+ */
+export class WasmWorkerObservation {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+}
+
+/**
+ * The engine's capability to open one execution and report the outcome of its start.
+ */
+export class WorkerAttempt {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Retire this attempt and retry it while demand remains.
+     */
+    failed(reason: string): boolean;
+    /**
+     * Report that the engine started this attempt's module.
+     */
+    moduleStarted(): boolean;
+    /**
+     * Open the transport on the host that issued this attempt.
+     */
+    openExecution(callbacks: any): WasmProductRuntime;
+    /**
+     * The identity used to route messages to this attempt.
+     */
+    readonly id: bigint;
+    /**
+     * The product whose module the engine should start.
+     */
+    readonly productId: string;
+}
+
+/**
+ * One reference held on a product's worker. Acquiring and dropping it may call
+ * into the host, so neither operation should run under a lock.
+ */
+export class WorkerHold {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Release this reference once. Other consumers keep their claims.
+     */
+    release(): void;
+    /**
+     * Emit one ready execution, then finish. Release or shutdown finishes a pending wait.
+     *
+     * Returns no observation if the claim is already released or the manager is gone.
+     */
+    waitForExecution(listener: Function): WasmWorkerObservation | undefined;
 }
 
 /**
@@ -316,7 +370,10 @@ export interface InitOutput {
     readonly __wbg_wasmpairinghostruntime_free: (a: number, b: number) => void;
     readonly __wbg_wasmproductruntime_free: (a: number, b: number) => void;
     readonly __wbg_wasmrenderersubscription_free: (a: number, b: number) => void;
-    readonly __wbg_wasmworkerclaim_free: (a: number, b: number) => void;
+    readonly __wbg_wasmworkerexecution_free: (a: number, b: number) => void;
+    readonly __wbg_wasmworkerobservation_free: (a: number, b: number) => void;
+    readonly __wbg_workerattempt_free: (a: number, b: number) => void;
+    readonly __wbg_workerhold_free: (a: number, b: number) => void;
     readonly deriveProductAccountPublicKey: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly deriveProductSubtreePublicKey: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly describeCoreStorageKey: (a: number, b: number, c: number) => void;
@@ -335,35 +392,44 @@ export interface InitOutput {
     readonly wasmpairinghostruntime_disconnectSession: (a: number) => number;
     readonly wasmpairinghostruntime_hasTrustedRemotePermissions: (a: number, b: number, c: number) => number;
     readonly wasmpairinghostruntime_notifySessionStoreChanged: (a: number) => void;
+    readonly wasmpairinghostruntime_observeWorker: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasmpairinghostruntime_parseProductId: (a: number, b: number, c: number, d: number) => void;
     readonly wasmpairinghostruntime_permissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmpairinghostruntime_permissionAuthorizationStatuses: (a: number, b: number, c: number, d: number) => number;
     readonly wasmpairinghostruntime_productRuntime: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasmpairinghostruntime_productSubtreePublicKey: (a: number, b: number, c: number, d: number) => number;
     readonly wasmpairinghostruntime_refreshStack: (a: number) => void;
+    readonly wasmpairinghostruntime_reloadWorker: (a: number, b: number, c: number, d: number) => void;
     readonly wasmpairinghostruntime_resetSessionState: (a: number) => number;
     readonly wasmpairinghostruntime_sessionChatIdentityKey: (a: number, b: number) => void;
     readonly wasmpairinghostruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly wasmpairinghostruntime_stackStatus: (a: number) => number;
-    readonly wasmpairinghostruntime_workerExited: (a: number, b: number, c: number) => void;
     readonly wasmproductruntime_create: (a: number, b: number) => number;
     readonly wasmproductruntime_disconnectSession: (a: number) => number;
     readonly wasmproductruntime_dispose: (a: number, b: number) => void;
     readonly wasmproductruntime_permissionAuthorizationStatus: (a: number, b: number, c: number) => number;
     readonly wasmproductruntime_permissionAuthorizationStatuses: (a: number, b: number) => number;
-    readonly wasmproductruntime_publishChatAction: (a: number, b: number, c: number, d: number) => void;
-    readonly wasmproductruntime_publishRendererAction: (a: number, b: number, c: number, d: number) => void;
     readonly wasmproductruntime_receiveFrame: (a: number, b: number, c: number) => number;
-    readonly wasmproductruntime_render: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasmproductruntime_setPermissionAuthorizationStatus: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmrenderersubscription_cancel: (a: number) => void;
+    readonly wasmworkerexecution_id: (a: number) => bigint;
+    readonly wasmworkerexecution_publishChatAction: (a: number, b: number, c: number, d: number) => void;
+    readonly wasmworkerexecution_publishRendererAction: (a: number, b: number, c: number, d: number) => void;
+    readonly wasmworkerexecution_render: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wireSchemaHash: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_9556: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_9613: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_4280: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4273: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4277: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_9435: (a: number, b: number) => void;
+    readonly workerattempt_failed: (a: number, b: number, c: number) => number;
+    readonly workerattempt_id: (a: number) => bigint;
+    readonly workerattempt_moduleStarted: (a: number) => number;
+    readonly workerattempt_openExecution: (a: number, b: number, c: number) => void;
+    readonly workerattempt_productId: (a: number, b: number) => void;
+    readonly workerhold_release: (a: number) => void;
+    readonly workerhold_waitForExecution: (a: number, b: number) => number;
+    readonly __wasm_bindgen_func_elem_9716: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_9772: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_4356: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4349: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4353: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_9595: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

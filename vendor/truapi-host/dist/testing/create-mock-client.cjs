@@ -2705,6 +2705,8 @@ async function createMockClient(options = {}) {
     /* @vite-ignore */
     wasmUrl
   );
+  if (!glue.WasmSigningHostRuntime)
+    throw new Error("createMockClient requires the testing Wasm bundle");
   await glue.default();
   const { createWasmRawCallbacks: createWasmRawCallbacks2 } = await Promise.resolve().then(() => (init_host_callbacks_adapter(), host_callbacks_adapter_exports));
   const { productId: requestedProduct, ...hostConfig } = mockRuntimeConfig(options.runtimeConfig ?? {});
@@ -2712,21 +2714,37 @@ async function createMockClient(options = {}) {
     servedChains: stackGenesisHashes(hostConfig.testStack),
     ...options.mock
   });
+  const workerStart = Promise.withResolvers();
   const runtime = await glue.WasmSigningHostRuntime.create({
     // Supplied outside the generated adapter, as the worker runtime does.
     ...createWasmRawCallbacks2(host.callbacks),
-    requestWorkerTransition: () => {
+    startWorker(attempt) {
+      workerStart.resolve(attempt);
+      return { stop() {
+      } };
     }
   }, hostConfig);
   const account = resolveAccount(options.account ?? "alice");
   await runtime.activateLocalSession(account.entropy);
   const productId = runtime.parseProductId(requestedProduct);
   const channel = new MessageChannel();
-  const core = runtime.productRuntime({ productId, executionKind: options.executionKind }, {
+  const sink = {
     emitFrame(frame) {
       channel.port1.postMessage(frame);
     }
-  });
+  };
+  let claim;
+  let core;
+  if (options.executionKind === "Worker") {
+    claim = runtime.claimWorker(productId);
+    if (!claim)
+      throw new Error(`the core runs no worker for ${productId}`);
+    const attempt = await workerStart.promise;
+    core = attempt.openExecution(sink);
+    attempt.moduleStarted();
+  } else {
+    core = runtime.productRuntime({ productId, executionKind: options.executionKind }, sink);
+  }
   channel.port1.onmessage = (event) => {
     const frame = event.data;
     if (frame instanceof Uint8Array)
@@ -2736,12 +2754,18 @@ async function createMockClient(options = {}) {
   const provider = (0, import_truapi6.createMessagePortProvider)(channel.port2);
   const transport = (0, import_truapi6.createTransport)(provider);
   const client = (0, import_truapi6.createClient)(transport);
+  let disposed = false;
   return {
     client,
     host,
     dispose() {
+      if (disposed)
+        return;
+      disposed = true;
       provider.dispose();
+      claim?.free();
       core.dispose();
+      runtime.free();
       channel.port1.close();
       channel.port2.close();
     }

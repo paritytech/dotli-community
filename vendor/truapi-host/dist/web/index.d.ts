@@ -1,3 +1,4 @@
+export type { WorkerClaim, WorkerExecution, WorkerExecutionState, } from "../runtime.js";
 export type { IframeHost, IframeHostOptions } from "./create-iframe-host.js";
 export { createIframeHost } from "./create-iframe-host.js";
 export type { CreateWebWorkerPairingHostRuntimeOptions, CreateWebWorkerSigningHostRuntimeOptions, WebWorkerHostConfig, WebWorkerSigningHostConfig, WebWorkerHostCallbacks, WorkerPairingHostRuntime, WorkerSigningHostRuntime, } from "./create-worker-host-runtime.js";

@@ -21,7 +21,6 @@ import {
   type Transition,
 } from '@dotli/shared';
 import type { CachedCid } from '@dotli/storage';
-import { readWorkerExecutable } from '../features/productLoad/index.js';
 import {
   describeError,
   isFromNewerRelease,
@@ -40,8 +39,7 @@ import type { LoadEffect, LoadTelemetry } from '../features/productLoad/index.js
 import type { PageCidCache } from '../features/productLoad/index.js';
 import type { CachedCopy, ServedCopy } from '../features/productLoad/index.js';
 import type { loadFailureScreen } from '../features/productLoad/index.js';
-import type { HostBridge } from '../features/productRuntime/index.js';
-import type { CoreLease } from '../features/productRuntime/index.js';
+import type { CoreLease, HostBridge, PageProduct } from '../features/productRuntime/index.js';
 import type { ProductFrame } from '../features/productLoad/index.js';
 import { authState } from '../features/account/index.js';
 import { productState } from '../features/page/index.js';
@@ -177,6 +175,7 @@ type Params = {
   report: LoadTelemetry['report'];
   /** Where names and manifests are read. */
   names: NameSource;
+  createWorkerEngine?: PageProduct['createWorkerEngine'];
   productFrame: Pick<ProductFrame, 'render' | 'halt'>;
   bridge: Pick<HostBridge, 'setPageProduct'> & {
     /** Leases the page product's core. The load only lets the lease go. */
@@ -353,6 +352,9 @@ export function createProductLoader(params: Params) {
                   base: params.base,
                   executableManifest:
                     manifests.app.kind === 'ok' && manifests.app.value.$v === 2 ? manifests.app.raw : undefined,
+                  ...(params.createWorkerEngine === undefined
+                    ? undefined
+                    : { createWorkerEngine: params.createWorkerEngine }),
                   facts: getProductFacts(manifests),
                 }),
               () => ({ kind: 'rendered' }),
@@ -625,11 +627,8 @@ function runStep<Value>(work: () => Value | Promise<Value>, toEvent: (value: Val
 }
 
 /** Sets up one load and returns what it holds. Throws what the setup throws. */
-function startLoadRun(label: string, params: Pick<Params, 'bridge' | 'names'>) {
-  params.bridge.setPageProduct({ label });
-  // In parallel with the CID, so the worker, which starts once the product is first done, finds its executable read.
-  // The read reports its own failure, and the worker's read tries again.
-  void markHandled(readWorkerExecutable(label, params.names));
+function startLoadRun(label: string, { bridge, createWorkerEngine }: Pick<Params, 'bridge' | 'createWorkerEngine'>) {
+  bridge.setPageProduct(createWorkerEngine === undefined ? { label } : { label, createWorkerEngine });
   urlPillState.showProduct(label, getActiveTldSuffix());
   // A page loads one product, so the bar folds for the page's life and the cleanup goes unused.
   const autoHide = startShieldAutoHide({ loggedIn: authState.loggedInStore, arm: pageTopbarAutoHide.arm });
@@ -637,7 +636,7 @@ function startLoadRun(label: string, params: Pick<Params, 'bridge' | 'names'>) {
     label,
     autoHide,
     // The core boots while the name resolves, so its boot can fail before anything awaits it.
-    coreHold: markHandled(params.bridge.acquirePageCore()),
+    coreHold: markHandled(bridge.acquirePageCore()),
   };
 }
 
