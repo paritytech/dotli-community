@@ -8,13 +8,17 @@ import { baseConfig, previewServer } from '../playwright.base.config.js';
 // contend for it. Raise once paritytech/devops#5734 is fixed.
 const WORKERS = Number(process.env['FUNCTIONAL_WORKERS'] ?? '1');
 
-const NETWORK_SPECS = /resolution\.spec\.ts$/;
+const NETWORK_SPECS = '**/src/**/__tests__/functional/**/resolution.spec.ts';
+const QUALIFICATION_SPEC = '**/tests/functional/polkavm-qualification.spec.ts';
+const POLKAVM_DEBUG_TAG = /@polkavm-debug\b/u;
 
 export default defineConfig({
   ...baseConfig,
-  testDir: '../../src',
-  testMatch: '**/__tests__/functional/**/*.spec.ts',
+  testDir: '../..',
+  testMatch: ['**/src/**/__tests__/functional/**/*.spec.ts', '**/tests/functional/**/*.spec.ts'],
   globalSetup: './globalSetup.ts',
+  outputDir: './test-results',
+  use: { ...baseConfig.use, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   timeout: 900_000,
   // One preview server per worker: its metrics buffer and mode-sync store are process-wide, and tests must not
   // share them.
@@ -29,9 +33,19 @@ export default defineConfig({
     };
   }),
   projects: [
-    { name: 'functional', testIgnore: NETWORK_SPECS },
+    {
+      name: 'functional',
+      testIgnore: [NETWORK_SPECS, QUALIFICATION_SPEC],
+      grepInvert: POLKAVM_DEBUG_TAG,
+    },
     // Many loads over the real network, whose peers and gateways stall now and then, so a test gets two more tries.
     { name: 'network', testMatch: NETWORK_SPECS, retries: 2 },
+    {
+      name: 'polkavm-debug',
+      testMatch: '**/tests/functional/polkavm.spec.ts',
+      grep: POLKAVM_DEBUG_TAG,
+    },
+    { name: 'polkavm-qualification', testMatch: QUALIFICATION_SPEC },
   ],
   reporter: [['list']],
 });

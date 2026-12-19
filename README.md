@@ -30,7 +30,7 @@ flowchart LR
   host["name.paseo.li: host build<br/>topbar, dotNS resolution, smoldot, bridge"]
   app["name.app.paseo.li: app build<br/>content fetch, render"]
   content["bitswap or IPFS gateway"]
-  host -- "resolves the name to a CID, iframes the app with the CID in the URL contract" --> app
+  host -- "sends the verified app contract to the sandbox after it authenticates the parent" --> app
   app -- fetches --> content
 ```
 
@@ -46,7 +46,7 @@ sequenceDiagram
   participant Host as host-playground.paseo.li
   participant App as host-playground.app.paseo.li
   Host->>Host: smoldot resolves dotNS to an IPFS CID
-  Host->>App: iframes the app origin with the CID in the URL contract
+  Host->>App: answers the sandbox's request for the app contract
   App->>App: fetches content via smoldot bitswap_v1_get or an IPFS gateway
   App->>App: renders the dApp in a sandboxed iframe with the container bridge
 ```
@@ -57,8 +57,8 @@ Key decisions:
 - **Multi-file apps** are CAR archives, served by a Service Worker as a virtual file system.
 - **One TrUAPI bridge per product frame.** The app context replaces its own document with the dApp, so there is no extra
   iframe level. Iframes the dApp nests are opaque to the host and share the product's core.
-- **Repeat visits** render from the IndexedDB cache and re-resolve in the background. A changed CID shows **New version
-  available**, never a silent swap.
+- **Repeat web visits** render from the IndexedDB cache and re-resolve in the background. A changed CID shows **New
+  version available**. App v2 rechecks the executable record before selecting a runtime.
 - **The topbar shield** is green when the light client verified the page, orange when an RPC provider or gateway served
   it.
 
@@ -67,6 +67,45 @@ What it is not:
 - **Not a wallet.** Per-app keys are derived on demand. Polkadot App signs.
 - **No backends.** No RPC servers. No pinning or hosting.
 - **Not production-hardened.** See [Security](#security).
+
+## PolkaVM apps
+
+A verified App v2 record can declare either an HTML entrypoint or a PolkaVM application using runtime ABI 1. The host
+sends the verified executable manifest and matching content reference over the authenticated sandbox handshake, not in
+the URL. The sandbox verifies the archive and launches its declared runtime. A native launch never executes the
+package's HTML. It translates the program to WebAssembly in a worker, with a bounded interpreter fallback. Native apps
+are opt-in on `dot.li` and on by default on test sites. The **Native apps** switch applies the next time an app opens.
+
+The runtime supports framebuffer, Tri2D and WebGPU, along with keyboard, pointer, touch, motion, audio and file input.
+Supported games expose virtual controls on touch devices. Interrupted contacts release their controls without disturbing
+live keyboard, mouse or pen input. The host relays safe-area and keyboard insets to the current frame. Clipboard and
+camera operations stay on the host. The guest receives a scanned item, not the camera feed. Neither the guest ABI nor
+the sandbox contract replaces the matched TrUAPI wire SDK.
+
+Apps register their file handlers at runtime. **Open file** and drag-and-drop appear only when an active registration
+accepts a file. Approved files stay on the device. A restart requested by the runtime keeps the selected file within the
+iframe. A fresh TrUAPI port gets its own execution without replacing the iframe or carrying over temporary grants.
+**Return to launcher** reopens the original archive. Imported files and app bytes are not attached to error reports.
+
+`scripts/polkavm-runtime.lock.json` records the pinned distribution and checksums. Runtime files served under
+`/polkavm-runtime/` match `@parity/polkavm-browser-runtime` 0.3.2-rc.9, including the distribution's license and
+notices. Worker and Wasm URLs carry the asset hashes, and translation cache keys include the translator revision. The
+TrUAPI client and host are pinned separately in `vendor/truapi-host.lock.json`.
+
+For local qualification, first install Playwright's Chromium and the pinned Rust/LLVM toolchain, then run:
+
+```bash
+npm run prepare:polkavm-qualification
+VITE_NETWORKS=paseo-next-v2,previewnet VITE_APP_DEBUG=true npm run build
+npm run test:polkavm-qualification
+```
+
+Preparation builds the exact guest source pinned by
+`apps/host/tests/functional/fixtures/polkavm/qualification.lock.json`. Use `-- --source <clean-checkout>` to point it at
+a local copy of the same revision. The headed suite exercises the real SDK handshake and storage, rendering and audio,
+file consent, restart, foreground recovery and teardown. It does not qualify cartridge-save isolation or native hosts.
+The Doom performance gate samples presented frames over 30 seconds against the guest's 35-tic cadence rather than the
+debug panel's instantaneous FPS.
 
 More:
 
@@ -135,6 +174,8 @@ HOST=0.0.0.0 npm run preview   # The same, reachable from a phone on the LAN
 | `npm run preview:debug`                  | Preview with `VITE_APP_DEBUG=true`                                                |
 | `npm run build:prod`                     | Production build of both apps                                                     |
 | `npm run test:functional`                | Build with the test env, then run the host functional suite                       |
+| `npm run check:polkavm-runtime`          | Verify the pinned runtime assets                                                  |
+| `npm run sync:polkavm-runtime`           | Synchronize the checked-in runtime assets from the pinned distribution            |
 | `node scripts/updatePublicSuffixList.ts` | Refresh the Public Suffix List shipped with each release                          |
 
 ### Host-playground E2E
@@ -142,12 +183,8 @@ HOST=0.0.0.0 npm run preview   # The same, reachable from a phone on the LAN
 `npm run test:e2e:local` runs the CI host-product suite against a local product checkout. It pairs a headless signer
 that auto-signs.
 
-It needs the product at `../host-playground` and the `truapi-host` CLI from
-[host-rust-core](https://github.com/paritytech/host-rust-core) on `PATH`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/paritytech/host-rust-core/main/scripts/truapi-host-installer.sh | bash
-```
+It needs the product at `../host-playground` and `SIGNING_HOST_BIN` pointing to a `truapi-host` CLI built from the
+`upstreamRevision` in `vendor/truapi-host.lock.json`, so the product, browser host and CLI use the same wire.
 
 | Env var                | Purpose                                                                                       |
 | ---------------------- | --------------------------------------------------------------------------------------------- |
@@ -182,7 +219,8 @@ With `E2E_ORIGIN` set, `npm run test:e2e` from `apps/host` needs no build and st
 | Sandbox API checker | `VITE_SANDBOX_CHECKER=true` at build time                           | Web APIs a dApp calls past the bridge |
 
 - **Debug panel:** auto-mounts collapsed on `paseoli.dev` and `npm run preview:debug`. The choice lasts for the tab.
-  `?debug=off` ends it. See [the panel's README](packages/truapi-debug-ui/README.md).
+  `?debug=off` ends it. See [the panel's README](packages/truapi-debug-ui/README.md). The **Runtime** tab appears while
+  a PolkaVM app reports startup, frame timing and audio diagnostics.
 - **Sandbox checker:** logs network, worker, storage, iframe and wallet API calls, and lets them through. It is not in
   production builds.
 

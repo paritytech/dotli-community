@@ -32,7 +32,7 @@ const productWorkerFaultMetric = defineCount<'error'>('product_worker.fault');
 
 /** What the worker uses of a page core lease: the ledger, a connection and the core's loss. */
 export type WorkerLease = Pick<CoreLease, 'productId' | 'connect' | 'own' | 'subscribeDown' | 'release'> & {
-  runtime: Pick<CoreLease['runtime'], 'acquireWorker' | 'releaseWorker' | 'subscribeWorkerDemand'>;
+  runtime: Pick<CoreLease['runtime'], 'claimWorker' | 'subscribeWorkerDemand'>;
 };
 
 /** The fetch gate of one run. Disposing it denies the asks still open. */
@@ -84,8 +84,8 @@ type RunParts = {
  */
 type Run = { kind: 'idle' } | { kind: 'running'; parts: RunParts } | { kind: 'spent' };
 
-/** The lease the worker runs on, with the page's reference held on its ledger and its demand followed. */
-type Held = { lease: WorkerLease; stopDemand: () => void };
+/** The worker's lease, the page's claim on its ledger and its demand subscription. */
+type Held = { lease: WorkerLease; claim: { release(): void }; stopDemand: () => void };
 
 /**
  * Starts following the page core's demand for the worker of `label`, and takes the page's reference on it. Returns the
@@ -157,12 +157,12 @@ export function startProductWorker({
       lease.release();
       return;
     }
-    lease.runtime.acquireWorker(lease.productId);
-    // Unsubscribed as the lease goes, so the listener never hears demand on a lease no longer held.
+    const claim = lease.runtime.claimWorker(lease.productId);
+    // A claim isn't a readiness signal. Start only once the ledger reports demand for this product.
     const stopDemand = lease.runtime.subscribeWorkerDemand(change => {
       hearDemand(lease, change);
     });
-    held = { lease, stopDemand };
+    held = { lease, claim, stopDemand };
     // Subscribed last, as it calls the listener at once for a core that went down since it was acquired.
     lease.subscribeDown(() => {
       if (held?.lease !== lease) {
@@ -316,11 +316,11 @@ export function startProductWorker({
     if (held === null) {
       return;
     }
-    const { lease, stopDemand } = held;
+    const { lease, claim, stopDemand } = held;
     held = null;
     wanted = false;
     stopDemand();
-    lease.runtime.releaseWorker(lease.productId);
+    claim.release();
     lease.release();
   }
 }

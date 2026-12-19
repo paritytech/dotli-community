@@ -16,11 +16,12 @@ const TRUAPI_ROOT = resolve(
     ) ??
     resolve(DOTLI_ROOT, '../..'),
 );
+const PRODUCT_CLIENT = resolve(TRUAPI_ROOT, 'js/packages/truapi');
 
 const PACKAGES = [
   {
     name: '@parity/truapi',
-    path: resolve(TRUAPI_ROOT, 'js/packages/truapi'),
+    path: PRODUCT_CLIENT,
   },
   {
     name: '@parity/truapi-host',
@@ -83,7 +84,7 @@ if (SHOULD_LINK_PRODUCT && existsSync(resolve(PRODUCT_ROOT, 'package.json'))) {
   }
   rmSync(nestedTruapi, { force: true, recursive: true });
   mkdirSync(nestedParent, { recursive: true });
-  symlinkSync(PACKAGES[0].path, nestedTruapi, 'junction');
+  symlinkSync(PRODUCT_CLIENT, nestedTruapi, 'junction');
   console.log(`Linked host-playground's nested @parity/truapi: ${PRODUCT_ROOT}`);
 } else if (SHOULD_LINK_PRODUCT) {
   throw new Error(`E2E_PRODUCT_REPO does not contain package.json: ${PRODUCT_ROOT}`);

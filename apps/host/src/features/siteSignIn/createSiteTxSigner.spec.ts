@@ -73,8 +73,8 @@ function encodeCreateResponse(answer: CreateAnswer): Uint8Array {
   );
   return codec.enc(
     'ok' in answer
-      ? { success: true, value: { tag: 'V2', value: { transaction: answer.ok } } }
-      : { success: false, value: toVersionedError(answer.error, 'V2') },
+      ? { success: true, value: { tag: 'V3', value: { transaction: answer.ok } } }
+      : { success: false, value: toVersionedError(answer.error, 'V3') },
   );
 }
 
@@ -126,7 +126,6 @@ describe('site transaction signer', () => {
           callData: CALL,
           extensions: EXTENSIONS,
           txExtVersion: asked,
-          contacts: [],
         },
       ]);
     },
@@ -151,7 +150,7 @@ describe('site transaction signer', () => {
 
       // Then it rejects as rejected, with the core's error as its cause
       expect(error).toBeInstanceOf(SiteTxError);
-      expect(error).toMatchObject({ kind: 'rejected', cause: toVersionedError(answer.error, 'V2') });
+      expect(error).toMatchObject({ kind: 'rejected', cause: toVersionedError(answer.error, 'V3') });
     },
   );
 
@@ -178,7 +177,7 @@ describe('site transaction signer', () => {
 
       // Then it rejects as unsupported, with the core's error as its cause, after the one request
       expect(error).toBeInstanceOf(SiteTxError);
-      expect(error).toMatchObject({ kind: 'unsupported', cause: toVersionedError(answer.error, 'V2') });
+      expect(error).toMatchObject({ kind: 'unsupported', cause: toVersionedError(answer.error, 'V3') });
       expect(core.requests).toHaveLength(1);
     },
   );

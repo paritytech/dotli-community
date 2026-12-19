@@ -1,8 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The core's storage slots. The session blob and its UI-state cache live in the shared store, so every subdomain sees
-// one session. Every other slot lives in this origin's localStorage, with secrets encrypted at rest.
+// The core's session, rotation state and UI cache live in the shared store. Origin-local secret slots are encrypted at rest.
 
 import { SITE_ID } from '@dotli/config';
 import type { CoreStorage } from '@parity/truapi-host';
@@ -52,8 +51,7 @@ export type SessionRead = { status: 'ok'; blob: string | null } | { status: 'fai
 
 type CreateAdaptersParams = {
   /**
-   * The core keeps its session in memory, so its `AuthSession` slot is a no-op and nothing it does reaches the stored
-   * session or the signed-in flag. For a core that must never write either.
+   * The core keeps its session in memory, without reading or writing the shared session or its rotation state.
    */
   sessionInMemory?: boolean | undefined;
 };
@@ -76,6 +74,8 @@ type Params = {
 
 // Beside the opaque session blob, so the account reads without decoding the blob.
 const UI_STATE_CACHE_KEY = `${SHARED_CORE_SESSION_KEY}:ui-state`;
+const SESSION_TIMES_KEY = `${SHARED_CORE_SESSION_KEY}:times`;
+const PENDING_ROTATION_KEY = `${SHARED_CORE_SESSION_KEY}:pending-rotation`;
 
 export function createCoreStorage({ shared, flag }: Params) {
   const slots = createLocalCoreSlots();
@@ -197,6 +197,28 @@ export function createCoreStorage({ shared, flag }: Params) {
     };
   }
 
+  function createSessionCompanionSlot(key: string) {
+    let held: string | null = null;
+    return {
+      async read(): Promise<Uint8Array | undefined> {
+        held = await shared.read(key);
+        return held === null ? undefined : decodeStoredBytes(held, key);
+      },
+      async write(value: Uint8Array): Promise<void> {
+        const blob = toHex(value);
+        await shared.write(key, blob);
+        held = blob;
+      },
+      async clear(): Promise<void> {
+        const blob = held;
+        held = null;
+        if (blob !== null) {
+          await shared.clearIf(key, blob);
+        }
+      },
+    };
+  }
+
   function subscribeStoredSession(listener: () => void): () => void {
     const unsubscribeLocal = localChangeListeners.subscribe(listener);
     const unsubscribeShared = shared.subscribe(key => {
@@ -228,24 +250,42 @@ export function createCoreStorage({ shared, flag }: Params) {
     /** Builds the slots one core reads and writes. Its clear drops only the session it last read or wrote. */
     createAdapters({ sessionInMemory = false }: CreateAdaptersParams = {}): CoreStorage {
       const session = sessionInMemory ? null : createSessionSlot();
+      const times = sessionInMemory ? null : createSessionCompanionSlot(SESSION_TIMES_KEY);
+      const rotation = sessionInMemory ? null : createSessionCompanionSlot(PENDING_ROTATION_KEY);
       return {
         async readCoreStorage(key) {
           if (key.tag === 'AuthSession') {
             return session?.read();
           }
+          if (key.tag === 'SessionTimes') {
+            return times?.read();
+          }
+          if (key.tag === 'PendingSessionRotation') {
+            return rotation?.read();
+          }
           return slots.read(key);
         },
         async writeCoreStorage(key, value) {
           if (key.tag === 'AuthSession') {
-            await session?.write(value);
-            return;
+            return session?.write(value);
           }
-          await slots.write(key, value);
+          if (key.tag === 'SessionTimes') {
+            return times?.write(value);
+          }
+          if (key.tag === 'PendingSessionRotation') {
+            return rotation?.write(value);
+          }
+          return slots.write(key, value);
         },
         async clearCoreStorage(key) {
           if (key.tag === 'AuthSession') {
-            await session?.clear();
-            return;
+            return session?.clear();
+          }
+          if (key.tag === 'SessionTimes') {
+            return times?.clear();
+          }
+          if (key.tag === 'PendingSessionRotation') {
+            return rotation?.clear();
           }
           slots.clear(key);
         },

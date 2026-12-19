@@ -5,12 +5,16 @@
 // Product storage keys are opaque because the core owns product namespacing.
 
 import type { ProductId } from '@parity/truapi';
-import type { Permissions, RequiredHostCallbacks, UserConfirmation } from '@parity/truapi-host';
+import {
+  localizeTimestamps,
+  type Permissions,
+  type RequiredHostCallbacks,
+  type UserConfirmation,
+} from '@parity/truapi-host';
 import { createNavigateTo } from './createNavigateTo.js';
 import { createNotificationAdapters, type NotificationScheduler } from './createNotificationAdapters.js';
 import { createGameAdapters, type GameReminderScheduler } from './createGameAdapters.js';
 import { localStorageCallbacks } from './createLocalStorageCallbacks.js';
-import { createProductOperations } from './createProductOperations.js';
 import { createPreimageAdapters } from './createPreimageAdapters.js';
 import { createChainConnect } from './createChainConnect.js';
 import { getFeatureSupport } from './getFeatureSupport.js';
@@ -74,7 +78,6 @@ export function createHostCallbacks({
     // native cores alone, and Bulletin preimages, the browser core's own, are V4 on every host.
     extrinsicVersion: { transactionExtensionVersions: () => Promise.resolve({ chains: [] }) },
     productStorage: localStorageCallbacks,
-    productOperations: createProductOperations({ core }),
     coreStorage: coreStorage.createAdapters({ sessionInMemory }),
     auth: {
       authStateChanged: createAuthStateChanged(pairing?.label ?? label, {
@@ -85,7 +88,7 @@ export function createHostCallbacks({
     },
     userConfirmation,
     theme: { subscribeTheme: createThemeSubscribe() },
-    locale: { subscribeLocale: createLocaleSubscribe() },
+    locale: { subscribeLocale: createLocaleSubscribe(), localizeTimestamps },
     preimage: createPreimageAdapters(label),
     chain: { connect: createChainConnect() },
     // Always served, since the core serves game calls to the game product alone.

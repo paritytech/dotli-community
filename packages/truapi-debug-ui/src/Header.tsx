@@ -15,6 +15,8 @@ import s from './Header.module.css';
 
 export function Header(props: {
   section: PanelSection;
+  runtimeAvailable: boolean;
+  runtimeBadge: JSX.Element;
   /** Called while collapsed too, where it also expands the panel. */
   onSelectSection: (section: PanelSection) => void;
   collapsed: boolean;
@@ -31,7 +33,13 @@ export function Header(props: {
 
   return (
     <div class={s['header']} data-testid="td-header" data-dock={props.placement}>
-      <SectionTabs section={props.section} collapsed={props.collapsed} onSelect={props.onSelectSection} />
+      <SectionTabs
+        section={props.section}
+        runtimeAvailable={props.runtimeAvailable}
+        collapsed={props.collapsed}
+        onSelect={props.onSelectSection}
+      />
+      {props.runtimeBadge}
       <Button
         testId="td-dock"
         icon

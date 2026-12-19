@@ -7,6 +7,7 @@
 /// <reference lib="webworker" />
 
 import { isRecord, openIdb, runIdbTransaction } from '@dotli/shared';
+import { shadowsHostOwnedPath } from '../host-owned-paths.js';
 
 /** Where each file sits in the packed buffer: its path, offset and length. */
 export type ArchiveIndex = { p: string; o: number; l: number }[];
@@ -176,22 +177,30 @@ function parseStoredRecord(key: IDBValidKey, value: unknown): StoredRecord {
   }
 }
 
-function isPersistedArchive(value: unknown): value is PersistedArchive {
+export function isPersistedArchive(value: unknown): value is PersistedArchive {
+  const packed = isRecord(value) ? value['packed'] : undefined;
   return (
     isRecord(value) &&
-    value['packed'] instanceof ArrayBuffer &&
+    packed instanceof ArrayBuffer &&
     Array.isArray(value['index']) &&
-    value['index'].every(isArchiveIndexEntry) &&
+    value['index'].every(entry => isArchiveIndexEntry(entry, packed.byteLength)) &&
     typeof value['directory'] === 'string'
   );
 }
 
-function isArchiveIndexEntry(value: unknown): value is ArchiveIndex[number] {
+function isArchiveIndexEntry(value: unknown, length: number): value is ArchiveIndex[number] {
   return (
     isRecord(value) &&
     typeof value['p'] === 'string' &&
+    !shadowsHostOwnedPath(value['p']) &&
     typeof value['o'] === 'number' &&
-    typeof value['l'] === 'number'
+    Number.isSafeInteger(value['o']) &&
+    value['o'] >= 0 &&
+    value['o'] <= length &&
+    typeof value['l'] === 'number' &&
+    Number.isSafeInteger(value['l']) &&
+    value['l'] >= 0 &&
+    value['l'] <= length - value['o']
   );
 }
 

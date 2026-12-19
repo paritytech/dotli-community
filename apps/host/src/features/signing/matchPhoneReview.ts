@@ -18,11 +18,6 @@ type Params = {
   reportEncodeFailure?: (method: PhoneMethod, error: unknown) => void;
 };
 
-type MatchByRequestParams = {
-  /** The call data the request is read with, in place of its own. */
-  callData?: string | undefined;
-};
-
 /**
  * How to find the request behind `review`, or undefined for a review that never waits on the phone. Never throws: the
  * match it returns reports a review or request that would not encode and answers false for it.
@@ -31,15 +26,8 @@ export function matchPhoneReview(
   review: ServedReview,
   { reportEncodeFailure = reportUnmatchablePhoneReview }: Params = {},
 ): PhoneReviewMatch | undefined {
-  /**
-   * Matches a request of one of `methods` whose encoding equals that of `value`. With `callData`, the request's
-   * call data is read as `callData` (the core rewrites it for declared contacts before it builds the review).
-   */
-  function matchByRequest(
-    methods: [PhoneMethod, ...PhoneMethod[]],
-    value: unknown,
-    { callData }: MatchByRequestParams = {},
-  ): PhoneReviewMatch {
+  /** Matches a request of one of `methods` whose current wire encoding equals that of `value`. */
+  function matchByRequest(methods: [PhoneMethod, ...PhoneMethod[]], value: unknown): PhoneReviewMatch {
     // Encoded at the first request matched, so a review with nothing in flight, as on a local wallet, encodes nothing.
     let encoded: Map<PhoneMethod, Uint8Array> | null | undefined;
 
@@ -64,9 +52,7 @@ export function matchPhoneReview(
         return false;
       }
       try {
-        const body = normalizeProductIds(request.body);
-        const comparedBody = callData !== undefined && isRecord(body) ? { ...body, callData } : body;
-        return hasSameBytes(expected, encodeRequest(request.method, comparedBody));
+        return hasSameBytes(expected, encodeRequest(request.method, normalizeProductIds(request.body)));
       } catch (error) {
         reportEncodeFailure(request.method, error);
         return false;
@@ -99,12 +85,8 @@ export function matchPhoneReview(
 
   function matchCreateTransaction(transaction: CreateTransactionReview): PhoneReviewMatch {
     switch (transaction.tag) {
-      case 'Product': {
-        const { payload } = transaction.value;
-        return matchByRequest(['createTransaction'], payload, {
-          callData: payload.contacts.length > 0 ? payload.callData : undefined,
-        });
-      }
+      case 'Product':
+        return matchByRequest(['createTransaction'], transaction.value.payload);
       case 'LegacyAccount':
         return matchByRequest(['createTransactionWithLegacyAccount'], transaction.value.payload);
     }
@@ -128,6 +110,7 @@ export function matchPhoneReview(
     case 'AccountAlias':
     case 'CreateProof':
     case 'IdentityDisclosure':
+    case 'PreimageSubmit':
     case 'StatementStoreProductSign':
       return undefined;
   }

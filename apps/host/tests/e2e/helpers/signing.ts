@@ -13,11 +13,10 @@ export type HostDialogTitle =
   | 'Permission request'
   | 'Product account'
   | 'Approve an allowance'
-  | 'Sign message'
-  | 'Sign transaction';
+  | 'Upload data';
 
 /** The button that answers a host dialog. */
-export type HostAnswer = 'Always allow' | 'Allow' | 'Allow once' | 'Sign';
+export type HostAnswer = 'Always allow' | 'Allow' | 'Allow once';
 
 /** A dialog the host is expected to show, and the button that answers it. */
 export type HostDialog = {

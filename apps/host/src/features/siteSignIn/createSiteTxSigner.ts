@@ -84,7 +84,7 @@ export class SiteTxError extends Error {
   }
 }
 
-/** The TrUAPI request for papi's payload, signed by `account`. A site's call names no contact. */
+/** The TrUAPI request for papi's payload, signed by `account`. */
 function createTxRequest(account: ProductAccountId, input: TxInput): ProductAccountTxPayload {
   return {
     signer: account,
@@ -96,7 +96,6 @@ function createTxRequest(account: ProductAccountId, input: TxInput): ProductAcco
       additionalSigned: toCheckedHex(extension.additionalSigned),
     })),
     txExtVersion: input.txExtVersion ?? 0,
-    contacts: [],
   };
 }
 

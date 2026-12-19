@@ -4,10 +4,18 @@
 // The product side of chat. The core checks the product's access before it forwards a call here.
 
 import type { ChatPlatform } from '@parity/truapi-host';
-import type { ChatRoomFooter, HostChatListSubscribeItem } from '@parity/truapi';
-import { chatStore, type ChatStore, type ChatRoomFooter as StoredFooter } from '../../chat/index.js';
+import type { ChatRoomConfig, ChatRoomFooter, HostChatListSubscribeItem } from '@parity/truapi';
+import { base64 } from '@scure/base';
+import {
+  chatStore,
+  ImageUnavailableError,
+  type ChatStore,
+  type ChatRoomFooter as StoredFooter,
+} from '../../chat/index.js';
 import { createResultStream } from './createResultStream.js';
 import { followChatRooms } from './followChatRooms.js';
+
+const HOSTED_ROOM_CONFIG: ChatRoomConfig = { productSource: false, reactionDetails: false };
 
 type Params = {
   /** The chat the product's rooms, bots and messages live in. The page's chat store by default. */
@@ -20,10 +28,43 @@ type Params = {
  */
 export function createChatPlatform({ chat = chatStore }: Params = {}): Required<ChatPlatform> {
   return {
-    // The host serves every part of a room, so a room's config, which hands parts to the product, is not kept.
-    async createChatRoom(product, roomId, request) {
-      return await chat.createRoom(product.productId, { roomId, name: request.name, icon: request.icon });
+    async createChatRoom({ productId }, roomId, { name, icon, config }) {
+      // The web bridge only encodes successful registration statuses, so unsupported requests reject here.
+      if (config.productSource || config.reactionDetails) {
+        throw new Error('This host does not support the requested chat room configuration');
+      }
+
+      if ((await chat.roomParticipation(productId, roomId)) === 'Bot') {
+        throw new Error('This product does not host the chat room');
+      }
+
+      let storedIcon = '';
+      if (icon !== undefined) {
+        try {
+          const image = await chat.loadImage(productId, icon, new AbortController().signal);
+          storedIcon = `data:${image.type};base64,${base64.encode(image.bytes)}`;
+        } catch (error) {
+          if (!(error instanceof ImageUnavailableError)) {
+            throw error;
+          }
+        }
+      }
+      return chat.createRoom(productId, { roomId, name, icon: storedIcon });
     },
+
+    async chatRoom({ productId }, roomId) {
+      const participation = await chat.roomParticipation(productId, roomId);
+      if (participation === 'RoomHost') {
+        return { tag: 'Hosted', value: { config: HOSTED_ROOM_CONFIG } };
+      }
+      return { tag: participation === 'Bot' ? 'Bot' : 'Unknown' };
+    },
+
+    // The generated web bridge requires all methods once Chat is provided.
+    setChatRoomMetadata: () => Promise.resolve('Unsupported'),
+    setChatRoomPreview: () => Promise.resolve('Unsupported'),
+    deleteChatRoom: () => Promise.resolve('Unsupported'),
+    updateChatFeed: () => Promise.resolve({ tag: 'Unsupported' }),
 
     async setChatRoomFooter(product, request) {
       await chat.setRoomFooter({

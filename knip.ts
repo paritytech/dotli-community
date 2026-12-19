@@ -9,6 +9,8 @@ import type { KnipConfig } from 'knip';
 export default {
   // A type that appears in an exported signature stays exported so callers can name it.
   ignoreExportsUsedInFile: { interface: true, type: true },
+  // TrUAPI and the sandbox worker distribution are shipped artifacts, not source.
+  ignore: ['vendor/**', 'apps/sandbox/public/polkavm-runtime/**'],
   'github-actions': true,
   husky: true,
   eslint: true,
@@ -24,8 +26,8 @@ export default {
     '.': {
       // Node runs these from the shell or by hand, not through a package.json script.
       entry: ['scripts/*.ts'],
-      // Pins one truapi version across the workspaces and is what `link:truapi` swaps for a local build.
-      ignoreDependencies: ['@parity/truapi'],
+      // The root pins the host package used by the browser workspace and the vendor rebuild script.
+      ignoreDependencies: ['@parity/truapi-host'],
     },
     'apps/host': {
       astro: true,

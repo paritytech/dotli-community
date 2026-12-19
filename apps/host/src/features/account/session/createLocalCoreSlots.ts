@@ -1,8 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The core's slots in this origin's localStorage, every slot but its session. Secret slots are encrypted at rest under a
-// random key kept in IndexedDB.
+// The core's origin-local slots. Secret slots are encrypted at rest under a random key kept in IndexedDB.
 
 import { encodeCoreStorageKey } from '@parity/truapi-host';
 import type { CoreStorageKey } from '@parity/truapi-host';
@@ -24,8 +23,8 @@ const coreStorageSecretMetric = defineCount<'error'>('core_storage.secret');
  */
 const coreStorageReadMetric = defineCount<'error'>('core_storage.read');
 
-/** A core slot of this origin's localStorage: every slot but the session, which lives in the shared store. */
-export type LocalCoreKey = Exclude<CoreStorageKey, { tag: 'AuthSession' }>;
+/** A core slot of this origin's localStorage, excluding shared session state. */
+export type LocalCoreKey = Exclude<CoreStorageKey, { tag: 'AuthSession' | 'SessionTimes' | 'PendingSessionRotation' }>;
 
 type LocalCoreSlotsParams = {
   /** This origin's slots. Reached on every call, as the page's localStorage throws where the browser blocks it. */
@@ -197,6 +196,8 @@ function getSlotName(key: LocalCoreKey): string {
       return `${CORE_LOCAL_STORAGE_PREFIX}app-manifest:${key.value.productLabel}`;
     case 'FundingSupport':
       return `${CORE_LOCAL_STORAGE_PREFIX}funding-support`;
+    case 'UndeliveredGrants':
+      return `${CORE_LOCAL_STORAGE_PREFIX}undelivered-grants`;
     // Per stack, so each network keeps the descriptor it last verified.
     case 'StackRecord':
       return `${CORE_LOCAL_STORAGE_PREFIX}stack-record:${key.value.stackId}`;
@@ -209,6 +210,7 @@ function isSecretMaterialSlot(key: LocalCoreKey): boolean {
     case 'AutoSigningKey':
     case 'AutoSigningKeys':
     case 'DeviceEncryptionKey':
+    case 'UndeliveredGrants':
       return true;
     case 'PairingDeviceIdentity':
     case 'PermissionAuthorization':

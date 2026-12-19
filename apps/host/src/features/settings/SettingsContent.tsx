@@ -27,6 +27,7 @@ import { NetworkChoices } from './NetworkChoices.js';
 import { TransportChoices } from './TransportChoices.js';
 import type { ThemePreference } from './themeState.js';
 import { isResetRunning, type ApplySettings, type SavedSettings, type SettingsResetStatus } from './settings.js';
+import { readPolkaVmAppsEnabled, writePolkaVmAppsEnabled } from './polkaVmApps.js';
 import s from './SettingsContent.module.css';
 
 type Category = 'general' | 'network' | 'advanced';
@@ -77,6 +78,7 @@ function SettingsPanel(props: SettingsContentProps & { saved: SavedSettings }): 
   const [network, setNetwork] = createSignal<Network>(persisted.network);
   const [cache, setCache] = createSignal(persisted.cache);
   const [category, setCategory] = createSignal<Category>('general');
+  const [nativeApps, setNativeApps] = createSignal(readPolkaVmAppsEnabled());
 
   const dirty = createMemo(() => {
     const draft = cache();
@@ -127,6 +129,22 @@ function SettingsPanel(props: SettingsContentProps & { saved: SavedSettings }): 
             <AppearancePicker theme={props.theme} onTheme={props.onTheme} />
             {/* The chrome stays dark, so a pick shows nothing here and says what it themes. */}
             <Hint testId="theme-hint">Apps that support it follow this theme</Hint>
+          </Stack>
+          <Stack>
+            <SectionLabel text="Apps" />
+            <Well layout="controls">
+              <Row label="Native apps">
+                <Switch
+                  label="Native apps"
+                  checked={nativeApps()}
+                  onChange={enabled => {
+                    writePolkaVmAppsEnabled(enabled);
+                    setNativeApps(enabled);
+                  }}
+                />
+              </Row>
+            </Well>
+            <Hint>Applies the next time you open an app.</Hint>
           </Stack>
         </Show>
         <Show when={category() === 'network'}>

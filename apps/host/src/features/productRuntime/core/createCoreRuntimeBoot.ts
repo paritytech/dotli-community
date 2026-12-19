@@ -43,7 +43,7 @@ export type CoreRuntimeBootParams = {
     createWebWorkerPairingHostRuntime: typeof createWebWorkerPairingHostRuntime;
     HostWorker: new () => Worker;
   }>;
-  /** Loads the active network's signed stack. Rejects when it fails to load. */
+  /** Loads the active network's build config and signed descriptor. Rejects when they fail to load. */
   loadStack: () => Promise<BundledStack>;
   /** Builds the callbacks a core asks the page through. */
   createCallbacks: (params: CoreCallbacksParams) => WebWorkerHostCallbacks;

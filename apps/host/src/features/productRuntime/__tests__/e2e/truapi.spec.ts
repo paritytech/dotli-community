@@ -12,10 +12,7 @@ import { productOrigin } from '../../../../../tests/e2e/fixtures/origin.js';
 const PERMISSION_ONCE: HostDialog = { title: 'Permission request', answer: 'Allow once' };
 const IDENTITY_ONCE: HostDialog = { title: 'Identity disclosure', answer: 'Allow once' };
 const ALLOCATION: HostDialog = { title: 'Approve an allowance', answer: 'Allow' };
-const SIGN_MESSAGE: HostDialog = { title: 'Sign message', answer: 'Sign' };
-const SIGN_TRANSACTION: HostDialog = { title: 'Sign transaction', answer: 'Sign' };
-// A contract write from a product that holds a smart contract allowance.
-const CONTRACT_WRITE: readonly HostDialog[] = [PERMISSION_ONCE, SIGN_TRANSACTION, PERMISSION_ONCE];
+const UPLOAD_DATA: HostDialog = { title: 'Upload data', answer: 'Allow' };
 
 /** One test per row whose product call needs no host dialog, titled by the action the row names. */
 function testsWithoutDialogs(rows: readonly (readonly [action: string, testId: string])[]): void {
@@ -125,7 +122,7 @@ test.describe('dot.li > host-playground.dot', () => {
       });
     }
 
-    for (const { action, grantId, spendId, spendTimeoutMs } of [
+    for (const { action, grantId, spendId, spendTimeoutMs, spendDialogs = [] } of [
       {
         action: 'submit to a remote chain once the user allows it, and my next broadcast spends the grant',
         grantId: 'remote-permission-chain-submit',
@@ -137,6 +134,7 @@ test.describe('dot.li > host-playground.dot', () => {
         grantId: 'remote-permission-preimage-submit',
         spendId: 'preimage-factory',
         spendTimeoutMs: 30_000,
+        spendDialogs: [UPLOAD_DATA],
       },
       {
         action: 'get permission to submit a statement once the user allows it, and my next statement spends the grant',
@@ -152,8 +150,8 @@ test.describe('dot.li > host-playground.dot', () => {
           timeoutMs: 30_000,
         });
 
-        // When the product's next request of that kind spends the grant without asking again
-        const spendStatus = await runWebSignedTest(pairedPage, productFrame, spendId, [], {
+        // When the next request spends the grant without asking for another permission. Uploads still review the data.
+        const spendStatus = await runWebSignedTest(pairedPage, productFrame, spendId, spendDialogs, {
           timeoutMs: spendTimeoutMs,
         });
 
@@ -270,9 +268,15 @@ test.describe('dot.li > host-playground.dot', () => {
       test.setTimeout(180_000);
 
       // When
-      const status = await runWebSignedTest(pairedPage, productFrame, 'preimage-submit', [PERMISSION_ONCE], {
-        timeoutMs: 60_000,
-      });
+      const status = await runWebSignedTest(
+        pairedPage,
+        productFrame,
+        'preimage-submit',
+        [PERMISSION_ONCE, UPLOAD_DATA],
+        {
+          timeoutMs: 60_000,
+        },
+      );
 
       // Then
       expect(status).toBe('success');
@@ -294,7 +298,7 @@ test.describe('dot.li > host-playground.dot', () => {
         pairedPage,
         productFrame,
         'bulletin-upload-and-verify',
-        [ALLOCATION, PERMISSION_ONCE],
+        [ALLOCATION, PERMISSION_ONCE, UPLOAD_DATA],
         { timeoutMs: 120_000 },
       );
 
@@ -322,7 +326,7 @@ test.describe('dot.li > host-playground.dot', () => {
   // After the read-only tests, so a signing failure's fixture restart doesn't affect them.
 
   test.describe('Signing', () => {
-    test('As a product on dot.li, I get a raw message signed once the user allows and signs it', async ({
+    test('As a product on dot.li, I get a raw message signed by the paired device after granting browser permissions', async ({
       pairedPage,
       productFrame,
     }) => {
@@ -334,8 +338,8 @@ test.describe('dot.li > host-playground.dot', () => {
         pairedPage,
         productFrame,
         'wallet-sign-message',
-        // The wallet connects first, which asks to disclose the identity and to submit, then the user signs.
-        [IDENTITY_ONCE, PERMISSION_ONCE, SIGN_MESSAGE],
+        // The tab asks for identity and submission permissions; the paired device owns the signing review.
+        [IDENTITY_ONCE, PERMISSION_ONCE],
         { timeoutMs: 120_000 },
       );
 
@@ -343,7 +347,7 @@ test.describe('dot.li > host-playground.dot', () => {
       expect(status).toBe('success');
     });
 
-    test('As a product on dot.li, I create a signed transaction once the user allows and signs it', async ({
+    test('As a product on dot.li, I create a transaction approved by the paired device', async ({
       pairedPage,
       productFrame,
     }) => {
@@ -351,13 +355,9 @@ test.describe('dot.li > host-playground.dot', () => {
       test.setTimeout(180_000);
 
       // When
-      const status = await runWebSignedTest(
-        pairedPage,
-        productFrame,
-        'create-transaction',
-        [PERMISSION_ONCE, SIGN_TRANSACTION],
-        { timeoutMs: 120_000 },
-      );
+      const status = await runWebSignedTest(pairedPage, productFrame, 'create-transaction', [PERMISSION_ONCE], {
+        timeoutMs: 120_000,
+      });
 
       // Then
       expect(status).toBe('success');
@@ -369,7 +369,7 @@ test.describe('dot.li > host-playground.dot', () => {
       ['a batch of contract writes', 'sign-batch-payload'],
       ['storing a value in a contract', 'contract-store-value'],
     ] as const) {
-      test(`As a product on dot.li, I pay for ${write} from my smart contract allowance once the user allows and signs it`, async ({
+      test(`As a product on dot.li, I pay for ${write} from my smart contract allowance after paired approval`, async ({
         pairedPage,
         productFrame,
       }) => {
@@ -385,10 +385,14 @@ test.describe('dot.li > host-playground.dot', () => {
           },
         );
 
-        // When
-        const writeStatus = await runWebSignedTest(pairedPage, productFrame, testId, CONTRACT_WRITE, {
-          timeoutMs: 120_000,
-        });
+        // The paired device approves signing. The browser spends a separate one-use grant to broadcast.
+        const writeStatus = await runWebSignedTest(
+          pairedPage,
+          productFrame,
+          testId,
+          [PERMISSION_ONCE, PERMISSION_ONCE],
+          { timeoutMs: 120_000 },
+        );
 
         // Then
         expect([grantStatus, writeStatus]).toEqual(['success', 'success']);
@@ -412,7 +416,7 @@ test.describe('dot.li > host-playground.dot', () => {
         // Given
         test.setTimeout(300_000);
         // Unchecked while blocked: an allowance dialog may come first while the account holds no PGAS.
-        const dialogs = [PERMISSION_ONCE, SIGN_TRANSACTION];
+        const dialogs = [PERMISSION_ONCE];
 
         // When: withdraw only becomes deterministic after this run's own deposit
         const deposited = await runWebSignedTest(pairedPage, productFrame, 'contract-deposit', dialogs, {

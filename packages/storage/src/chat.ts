@@ -152,6 +152,18 @@ export function createChatRecords({ idb = pageIdb }: Params = {}) {
     return status;
   }
 
+  async function hasRoom(productId: string, roomId: string): Promise<boolean> {
+    const db = await idb.connect();
+    const store = db.transaction(ROOM_STORE, 'readonly').objectStore(ROOM_STORE);
+    return (await waitForIdbRequest(store.getKey([productId, roomId]))) !== undefined;
+  }
+
+  async function hasBot(productId: string, botId: string): Promise<boolean> {
+    const db = await idb.connect();
+    const store = db.transaction(BOT_STORE, 'readonly').objectStore(BOT_STORE);
+    return (await waitForIdbRequest(store.getKey([productId, botId]))) !== undefined;
+  }
+
   async function listBots(productId: string): Promise<ChatBotRecord[]> {
     const db = await idb.connect();
     const store = db.transaction(BOT_STORE, 'readonly').objectStore(BOT_STORE);
@@ -224,6 +236,8 @@ export function createChatRecords({ idb = pageIdb }: Params = {}) {
     setRoomFooter,
     /** Answers TrUAPI `ChatBotRegistrationStatus`. A re-registration refreshes the name and icon. */
     registerBot,
+    hasRoom,
+    hasBot,
     /** The product's bots, oldest first. */
     listBots,
     /** The product's rooms, oldest first. */

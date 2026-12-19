@@ -10,6 +10,7 @@
 
 import { createEffect, createMemo, createSignal, flush, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import type { DebugBus, PolkaVmDebugSnapshot } from '@dotli/truapi-debug';
 import { useStore } from '@dotli/stores-solid';
 import { dockStorage, type DockPosition } from './model/createDockStorage.js';
 import type { EventStore } from './model/createEventStore.js';
@@ -41,6 +42,7 @@ import {
 import { ArchiveView } from './ArchiveView.js';
 import type { DebugPanelHost } from './host.js';
 import { ResolutionView } from './ResolutionView.js';
+import { RuntimeBadge, RuntimeView } from './RuntimeView.js';
 import { SECTION_PANEL_ID, SECTION_TABS_ID } from './SectionTabs.js';
 import { getTabId } from './shared/Tabs.js';
 import { ViewTabs, VIEW_PANEL_ID, VIEW_TABS_ID, type PanelView } from './ViewTabs.js';
@@ -79,6 +81,7 @@ export function Panel(props: {
   resolution: ResolutionRecorder;
   startCollapsed: boolean;
   host: DebugPanelHost;
+  runtime: DebugBus['subscribePolkaVmSnapshot'];
   /** What the panel asks of the browser: the clipboard and a download. */
   effects: PanelEffects;
 }): JSX.Element {
@@ -93,7 +96,10 @@ export function Panel(props: {
   let expandedHeight = '';
 
   const [filters, setFilters] = createSignal<FilterState>(createInitialFilterState());
-  const section = useStore(sectionStorage);
+  const savedSection = useStore(sectionStorage);
+  const [runtime, setRuntime] = createSignal<PolkaVmDebugSnapshot | null>(null, { ownedWrite: true });
+  onCleanup(props.runtime(setRuntime));
+  const section = createMemo(() => (savedSection() === 'runtime' && runtime() === null ? 'truapi' : savedSection()));
   const [view, setView] = createSignal<PanelView>('list');
   const eventsShown = (): boolean => section() === 'truapi';
   const listShown = (): boolean => eventsShown() && view() === 'list';
@@ -319,6 +325,10 @@ export function Panel(props: {
         />
         <Header
           section={section()}
+          runtimeAvailable={runtime() !== null}
+          runtimeBadge={
+            <RuntimeBadge snapshot={runtime()} dock={placement()} onOpen={() => selectSection('runtime')} />
+          }
           onSelectSection={selectSection}
           collapsed={collapsed()}
           dock={dock()}
@@ -421,6 +431,7 @@ export function Panel(props: {
               }}
             />
             <ArchiveView active={section() === 'archive'} load={host.archive} product={host.product} />
+            <RuntimeView active={section() === 'runtime' && !collapsed()} snapshot={runtime()} />
             <Diagnostics active={section() === 'diagnostics'} source={host.diagnostics} />
             <WalletView active={section() === 'wallet'} host={host} />
           </div>

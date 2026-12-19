@@ -17,6 +17,7 @@ function buildContract(overrides: Partial<SandboxContractMessage> = {}): Sandbox
     cid: VALID_CID,
     chainBackend: 'smoldot-direct',
     network: 'paseo-next-v2',
+    polkaVmEnabled: '1',
     v: String(SANDBOX_SCHEMA_VERSION),
     ...overrides,
   };
@@ -51,9 +52,21 @@ describe('validateSandboxContract', () => {
       cid: VALID_CID,
       backend: 'smoldot-direct',
       network: 'paseo-next-v2',
+      polkaVmEnabled: true,
+      executableManifest: null,
       fullReset: true,
       resolutionId: 'f1e2d3c4-b5a6-4778-8899-aabbccddeeff',
     });
+  });
+
+  it('As the sandbox, I do not enable native execution unless the host enables it', () => {
+    // Given
+    const disabled = buildContract({ polkaVmEnabled: '0' });
+    const invalid = buildContract({ polkaVmEnabled: 'true' });
+
+    // When / Then
+    expect(validateSandboxContract(disabled).polkaVmEnabled).toBe(false);
+    expect(catchContractError(invalid)?.recoverable).toBe(false);
   });
 
   it('As the sandbox, I treat a contract that omits a required field as a recoverable failure', () => {

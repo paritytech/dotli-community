@@ -7,6 +7,7 @@
 /// <reference lib="webworker" />
 
 import { createAsyncTaskPool, createStateMachine, type HandlerOf, type MachineTypes } from '@dotli/shared';
+import { shadowsHostOwnedPath } from '../host-owned-paths.js';
 import { APP_SERVICE_WORKER_MESSAGES } from './appServiceWorkerMessages.js';
 import { APP_SERVICE_WORKER_NAME } from './appServiceWorkerName.js';
 import {
@@ -406,6 +407,7 @@ export function startAppServiceWorker({
       url.pathname === basePath ||
       url.pathname === basePath.slice(0, -1) ||
       url.pathname === `${basePath}${APP_SERVICE_WORKER_NAME}.js` ||
+      shadowsHostOwnedPath(url.pathname.slice(basePath.length)) ||
       (devServer &&
         (url.pathname.startsWith(`${basePath}src/`) ||
           url.pathname.startsWith(`${basePath}node_modules/`) ||
@@ -419,7 +421,7 @@ export function startAppServiceWorker({
     if (!hasArchivePayload(data)) {
       replyToPage(event, {
         type: APP_SERVICE_WORKER_MESSAGES.ARCHIVE_ERROR,
-        reason: 'SET_ARCHIVE missing packed/index/directory payload',
+        reason: 'SET_ARCHIVE has invalid file ranges, reserved paths or missing payload',
       });
       return;
     }

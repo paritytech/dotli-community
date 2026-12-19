@@ -19,6 +19,15 @@ export const baseConfig: PlaywrightTestConfig = {
     headless: process.env['HEADED'] !== '1',
     launchOptions: {
       slowMo: process.env['SLOWMO'] !== undefined && process.env['SLOWMO'] !== '' ? Number(process.env['SLOWMO']) : 0,
+      args:
+        process.env['DOTLI_WEBGPU'] === '1'
+          ? [
+              '--enable-unsafe-webgpu',
+              '--enable-features=Vulkan',
+              '--use-angle=swiftshader',
+              '--use-vulkan=swiftshader',
+            ]
+          : [],
     },
   },
   webServer: previewServer,

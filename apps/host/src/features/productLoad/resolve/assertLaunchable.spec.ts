@@ -28,11 +28,15 @@ describe('manifest gate', () => {
     expect(rejection).toBeNull();
   });
 
+  it('As a visitor, I can open a product whose App v2 record declares a supported runtime', () => {
+    expect(getRejection(ROOT, APP_V2)).toBeNull();
+  });
+
   it.each([
     [
       'an app manifest in a version this host does not read',
       ROOT,
-      APP_V2,
+      toExecutableManifestResult(JSON.stringify({ $v: 99, kind: 'app' }), 'app'),
       { reason: 'unsupported-version', record: 'app' },
     ],
     [

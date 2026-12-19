@@ -1117,6 +1117,7 @@ describe('product frame contract', () => {
           cid: 'real-cid',
           chainBackend: getBackend(),
           network: getNetwork(),
+          polkaVmEnabled: '1',
           v: String(SANDBOX_SCHEMA_VERSION),
         },
         targetOrigin: options.allowedOrigin,
@@ -1300,7 +1301,7 @@ describe('product frame and the topbar login', () => {
 });
 
 describe('product frame documents', () => {
-  it('As a developer whose local product navigates its whole page, I see the core send its frames only to the new page', async () => {
+  it('As a developer whose local product navigates, the same frame gets a new execution without the old grants', async () => {
     // Given a local product on screen whose page took its port
     const fakes = createHarness();
     const rendered = fakes.frame.render(buildIframeProduct('product'));
@@ -1310,11 +1311,17 @@ describe('product frame documents', () => {
 
     // When the product navigates to a new page, which takes a port of its own, and the core sends a frame
     const after = fakes.openDocument();
+    await vi.waitFor(() => expect(fakes.connections).toHaveLength(2));
+    const replacement = await answerConnection(fakes, 1);
+    await vi.waitFor(() => expect(replacement.subscribe).toHaveBeenCalledTimes(2));
     const frame = new Uint8Array([1]);
-    core.listener?.(frame);
-    await fakes.changes.until(() => after.length === 1);
+    replacement.listener?.(frame);
+    await vi.waitFor(() => expect(after).toHaveLength(1));
 
     // Then
+    expect(core.dispose).toHaveBeenCalledOnce();
+    expect(fakes.runtimes).toHaveLength(1);
+    expect(fakes.hosts).toHaveLength(1);
     expect({ before, after }).toEqual({ before: [], after: [frame] });
   });
 });

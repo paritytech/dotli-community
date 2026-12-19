@@ -15,7 +15,7 @@ describe('game host callbacks', () => {
     const { scheduleGameReminder } = createGameAdapters({ label: 'dim2', scheduler });
 
     // When
-    await scheduleGameReminder(PRODUCT, 1_800_000_000_000n);
+    const permissions = await scheduleGameReminder(PRODUCT, 1_800_000_000_000n);
 
     // Then
     expect(holdGameReminder).toHaveBeenCalledWith({
@@ -24,6 +24,7 @@ describe('game host callbacks', () => {
       text: 'Your game is starting.',
       scheduledAt: 1_800_000_000_000,
     });
+    expect(permissions).toEqual({ alarm: 'NotAsked', notifications: 'NotAsked', calendar: 'NotAsked' });
   });
 
   it('As a game product, I schedule or cancel a reminder while the scheduler cannot write it and both reject', async () => {

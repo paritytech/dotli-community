@@ -26,7 +26,7 @@ export type SetupParams = {
   /** Without them, the page's own clipboard and download. */
   effects?: PanelEffects;
   /** Without one, the page's bus. */
-  bus?: Pick<DebugBus, 'subscribe'>;
+  bus?: Pick<DebugBus, 'subscribe' | 'subscribePolkaVmSnapshot'>;
 };
 
 const ROOT = 'truapi-debug';
@@ -63,7 +63,14 @@ export function setupTruapiDebugPanel({
     container,
     view: () => (
       <PanelWorkContext value={work}>
-        <View store={store} resolution={resolution} startCollapsed={startCollapsed} host={host} effects={effects} />
+        <View
+          store={store}
+          resolution={resolution}
+          startCollapsed={startCollapsed}
+          host={host}
+          runtime={bus.subscribePolkaVmSnapshot}
+          effects={effects}
+        />
       </PanelWorkContext>
     ),
     // A render error, even a late one, tears the panel down rather than leave it frozen with timers running.

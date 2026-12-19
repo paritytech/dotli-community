@@ -72,14 +72,14 @@ function buildSignPayloadBody(): unknown {
   };
 }
 
-function buildTxBody(): unknown {
+function buildTxBody(version: string): unknown {
   return {
     signer: { dotNsIdentifier: 'product.dot', derivationIndex: { tag: 'Index', value: 0 } },
     genesisHash: `0x${'11'.repeat(32)}`,
     callData: '0x0102',
     extensions: [],
     txExtVersion: 0,
-    contacts: [],
+    ...(version === 'V3' ? {} : { contacts: [] }),
   };
 }
 
@@ -126,6 +126,11 @@ describe('phone request tracker', () => {
       result: { kind: 'domain', value: { tag: 'ChainUnavailable', value: { reason: 'halted' } } },
       outcome: { kind: 'failed', tag: 'ChainUnavailable', reason: 'halted' },
     },
+    {
+      version: 'V3',
+      result: { kind: 'ok', value: { transaction: '0x01' } },
+      outcome: { kind: 'ok', method: 'createTransaction' },
+    },
   ] satisfies { version: string; result: PhoneResult; outcome: PhoneOutcome }[])(
     'As a dotli integrator, I claim a transaction a product sent at $version and hear its $outcome.kind answer',
     async ({ version, result, outcome }) => {
@@ -133,7 +138,7 @@ describe('phone request tracker', () => {
       const { tracker: requests, reportUndecodable } = createTrackerHarness();
       const tap = requests.connect();
       tap.fromProduct(
-        encodePhoneRequestFrame({ requestId: 'a', method: 'createTransaction', body: buildTxBody(), version }),
+        encodePhoneRequestFrame({ requestId: 'a', method: 'createTransaction', body: buildTxBody(version), version }),
       );
 
       // When the core answers at the same version
@@ -141,7 +146,7 @@ describe('phone request tracker', () => {
       tap.fromCore(encodePhoneResponseFrame({ requestId: 'a', method: 'createTransaction', result, version }));
 
       // Then
-      expect(claim?.request).toEqual({ method: 'createTransaction', body: buildTxBody() });
+      expect(claim?.request).toEqual({ method: 'createTransaction', body: buildTxBody(version) });
       await expect(claim?.ended).resolves.toEqual(outcome);
       expect(reportUndecodable).not.toHaveBeenCalled();
     },

@@ -15,6 +15,7 @@ export default defineConfig([
       'packages/**',
       'docs/**',
       'storybook-static/**',
+      'vendor/**',
       // Gitignored checkouts of other branches, whose files resolve this checkout's packages.
       '.claude/worktrees/**',
     ],

@@ -13,6 +13,7 @@ const SECTION_LABELS: Record<PanelSection, string> = {
   truapi: 'TrUAPI',
   resolution: 'Resolution',
   archive: 'Archive',
+  runtime: 'Runtime',
   diagnostics: 'Diagnostics',
   wallet: 'Wallet',
 };
@@ -22,15 +23,17 @@ const SECTIONS: readonly TabOption<PanelSection>[] = PANEL_SECTIONS.map(section 
   label: SECTION_LABELS[section],
 }));
 
+const WEB_SECTIONS = SECTIONS.filter(tab => tab.value !== 'runtime');
 /** In the header, so they stay in reach while the panel is collapsed. A collapsed panel selects none, but still marks the tab it opens on. */
 export function SectionTabs(props: {
   section: PanelSection;
+  runtimeAvailable: boolean;
   collapsed: boolean;
   onSelect: (section: PanelSection) => void;
 }): JSX.Element {
   return (
     <Tabs
-      tabs={SECTIONS}
+      tabs={props.runtimeAvailable ? SECTIONS : WEB_SECTIONS}
       selected={props.collapsed ? null : props.section}
       current={props.section}
       onSelect={props.onSelect}
