@@ -385,10 +385,14 @@ test.describe('dot.li > host-playground.dot', () => {
           },
         );
 
-        // When
-        const writeStatus = await runWebSignedTest(pairedPage, productFrame, testId, [PERMISSION_ONCE], {
-          timeoutMs: 120_000,
-        });
+        // The paired device approves signing. The browser spends a separate one-use grant to broadcast.
+        const writeStatus = await runWebSignedTest(
+          pairedPage,
+          productFrame,
+          testId,
+          [PERMISSION_ONCE, PERMISSION_ONCE],
+          { timeoutMs: 120_000 },
+        );
 
         // Then
         expect([grantStatus, writeStatus]).toEqual(['success', 'success']);
