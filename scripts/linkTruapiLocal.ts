@@ -16,10 +16,7 @@ const TRUAPI_ROOT = resolve(
     ) ??
     resolve(DOTLI_ROOT, '../..'),
 );
-const PRODUCT_VENDOR_ONLY = process.argv.includes('--product-vendor');
-const PRODUCT_CLIENT = PRODUCT_VENDOR_ONLY
-  ? resolve(DOTLI_ROOT, 'node_modules/@parity/truapi')
-  : resolve(TRUAPI_ROOT, 'js/packages/truapi');
+const PRODUCT_CLIENT = resolve(TRUAPI_ROOT, 'js/packages/truapi');
 
 const PACKAGES = [
   {
@@ -53,48 +50,42 @@ function assertPackage(expectedName: string, path: string): void {
   }
 }
 
-if (!PRODUCT_VENDOR_ONLY) {
-  // What `npm link` would do, minus the global registry detour and the reinstall it triggers.
-  for (const truapiPackage of PACKAGES) {
-    assertPackage(truapiPackage.name, truapiPackage.path);
-    const target = resolve(DOTLI_ROOT, 'node_modules', truapiPackage.name);
-    rmSync(target, { force: true, recursive: true });
-    mkdirSync(dirname(target), { recursive: true });
-    symlinkSync(truapiPackage.path, target, 'junction');
-  }
-
-  // Workspace-local installs shadow the root link, so drop them.
-  for (const [workspace, name] of [
-    ['apps/host', 'truapi'],
-    ['apps/host', 'truapi-host'],
-    ['packages/chains', 'truapi-provider'],
-  ] as const) {
-    rmSync(resolve(DOTLI_ROOT, workspace, 'node_modules/@parity', name), {
-      force: true,
-      recursive: true,
-    });
-  }
-} else {
-  assertPackage('@parity/truapi', PRODUCT_CLIENT);
+// What `npm link` would do, minus the global registry detour and the reinstall it triggers.
+for (const truapiPackage of PACKAGES) {
+  assertPackage(truapiPackage.name, truapiPackage.path);
+  const target = resolve(DOTLI_ROOT, 'node_modules', truapiPackage.name);
+  rmSync(target, { force: true, recursive: true });
+  mkdirSync(dirname(target), { recursive: true });
+  symlinkSync(truapiPackage.path, target, 'junction');
 }
 
-// Point both the fixture's direct import and its SDK host at the same client. Separate clients on the same
-// MessagePort can collide on request ids.
+// Workspace-local installs shadow the root link, so drop them.
+for (const [workspace, name] of [
+  ['apps/host', 'truapi'],
+  ['apps/host', 'truapi-host'],
+  ['packages/chains', 'truapi-provider'],
+] as const) {
+  rmSync(resolve(DOTLI_ROOT, workspace, 'node_modules/@parity', name), {
+    force: true,
+    recursive: true,
+  });
+}
+
+// host-playground's product-sdk-host nests an older @parity/truapi. A second client over the same MessagePort
+// collides on request ids, so point the nested one at this checkout.
 const SHOULD_LINK_PRODUCT =
-  PRODUCT_VENDOR_ONLY || process.env['E2E_PRODUCT_REPO'] !== undefined || process.env['E2E_PRODUCT_URL'] !== undefined;
+  process.env['E2E_PRODUCT_REPO'] !== undefined || process.env['E2E_PRODUCT_URL'] !== undefined;
 const PRODUCT_ROOT = resolve(DOTLI_ROOT, process.env['E2E_PRODUCT_REPO'] ?? '../host-playground');
 if (SHOULD_LINK_PRODUCT && existsSync(resolve(PRODUCT_ROOT, 'package.json'))) {
-  const parityModules = resolve(PRODUCT_ROOT, 'node_modules/@parity');
-  const sdkHost = resolve(parityModules, 'product-sdk-host');
-  if (!existsSync(sdkHost)) {
+  const nestedTruapi = resolve(PRODUCT_ROOT, 'node_modules/@parity/product-sdk-host/node_modules/@parity/truapi');
+  const nestedParent = dirname(nestedTruapi);
+  if (!existsSync(resolve(PRODUCT_ROOT, 'node_modules/@parity/product-sdk-host'))) {
     throw new Error(`Install host-playground dependencies before linking: ${PRODUCT_ROOT}`);
   }
-  for (const client of [resolve(parityModules, 'truapi'), resolve(sdkHost, 'node_modules/@parity/truapi')]) {
-    rmSync(client, { force: true, recursive: true });
-    mkdirSync(dirname(client), { recursive: true });
-    symlinkSync(PRODUCT_CLIENT, client, 'junction');
-  }
-  console.log(`Linked host-playground's @parity/truapi: ${PRODUCT_ROOT}`);
+  rmSync(nestedTruapi, { force: true, recursive: true });
+  mkdirSync(nestedParent, { recursive: true });
+  symlinkSync(PRODUCT_CLIENT, nestedTruapi, 'junction');
+  console.log(`Linked host-playground's nested @parity/truapi: ${PRODUCT_ROOT}`);
 } else if (SHOULD_LINK_PRODUCT) {
   throw new Error(`E2E_PRODUCT_REPO does not contain package.json: ${PRODUCT_ROOT}`);
 }

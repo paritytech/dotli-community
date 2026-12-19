@@ -214,7 +214,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: paritytech/host-playground
-          ref: f32da97c39310853f5c927f2c242a88f1f7b306c
+          ref: 5897c81104928a51920ca0fd5674cee30836660a
           path: .build/e2e-host-playground
           persist-credentials: false
 
@@ -224,15 +224,10 @@ jobs:
           npm install --global yarn@1.22.22
           yarn install --frozen-lockfile
 
-      - name: Link fixture to the vendored SDK
-        run: node scripts/linkTruapiLocal.ts --product-vendor
-
-      # React's development effect replay issues the fixture's startup account request twice.
+      # Use the product's shipped SDK lock. React's development effect replay requests the account twice.
       - name: Build the production product fixture
         working-directory: .build/e2e-host-playground
-        run: |
-          git apply "$GITHUB_WORKSPACE/apps/host/tests/e2e/fixtures/host-playground-truapi.patch"
-          yarn build
+        run: yarn build
 
       - name: Build the matched signing-host CLI
         working-directory: .signing-host-src
