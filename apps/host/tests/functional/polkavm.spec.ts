@@ -479,7 +479,7 @@ test('a PolkaVM package can bypass translation and use the interpreter', async (
   await expect.poll(async () => Number(await canvas.getAttribute('data-polkavm-updates'))).toBeGreaterThan(0);
 });
 
-test('shows PolkaVM diagnostics inside the docked debug panel', async ({ page }) => {
+test('shows PolkaVM diagnostics inside the docked debug panel', { tag: '@polkavm-debug' }, async ({ page }) => {
   await servePublishedPolkaVmFixture(page);
   await page.goto(`http://host-playground.localhost:${PORT}/?debug=true`, { waitUntil: 'domcontentloaded' });
 

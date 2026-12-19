@@ -9,6 +9,8 @@ import { baseConfig, previewServer } from '../playwright.base.config.js';
 const WORKERS = Number(process.env['FUNCTIONAL_WORKERS'] ?? '1');
 
 const NETWORK_SPECS = '**/src/**/__tests__/functional/**/resolution.spec.ts';
+const QUALIFICATION_SPEC = '**/tests/functional/polkavm-qualification.spec.ts';
+const POLKAVM_DEBUG_TAG = /@polkavm-debug\b/u;
 
 export default defineConfig({
   ...baseConfig,
@@ -31,9 +33,19 @@ export default defineConfig({
     };
   }),
   projects: [
-    { name: 'functional', testIgnore: NETWORK_SPECS },
+    {
+      name: 'functional',
+      testIgnore: [NETWORK_SPECS, QUALIFICATION_SPEC],
+      grepInvert: POLKAVM_DEBUG_TAG,
+    },
     // Many loads over the real network, whose peers and gateways stall now and then, so a test gets two more tries.
     { name: 'network', testMatch: NETWORK_SPECS, retries: 2 },
+    {
+      name: 'polkavm-debug',
+      testMatch: '**/tests/functional/polkavm.spec.ts',
+      grep: POLKAVM_DEBUG_TAG,
+    },
+    { name: 'polkavm-qualification', testMatch: QUALIFICATION_SPEC },
   ],
   reporter: [['list']],
 });
