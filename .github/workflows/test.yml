@@ -48,11 +48,19 @@ jobs:
       - name: Run stories as tests
         run: npm run test:stories
 
-  # One build for the suites below, as deployed: metrics on, so the functional suite can read the envelopes the
-  # preview server collects.
+  # Functional tests use a deployment-like build. The diagnostics and loopback-product tests share a debug build.
   build:
-    name: Build
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: Build
+            artifact: dist
+            debug: 'false'
+          - name: Build (debug)
+            artifact: dist-debug
+            debug: 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,12 +70,14 @@ jobs:
 
       # The networks, metrics on, and a dummy Sentry DSN, never dialled, as `tunnel: "/t"` keeps envelopes same-origin.
       - name: Build
+        env:
+          VITE_APP_DEBUG: ${{ matrix.debug }}
         run: npm run build:test
 
       - name: Upload the builds
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist
+          name: ${{ matrix.artifact }}
           path: apps/*/dist
           # The host's .well-known files are dotfiles, which the action skips by default.
           include-hidden-files: true
@@ -97,13 +107,6 @@ jobs:
         working-directory: apps/host
         run: npm run test:functional
 
-      - name: Verify PolkaVM diagnostics in a debug build
-        env:
-          VITE_APP_DEBUG: 'true'
-        run: |
-          npm run build:test
-          npm run --workspace apps/host test:polkavm-debug
-
       - name: Retain functional diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -113,13 +116,42 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  polkavm-debug:
+    name: PolkaVM diagnostics
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Playwright
+        uses: ./.github/actions/setup-playwright
+
+      - name: Download the debug builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-debug
+          path: apps
+
+      - name: Verify PolkaVM diagnostics
+        run: npm run --workspace apps/host test:polkavm-debug
+
+      - name: Retain diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: polkavm-debug-results-${{ github.run_attempt }}
+          path: apps/host/tests/functional/test-results/
+          retention-days: 3
+          if-no-files-found: ignore
+
   # host-playground product tests, with pairing and signing handled headlessly by the truapi-host CLI.
   e2e-product:
     name: E2E
     runs-on: ubuntu-latest
     needs: [unit, build]
-    # Over Playwright's 30 min globalTimeout, so Playwright cuts a stuck run off with diagnostics.
-    timeout-minutes: 35
+    # Leave room for the matched CLI build before Playwright's 30 min limit, and for diagnostics afterward.
+    timeout-minutes: 45
     env:
       # Must match the host's `getDefaultNetwork()`.
       SIGNING_HOST_NETWORK: paseo-next-v2
@@ -203,10 +235,10 @@ jobs:
           ./target/debug/truapi-host --version
 
       # The artifact's root is apps/, the common folder of its paths.
-      - name: Download the builds
+      - name: Download the debug builds
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
+          name: dist-debug
           path: apps
 
       - name: Run E2E
