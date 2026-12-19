@@ -158,6 +158,8 @@ jobs:
       NEXT_PUBLIC_NETWORK_GENESIS_HASH: '0x4349b00e54897e21196fd331015fc5be0f14e118beb0375ed2bb1793737bb57a'
       E2E_PRODUCT_REPO: ${{ github.workspace }}/.build/e2e-host-playground
       E2E_PRODUCT_URL: http://localhost:5199
+      E2E_PRODUCT_STATIC: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       # Fixture and SDK tools get no checkout credentials.
       - name: Checkout
@@ -224,6 +226,13 @@ jobs:
 
       - name: Link fixture to the vendored SDK
         run: node scripts/linkTruapiLocal.ts --product-vendor
+
+      # React's development effect replay issues the fixture's startup account request twice.
+      - name: Build the production product fixture
+        working-directory: .build/e2e-host-playground
+        run: |
+          git apply "$GITHUB_WORKSPACE/apps/host/tests/e2e/fixtures/host-playground-truapi.patch"
+          yarn build
 
       - name: Build the matched signing-host CLI
         working-directory: .signing-host-src

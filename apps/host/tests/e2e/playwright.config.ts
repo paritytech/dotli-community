@@ -41,8 +41,13 @@ if (localProductUrl !== undefined) {
       `host-playground checkout not found at ${hostPlaygroundRoot}. Set E2E_PRODUCT_REPO=/path/to/host-playground.`,
     );
   }
+  const port = productUrl.port || '80';
+  const command =
+    process.env['E2E_PRODUCT_STATIC'] === '1'
+      ? `npm exec --yes --package=serve@14.2.6 -- serve --listen tcp://${productUrl.hostname}:${port} apps/app/out`
+      : `yarn dev --port ${port}`;
   webServer.unshift({
-    command: `yarn dev --port ${productUrl.port || '80'}`,
+    command,
     cwd: hostPlaygroundRoot,
     url: productUrl.origin,
     reuseExistingServer: true,

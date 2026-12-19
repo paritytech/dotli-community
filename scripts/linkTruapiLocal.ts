@@ -78,21 +78,23 @@ if (!PRODUCT_VENDOR_ONLY) {
   assertPackage('@parity/truapi', PRODUCT_CLIENT);
 }
 
-// host-playground's product-sdk-host nests an older @parity/truapi. A second client over the same MessagePort
-// collides on request ids, so point the nested one at this checkout.
+// Point both the fixture's direct import and its SDK host at the same client. Separate clients on the same
+// MessagePort can collide on request ids.
 const SHOULD_LINK_PRODUCT =
   PRODUCT_VENDOR_ONLY || process.env['E2E_PRODUCT_REPO'] !== undefined || process.env['E2E_PRODUCT_URL'] !== undefined;
 const PRODUCT_ROOT = resolve(DOTLI_ROOT, process.env['E2E_PRODUCT_REPO'] ?? '../host-playground');
 if (SHOULD_LINK_PRODUCT && existsSync(resolve(PRODUCT_ROOT, 'package.json'))) {
-  const nestedTruapi = resolve(PRODUCT_ROOT, 'node_modules/@parity/product-sdk-host/node_modules/@parity/truapi');
-  const nestedParent = dirname(nestedTruapi);
-  if (!existsSync(resolve(PRODUCT_ROOT, 'node_modules/@parity/product-sdk-host'))) {
+  const parityModules = resolve(PRODUCT_ROOT, 'node_modules/@parity');
+  const sdkHost = resolve(parityModules, 'product-sdk-host');
+  if (!existsSync(sdkHost)) {
     throw new Error(`Install host-playground dependencies before linking: ${PRODUCT_ROOT}`);
   }
-  rmSync(nestedTruapi, { force: true, recursive: true });
-  mkdirSync(nestedParent, { recursive: true });
-  symlinkSync(PRODUCT_CLIENT, nestedTruapi, 'junction');
-  console.log(`Linked host-playground's nested @parity/truapi: ${PRODUCT_ROOT}`);
+  for (const client of [resolve(parityModules, 'truapi'), resolve(sdkHost, 'node_modules/@parity/truapi')]) {
+    rmSync(client, { force: true, recursive: true });
+    mkdirSync(dirname(client), { recursive: true });
+    symlinkSync(PRODUCT_CLIENT, client, 'junction');
+  }
+  console.log(`Linked host-playground's @parity/truapi: ${PRODUCT_ROOT}`);
 } else if (SHOULD_LINK_PRODUCT) {
   throw new Error(`E2E_PRODUCT_REPO does not contain package.json: ${PRODUCT_ROOT}`);
 }
