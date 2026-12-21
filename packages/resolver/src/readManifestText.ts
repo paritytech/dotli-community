@@ -6,8 +6,8 @@ import { createReporter, m } from '@dotli/metrics';
 import type { DotnsContracts } from '@dotli/config';
 import type { Api } from './createRawApi.js';
 import type { ManifestRecordResult, ManifestResult } from './manifestTypes.js';
-import { readPinnedBytes } from './readPinnedBytes.js';
-import { computeNestedStringMappingSlot } from './storageSlots.js';
+import { readCurrentBytes } from './readCurrentBytes.js';
+import { computeNamehash, computeNestedStringMappingSlot } from './storageSlots.js';
 
 const report = createReporter({ flow: 'resolve' });
 
@@ -20,7 +20,8 @@ const RESOLVE_MANIFEST_READ = 'resolve.manifest_read';
 type Params<T> = {
   api: Api;
   dotns: DotnsContracts;
-  node: `0x${string}`;
+  /** The full name that holds the record, ending in the network's TLD. */
+  name: string;
   key: string;
   /** The `kind` the read's metric and breadcrumb carry. */
   metricKind: string;
@@ -28,13 +29,13 @@ type Params<T> = {
 };
 
 /**
- * Reads a manifest text record and judges it. `unsupported` when the network has no text records slot, with nothing
- * recorded. Rejects with the storage read's error, after recording it.
+ * Reads a manifest text record and judges it. A record cleared with its name reads as unset. `unsupported` when the
+ * network has no text records slot, with nothing recorded. Rejects with the storage read's error, after recording it.
  */
 export async function readManifestText<T>({
   api,
   dotns,
-  node,
+  name,
   key,
   metricKind,
   judge,
@@ -46,10 +47,17 @@ export async function readManifestText<T>({
   const start = performance.now();
   let raw: string | null;
   try {
-    const bytes = await readPinnedBytes({
+    const node = computeNamehash(name);
+    const bytes = await readCurrentBytes({
       api,
-      contractAddress: dotns.DOTNS_CONTENT_RESOLVER,
-      baseSlotKey: computeNestedStringMappingSlot({ outerKey: node, innerKey: key, outerSlot: textRecordsSlot }),
+      dotns,
+      name,
+      valueSlotKey: computeNestedStringMappingSlot({ outerKey: node, innerKey: key, outerSlot: textRecordsSlot }),
+      versionSlotKey: computeNestedStringMappingSlot({
+        outerKey: node,
+        innerKey: key,
+        outerSlot: dotns.STORAGE_SLOTS.TEXT_VERSIONS,
+      }),
       context: { mappingKind: 'nested string mapping', innerKey: key },
     });
     raw = bytes === null ? null : new TextDecoder().decode(bytes);

@@ -126,7 +126,7 @@ describe('readNameOwner', () => {
     await readNameOwner({ api, dotns, label: LABEL });
 
     // Then every slot read is pinned to the same block
-    expect(reads.map(({ options }) => options)).toEqual(Array(5).fill({ atHash: BLOCK_HASH }));
+    expect(new Set(reads.map(({ options }) => options.atHash))).toEqual(new Set([BLOCK_HASH]));
   });
 });
 
@@ -157,7 +157,8 @@ function createFakeApi(storage: Storage, failure?: Error): { api: Api; reads: Sl
       return Promise.resolve(storage[contractAddress]?.[slotKey] ?? null);
     },
     resolveTrieIds: () => Promise.resolve(new Map()),
-    readSlots: (_contract, keys) => Promise.resolve(keys.map(() => null)),
+    readSlots: (contractAddress, slotKeys, at) =>
+      Promise.all(slotKeys.map(slotKey => api.readSlot(contractAddress, slotKey, at))),
     onStop: () => () => undefined,
     destroy: () => undefined,
   };

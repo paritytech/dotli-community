@@ -9,11 +9,13 @@ import type { JsonRpcConnection, JsonRpcProvider } from '@polkadot-api/json-rpc-
 import { DisjointError, RpcError } from '@polkadot-api/substrate-client';
 import { atom } from 'nanostores';
 import { getActiveServicesConfig } from '@dotli/config';
-import { bindLogSink } from '@dotli/shared';
+import { bindLogSink, fromHex } from '@dotli/shared';
 import { ApiStoppedError } from './apiStoppedError.js';
 import { createDotnsResolver, type DotnsResolver } from './createDotnsResolver.js';
 import type { Api } from './createRawApi.js';
 import type { ChainClient } from './createSyncedClient.js';
+import { addToSlot, computeMappingSlot, computeNamehash, decodeBytesSlot } from './storageSlots.js';
+import { toRegistryWords, toVersionWord, type Storage } from './testing/createStorageApi.js';
 import type { ResolvePhase } from './types.js';
 import { bindRecordingSentry, recordReports } from '@dotli/metrics/testing';
 
@@ -31,6 +33,8 @@ type ApiShape = {
   whenReady?: () => Promise<void>;
   /** Every slot read rejects with this. */
   readFails?: Error;
+  /** The words each contract holds, by slot key. A client with none holds nothing. */
+  storage?: Storage;
   /** The chain halts under the read, in the pool's order: the read is answered first, then the follow stops. */
   haltsOnRead?: boolean;
   /** The follow stops as it reaches its first block: `whenReady` stops it, then resolves. */
@@ -66,19 +70,24 @@ function createFakeClients(shapes: ApiShape[] = []): {
         }),
       withBestBlock: <T>(read: (hash: string) => Promise<T>) =>
         stopped ? Promise.reject(new ApiStoppedError()) : read('0x01'),
-      resolveTrieId: () => Promise.resolve(null),
-      readSlot: () => {
+      resolveTrieId: contractAddress =>
+        Promise.resolve(shape.storage !== undefined && contractAddress in shape.storage ? new Uint8Array([1]) : null),
+      readSlot: (contractAddress, slotKey) => {
         if (stopped) {
           return Promise.reject(new ApiStoppedError());
         }
-        const answer = shape.readFails === undefined ? Promise.resolve(null) : Promise.reject(shape.readFails);
+        const answer =
+          shape.readFails === undefined
+            ? Promise.resolve(shape.storage?.[contractAddress]?.[slotKey] ?? null)
+            : Promise.reject(shape.readFails);
         if (shape.haltsOnRead === true) {
           stop();
         }
         return answer;
       },
       resolveTrieIds: () => Promise.resolve(new Map()),
-      readSlots: (_contract, keys) => Promise.resolve(keys.map(() => null)),
+      readSlots: (contractAddress, slotKeys, at) =>
+        Promise.all(slotKeys.map(slotKey => api.readSlot(contractAddress, slotKey, at))),
       onStop: (callback: () => void) => {
         if (stopped) {
           callback();
@@ -102,6 +111,34 @@ function createFakeClients(shapes: ApiShape[] = []): {
     return client;
   }
   return { open, opened };
+}
+
+const CID = 'bafybeibj6lixxzqtsb45ysdjnupvqkufgdvzqbnvmhw2kf7cfkesy7r7d4';
+/** `CID` as dotNS stores it. */
+const CONTENTHASH = fromHex('0xe3010170122029f2d17be6139079dc48696d1f582a8530eb9805b561eda517e22a892c7e3f1f');
+
+/** A registered `label` whose records carry `recordsVersion`, with `CONTENTHASH` written under that version. */
+function createContenthashStorage(label: string, { recordsVersion }: { recordsVersion: number }): Storage {
+  const dotns = getActiveServicesConfig().dotns;
+  const name = `${label}.${dotns.TLD}`;
+  const node = computeNamehash(name);
+  const valueSlot = computeMappingSlot(node, dotns.STORAGE_SLOTS.CONTENTHASH);
+  // A `bytes` value longer than 31 bytes keeps `length * 2 + 1` in its base word and its data in the slots after.
+  const base = new Uint8Array(32);
+  base[31] = CONTENTHASH.length * 2 + 1;
+  const stored = decodeBytesSlot(base, valueSlot);
+  const dataSlot = stored !== null && !stored.inline ? stored.dataSlot : valueSlot;
+  const second = new Uint8Array(32);
+  second.set(CONTENTHASH.slice(32));
+  return {
+    [dotns.DOTNS_REGISTRY]: toRegistryWords(dotns, name, { exists: true, recordsVersion }),
+    [dotns.DOTNS_CONTENT_RESOLVER]: {
+      [valueSlot]: base,
+      [dataSlot]: CONTENTHASH.slice(0, 32),
+      [addToSlot(dataSlot, 1)]: second,
+      [computeMappingSlot(node, dotns.STORAGE_SLOTS.CONTENTHASH_VERSIONS)]: toVersionWord(recordsVersion),
+    },
+  };
 }
 
 /** A client whose follow never reaches its first block: the chain halted. */
@@ -204,6 +241,17 @@ describe('createDotnsResolver', () => {
     expect(owner).toBeNull();
     expect(assetHub).toHaveBeenCalledTimes(2);
     expect(must(opened[0], 'first client').destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('As a visitor of a name that holds a contenthash, I resolve it to the CID the contenthash points at', async () => {
+    // Given a registered name with an IPFS contenthash written after its records were last cleared
+    const { dotns } = createResolver([{ storage: createContenthashStorage('alice', { recordsVersion: 2 }) }]);
+
+    // When
+    const cid = await dotns.resolveDotName('alice');
+
+    // Then
+    expect(cid).toBe(CID);
   });
 
   it('As the host on a cold start, I make three concurrent reads and they share one Asset Hub client', async () => {

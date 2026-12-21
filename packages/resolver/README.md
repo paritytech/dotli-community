@@ -45,6 +45,9 @@ Resolves a `.dot` name to its manifests and content hash from the dotNS contract
 - **Passed-in connection:** the resolver reads through the Asset Hub follow its owner already keeps.
 - **Direct storage reads:** contracts are read from Revive storage slots, with no runtime call. A multi-slot read pins
   one block, so bytes are never torn.
+- **Cleared records:** dotNS clears a name by raising a version and leaves the old bytes in storage. A record is
+  returned only while it carries its name's current version and the name still resolves, read at the same block. So a
+  cleared or revoked name, and a subname its parent ended, read as the contracts report them.
 - **Checked primary names:** any address can store any text as its primary name, so a primary name is returned only when
   it passes the naming rules and the name's owner, read at the same block, is that address.
 - **Composed reads:** a read built from other reads hands them a view of the API whose pin reuses the block it holds, so

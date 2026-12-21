@@ -6,12 +6,15 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type { DotnsContracts } from '@dotli/config';
 import type { Api } from './createRawApi.js';
 import { readRootManifest } from './readRootManifest.js';
+import { addToSlot, computeNamehash, computeNestedStringMappingSlot, decodeBytesSlot } from './storageSlots.js';
+import { createStorageApi, toRegistryWords, toVersionWord } from './testing/createStorageApi.js';
 
-// A manifest read takes only the TLD, the ContentResolver and the text records slot, so the cast skips the rest.
+// A manifest read takes only the TLD, the two contracts and the slots below, so the cast skips the rest.
 const DOTNS = {
   TLD: 'dot',
+  DOTNS_REGISTRY: '0x2222222222222222222222222222222222222222',
   DOTNS_CONTENT_RESOLVER: '0x1111111111111111111111111111111111111111',
-  STORAGE_SLOTS: { TEXT_RECORDS: 3 },
+  STORAGE_SLOTS: { REGISTRY_RECORDS: 0, REGISTRY_VERSIONS: 2, REGISTRY_PARENTS: 3, TEXT_RECORDS: 3, TEXT_VERSIONS: 55 },
 } as unknown as DotnsContracts;
 
 const DOTNS_WITHOUT_TEXT_RECORDS: DotnsContracts = {
@@ -19,6 +22,10 @@ const DOTNS_WITHOUT_TEXT_RECORDS: DotnsContracts = {
   STORAGE_SLOTS: {
     REGISTRY_RECORDS: 0,
     CONTENTHASH: 0,
+    REGISTRY_VERSIONS: 2,
+    REGISTRY_PARENTS: 3,
+    CONTENTHASH_VERSIONS: 54,
+    TEXT_VERSIONS: 55,
     REGISTRY_PROTOCOL_REGISTRY: 1,
     PROTOCOL_REGISTRY_ADDRESSES: 0,
     REGISTRAR_OWNERS: `0x${'00'.repeat(32)}`,
@@ -30,41 +37,50 @@ const DOTNS_WITHOUT_TEXT_RECORDS: DotnsContracts = {
 };
 
 const ROOT = JSON.stringify({ $v: 1, displayName: 'DOOM', description: 'Doom', icon: { cid: 'bafk', format: 'png' } });
+const NAME = 'doom.dot';
+const node = computeNamehash(NAME);
+const textSlot = computeNestedStringMappingSlot({ outerKey: node, innerKey: 'manifest', outerSlot: 3 });
+const textVersionSlot = computeNestedStringMappingSlot({ outerKey: node, innerKey: 'manifest', outerSlot: 55 });
+
 /**
- * A contract whose text record holds `text`, served slot by slot in the order a read asks: the length slot, then each
- * 32-byte chunk.
+ * A registered name whose text record holds `text`, written under `writtenUnder` while the name's records carry
+ * `recordsVersion`, or storage whose every read fails with `failure`.
  */
-function createRecordApi(text: string): Api {
+function createRecordApi(
+  text: string,
+  {
+    writtenUnder = 0,
+    recordsVersion = 0,
+    failure,
+  }: { writtenUnder?: number; recordsVersion?: number; failure?: Error } = {},
+): Api {
   const bytes = new TextEncoder().encode(text);
-  // A Solidity `bytes` value of 32 bytes or more keeps `length * 2 + 1` in its own slot.
+  // A Solidity `bytes` value of 32 bytes or more keeps `length * 2 + 1` in its own slot, and its data from the hash of it.
   const header = new Uint8Array(32);
   let word = BigInt(bytes.length) * 2n + 1n;
   for (let index = 31; index >= 0; index--) {
     header[index] = Number(word & 0xffn);
     word >>= 8n;
   }
-  const chunks = Array.from({ length: Math.ceil(bytes.length / 32) }, (_, chunk) =>
-    Uint8Array.from({ length: 32 }, (_, offset) => bytes[chunk * 32 + offset] ?? 0),
+  const stored = decodeBytesSlot(header, textSlot);
+  const dataSlot = stored !== null && !stored.inline ? stored.dataSlot : textSlot;
+  const chunks = Object.fromEntries(
+    Array.from({ length: Math.ceil(bytes.length / 32) }, (_, chunk) => [
+      addToSlot(dataSlot, chunk),
+      Uint8Array.from({ length: 32 }, (_, offset) => bytes[chunk * 32 + offset] ?? 0),
+    ]),
   );
-  const slots: (Uint8Array | null)[] = [header, ...chunks];
-  const api: Partial<Api> = {
-    withBestBlock: read => read('0xbest'),
-    resolveTrieId: () => Promise.resolve(new Uint8Array([1])),
-    readSlot: () => Promise.resolve(slots.shift() ?? null),
-  };
-  // A manifest read calls only the pinned block, the trie id and the slot reads.
-  return api as Api;
-}
-
-/** A contract whose storage reads fail with `failure`. */
-function createFailingApi(failure: Error): Api {
-  const api: Partial<Api> = {
-    withBestBlock: read => read('0xbest'),
-    resolveTrieId: () => Promise.resolve(new Uint8Array([1])),
-    readSlot: () => Promise.reject(failure),
-  };
-  // A manifest read calls only the pinned block, the trie id and the slot reads.
-  return api as Api;
+  return createStorageApi(
+    {
+      [DOTNS.DOTNS_REGISTRY]: toRegistryWords(DOTNS, NAME, { exists: true, recordsVersion }),
+      [DOTNS.DOTNS_CONTENT_RESOLVER]: {
+        [textSlot]: header,
+        [textVersionSlot]: toVersionWord(writtenUnder),
+        ...chunks,
+      },
+    },
+    failure,
+  ).api;
 }
 
 /** A contract that records the name of every `Api` method a read calls, and holds nothing. */
@@ -118,12 +134,23 @@ describe('readRootManifest', () => {
     }
   });
 
+  it('As a visitor of a name whose records were cleared, I read no manifest though its text is still stored', async () => {
+    // Given a manifest written before the name's records were cleared
+    const api = createRecordApi(ROOT, { writtenUnder: 0, recordsVersion: 1 });
+
+    // When
+    const result = await readRootManifest({ api, dotns: DOTNS, label: 'doom' });
+
+    // Then
+    expect(result.kind).toBe('empty');
+  });
+
   it('As a dotli maintainer, I read a manifest whose storage fails and the read rejects with the storage error', async () => {
     // Given
     const failure = new Error('storage read failed');
 
     // When
-    const result = readRootManifest({ api: createFailingApi(failure), dotns: DOTNS, label: 'doom' });
+    const result = readRootManifest({ api: createRecordApi(ROOT, { failure }), dotns: DOTNS, label: 'doom' });
 
     // Then
     await expect(result).rejects.toBe(failure);
