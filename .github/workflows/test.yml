@@ -161,7 +161,7 @@ jobs:
 
       - name: Post failure note on PR
         if: failure() && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
         with:
           header: e2e-product
           message: |
@@ -175,7 +175,7 @@ jobs:
 
       - name: Clear stale failure note on PR (suite is green)
         if: success() && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
         with:
           header: e2e-product
           delete: true
@@ -183,7 +183,7 @@ jobs:
       # Its own header, so it and the failure note never overwrite each other.
       - name: Post signing-unavailable note on PR
         if: steps.e2e.outputs.signing_unavailable == 'true' && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
         with:
           header: e2e-product-signing-unavailable
           message: |
@@ -197,7 +197,7 @@ jobs:
 
       - name: Clear stale signing-unavailable note on PR
         if: success() && steps.e2e.outputs.signing_unavailable != 'true' && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
         with:
           header: e2e-product-signing-unavailable
           delete: true
