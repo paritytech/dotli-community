@@ -80,4 +80,5 @@ export { createReloadOffer } from './widgets/createReloadOffer.js';
 export { listenForChunkFailures } from './widgets/listenForChunkFailures.js';
 export type { NotificationParams, ShowNotification } from './widgets/createNotifier.js';
 export { showNotification } from './widgets/createNotifier.js';
+export { CameraScanDialog, type CameraOption } from './widgets/overlays/CameraScanDialog.js';
 export { Overlays } from './widgets/overlays/Overlays.js';

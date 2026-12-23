@@ -66,6 +66,14 @@ describe('local core slots', () => {
       stored: expect.stringMatching(/^enc1:0x/),
     },
     {
+      label: 'undelivered grants, and they are stored encrypted and read back',
+      key: { tag: 'UndeliveredGrants' },
+      bytes: [1, 2, 3, 4],
+      slot: /^dotli:core:undelivered-grants$/,
+      hidden: [],
+      stored: expect.stringMatching(/^enc1:0x/),
+    },
+    {
       label: 'the device encryption secret, and it is stored encrypted in a stable install-wide slot',
       key: { tag: 'DeviceEncryptionKey' },
       bytes: [9, 10, 11, 12],

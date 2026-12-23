@@ -21,7 +21,6 @@ import {
   type Transition,
 } from '@dotli/shared';
 import type { CachedCid } from '@dotli/storage';
-import { readWorkerExecutable } from '../features/productLoad/index.js';
 import {
   describeError,
   isFromNewerRelease,
@@ -40,8 +39,7 @@ import type { LoadEffect, LoadTelemetry } from '../features/productLoad/index.js
 import type { PageCidCache } from '../features/productLoad/index.js';
 import type { CachedCopy, ServedCopy } from '../features/productLoad/index.js';
 import type { loadFailureScreen } from '../features/productLoad/index.js';
-import type { HostBridge } from '../features/productRuntime/index.js';
-import type { CoreLease } from '../features/productRuntime/index.js';
+import type { CoreLease, HostBridge, PageProduct } from '../features/productRuntime/index.js';
 import type { ProductFrame } from '../features/productLoad/index.js';
 import { authState } from '../features/account/index.js';
 import { productState } from '../features/page/index.js';
@@ -89,7 +87,7 @@ type LoadState =
   | { kind: 'idle' }
   | { kind: 'starting'; label: string }
   | { kind: 'readingCache'; run: LoadRun }
-  | { kind: 'resolvingName'; run: LoadRun; manifestsRead: Promise<ProductManifests> }
+  | { kind: 'resolvingName'; run: LoadRun; manifestsRead: Promise<ProductManifests>; cachedApp: CachedApp | null }
   | { kind: 'readingManifests'; run: LoadRun; cid: string }
   | { kind: 'holdingCore'; run: LoadRun; path: LoadPath; cid: string; manifests: ProductManifests }
   | { kind: 'rendering'; run: LoadRun; path: LoadPath; cid: string; manifests: ProductManifests }
@@ -141,6 +139,8 @@ type LoadEvent =
 /** What the CID cache held for the label, or why it held nothing: a miss, or settings that skip the cache. */
 type CacheRead = ({ kind: 'hit' } & CachedCid) | { kind: 'miss' | 'skipped' };
 
+type CachedApp = { cid: string; manifests: ProductManifests };
+
 /** The load's reports, and the side work it leaves behind as it moves. */
 type LoaderEffect =
   | LoadEffect
@@ -175,6 +175,7 @@ type Params = {
   report: LoadTelemetry['report'];
   /** Where names and manifests are read. */
   names: NameSource;
+  createWorkerEngine?: PageProduct['createWorkerEngine'];
   productFrame: Pick<ProductFrame, 'render' | 'halt'>;
   bridge: Pick<HostBridge, 'setPageProduct'> & {
     /** Leases the page product's core. The load only lets the lease go. */
@@ -257,11 +258,14 @@ export function createProductLoader(params: Params) {
           const { run } = state;
           const { label } = run;
           transition.emitSideEffect({ kind: 'cacheChecked', read });
-          if (read.kind !== 'hit') {
+          const cached = read.kind === 'hit' ? { cid: read.cid, manifests: fromCachedManifest(read.manifests) } : null;
+          const app = cached?.manifests.app;
+          if (cached === null || (app?.kind === 'ok' && app.value.$v === 2)) {
             // In parallel with the CID, and awaited before anything renders, so a refused product is never
             // downloaded. A CID failure first leaves its failure to the load's outcome.
             const manifestsRead = markHandled(params.names.readManifests(label));
-            transition.emitState({ kind: 'resolvingName', run, manifestsRead });
+            // App v2 binds the runtime manifest to its archive; check for a new pairing before launching.
+            transition.emitState({ kind: 'resolvingName', run, manifestsRead, cachedApp: cached });
             const onPhase = (phase: ResolvePhase) => {
               transition.update({ kind: 'namePhase', phase });
             };
@@ -274,18 +278,18 @@ export function createProductLoader(params: Params) {
             return;
           }
           // A copy that no longer passes is refused but kept: only a cleanup or a redeploy drops cached manifests.
-          const manifests = fromCachedManifest(read.manifests);
+          const { cid, manifests } = cached;
           try {
             assertLaunchable(manifests.root, manifests.app);
           } catch (error) {
             transition.emitSideEffect({
               kind: 'cidRevalidated',
-              copy: { label, servedCid: read.cid, onScreen: false },
+              copy: { label, servedCid: cid, onScreen: false },
             });
             transition.update({ kind: 'stepFailed', error });
             return;
           }
-          holdCore({ kind: 'holdingCore', run, path: 'fast', cid: read.cid, manifests }, transition);
+          holdCore({ kind: 'holdingCore', run, path: 'fast', cid, manifests }, transition);
         },
       },
       resolvingName: {
@@ -293,7 +297,7 @@ export function createProductLoader(params: Params) {
         namePhase(_state, { phase }, { emitSideEffect }) {
           emitSideEffect({ kind: 'namePhase', phase });
         },
-        nameResolved({ run, manifestsRead }, { cid }, { emitState, emitSideEffect, update }) {
+        nameResolved({ run, manifestsRead, cachedApp }, { cid }, { emitState, emitSideEffect, update }) {
           // Nothing to launch whatever the manifests say, so it does not wait on them.
           if (cid === null) {
             emitState({ kind: 'ended', error: null });
@@ -306,7 +310,7 @@ export function createProductLoader(params: Params) {
           emitSideEffect({ kind: 'nameResolved', cid });
           update(
             runStep(
-              () => manifestsRead,
+              () => (cachedApp?.cid === cid ? manifestsRead.catch(() => cachedApp.manifests) : manifestsRead),
               manifests => ({ kind: 'manifestsRead', manifests }),
             ),
           );
@@ -346,6 +350,11 @@ export function createProductLoader(params: Params) {
                   label: run.label,
                   cid,
                   base: params.base,
+                  executableManifest:
+                    manifests.app.kind === 'ok' && manifests.app.value.$v === 2 ? manifests.app.raw : undefined,
+                  ...(params.createWorkerEngine === undefined
+                    ? undefined
+                    : { createWorkerEngine: params.createWorkerEngine }),
                   facts: getProductFacts(manifests),
                 }),
               () => ({ kind: 'rendered' }),
@@ -618,11 +627,8 @@ function runStep<Value>(work: () => Value | Promise<Value>, toEvent: (value: Val
 }
 
 /** Sets up one load and returns what it holds. Throws what the setup throws. */
-function startLoadRun(label: string, params: Pick<Params, 'bridge' | 'names'>) {
-  params.bridge.setPageProduct({ label });
-  // In parallel with the CID, so the worker, which starts once the product is first done, finds its executable read.
-  // The read reports its own failure, and the worker's read tries again.
-  void markHandled(readWorkerExecutable(label, params.names));
+function startLoadRun(label: string, { bridge, createWorkerEngine }: Pick<Params, 'bridge' | 'createWorkerEngine'>) {
+  bridge.setPageProduct(createWorkerEngine === undefined ? { label } : { label, createWorkerEngine });
   urlPillState.showProduct(label, getActiveTldSuffix());
   // A page loads one product, so the bar folds for the page's life and the cleanup goes unused.
   const autoHide = startShieldAutoHide({ loggedIn: authState.loggedInStore, arm: pageTopbarAutoHide.arm });
@@ -630,7 +636,7 @@ function startLoadRun(label: string, params: Pick<Params, 'bridge' | 'names'>) {
     label,
     autoHide,
     // The core boots while the name resolves, so its boot can fail before anything awaits it.
-    coreHold: markHandled(params.bridge.acquirePageCore()),
+    coreHold: markHandled(bridge.acquirePageCore()),
   };
 }
 

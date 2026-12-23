@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, vi } from 'vitest';
-import { asProductId } from '@parity/truapi';
+import { asProductId, type ProductId } from '@parity/truapi';
+import type { WorkerEngine } from '@parity/truapi-host';
 import type {
   CreateWebWorkerPairingHostRuntimeOptions,
   WebWorkerHostCallbacks,
@@ -18,7 +19,7 @@ import type { LocalWalletBoot } from '../../account/index.js';
 import { ERRORS } from '../../../kit/errors.js';
 import type { BundledStack } from '@dotli/config';
 import { createDeferred } from '@dotli/shared';
-import { catchRejection } from '@dotli/shared/testing';
+import { catchRejection, nth } from '@dotli/shared/testing';
 
 type Params = {
   /** What each wallet read answers, in order, the last one repeating. None by default, which reads no wallet. */
@@ -41,11 +42,14 @@ const context: CoreContext = {
   sessionInMemory: false,
 };
 
-const STACK: BundledStack = {
-  pointer: 'polkadotapp://stack?key=0x00',
+const POINTER = `polkadotapp://stack?key=0x${'00'.repeat(32)}&url=https%3A%2F%2Fstack.example%2Fdescriptor.json`;
+const CORE_STACK = {
+  config: new TextEncoder().encode(
+    JSON.stringify({ $v: 1, name: 'paseo-next-v2', link: POINTER, reservedValues: { allowed: false } }),
+  ),
   descriptor: Uint8Array.of(1),
-  allowsReservedValues: false,
 };
+const STACK: BundledStack = { pointer: POINTER, ...CORE_STACK };
 
 class FakeHostWorker {
   readonly role = 'pairing';
@@ -117,7 +121,7 @@ describe('core runtime boot', () => {
     expect(booted).toMatchObject({ runtime: pairing.runtime, local: false });
     expect(create.mock.calls[0]?.[0]).toBeInstanceOf(FakeHostWorker);
     expect(create.mock.calls[0]?.[2].role).toBeUndefined();
-    expect(create.mock.calls[0]?.[2].hostConfig.stack).toBe(STACK);
+    expect(create.mock.calls[0]?.[2].hostConfig.stack).toEqual(CORE_STACK);
     expect(callbackOptions).toEqual([expect.objectContaining({ core: context, sessionInMemory: false })]);
     expect(bootLocalWalletCore).not.toHaveBeenCalled();
   });
@@ -147,6 +151,7 @@ describe('core runtime boot', () => {
     const [localBoot] = bootLocalWalletCore.mock.calls[0] ?? [];
     expect(localBoot?.create).toBe(create);
     expect(localBoot?.hostConfig).not.toHaveProperty('productId');
+    expect(localBoot?.hostConfig.stack).toEqual(CORE_STACK);
     expect(localBoot?.wallet).toBe(WALLET);
     expect(callbackOptions).toEqual([expect.objectContaining({ sessionInMemory: true })]);
     expect(callbackOptions[0]?.core).toBe(context);
@@ -219,6 +224,45 @@ describe('core runtime boot', () => {
     expect(pairing.parseProductId).toHaveBeenCalledWith('truapi-playground.dot');
     expect(booted.productId).toBe('truapi-playground.dot');
   });
+
+  it.each([
+    { read: null, role: 'pairing' },
+    { read: WALLET, role: 'local' },
+  ] as const)(
+    'wires one worker engine to the $role runtime without starting it during boot',
+    async ({ read, role }) => {
+      const fakes = createHarness({ reads: [read] });
+      const runtime = fakes[role];
+      const asked = createDeferred<undefined>();
+      const parsed = createDeferred<ProductId>();
+      runtime.parseProductId.mockImplementation(() => {
+        asked.resolve(undefined);
+        return parsed.promise;
+      });
+      const engine = { start: vi.fn<WorkerEngine['start']>() };
+      const createWorkerEngine = vi.fn<NonNullable<CoreContext['product']['createWorkerEngine']>>(() => engine);
+      const workerContext = { ...context, product: { ...context.product, createWorkerEngine } };
+
+      const booting = createCoreRuntimeBoot(fakes.params)(workerContext);
+      await asked.promise;
+
+      const options =
+        role === 'pairing' ? nth(fakes.create.mock.calls, 0)[2] : nth(fakes.bootLocalWalletCore.mock.calls, 0)[0];
+      expect(options.workerEngine).toBe(engine);
+      expect(createWorkerEngine).toHaveBeenCalledTimes(1);
+      const [factoryContext, getRuntime, getProductId] = nth(createWorkerEngine.mock.calls, 0);
+      expect(factoryContext).toBe(workerContext);
+      expect(getRuntime).toThrow('Worker runtime is not initialized');
+      expect(getProductId).toThrow(ERRORS.PRODUCT_ID_NOT_READY);
+
+      parsed.resolve(asProductId('canonical.paseo'));
+      await booting;
+
+      expect(getRuntime()).toBe(runtime.runtime);
+      expect(getProductId()).toBe('canonical.paseo');
+      expect(engine.start).not.toHaveBeenCalled();
+    },
+  );
 
   it('As a product, I call a callback before my core parsed my id and it throws', async () => {
     // Given a core whose id parse has not answered yet

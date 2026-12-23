@@ -5,7 +5,12 @@
 // only writer of chat data, so every write is announced through `subscribe` and shown through `view`. User replies and
 // custom-message taps reach the product through its live connection.
 
-import type { ChatMessageContent, HostRendererActionSubscribeItem, ImageSource } from '@parity/truapi';
+import type {
+  ChatMessageContent,
+  ChatRoomParticipation,
+  HostRendererActionSubscribeItem,
+  ImageSource,
+} from '@parity/truapi';
 import { createReporter, defineCount } from '@dotli/metrics';
 import { createListenerSet, createRandomId, realTimers, type Timers } from '@dotli/shared';
 import {
@@ -46,6 +51,8 @@ export type ChatRepo = ChatViewRepo & {
   registerBot(bot: Omit<ChatBotRecord, 'createdAt'>): Promise<'New' | 'Exists'>;
   /** Whether the product has a room with this id. */
   hasRoom(productId: string, roomId: string): Promise<boolean>;
+  /** Whether the product registered a bot with this id. */
+  hasBot(productId: string, botId: string): Promise<boolean>;
   /** Resolves the message's `seq` once it is stored. */
   appendMessage(message: Omit<ChatMessageRecord, 'seq'>): Promise<number>;
 };
@@ -284,6 +291,14 @@ export function createChatStore({ repo, connections, timers = realTimers }: Para
       }
     },
 
+    /** The product's participation in this room, if known. A failed read rejects. */
+    async roomParticipation(productId: string, roomId: string): Promise<ChatRoomParticipation | undefined> {
+      if (await repo.hasRoom(productId, roomId)) {
+        return 'RoomHost';
+      }
+      return (await repo.hasBot(productId, roomId)) ? 'Bot' : undefined;
+    },
+
     /**
      * The product's rooms, in creation order. A failed read is reported, and the call then rejects with the repo's
      * error.
@@ -315,7 +330,8 @@ export const chatStore = createChatStore({
     createRoom: chat.createRoom,
     setRoomFooter: chat.setRoomFooter,
     registerBot: chat.registerBot,
-    hasRoom: hasStoredRoom,
+    hasRoom: chat.hasRoom,
+    hasBot: chat.hasBot,
     appendMessage: chat.appendMessage,
     listRooms: chat.listRooms,
     readLatestMessageTimestamps: chat.getLatestMessageTimestamps,
@@ -323,7 +339,3 @@ export const chatStore = createChatStore({
   },
   connections: chatConnections,
 });
-
-async function hasStoredRoom(productId: string, roomId: string): Promise<boolean> {
-  return (await chat.listRooms(productId)).some(room => room.roomId === roomId);
-}

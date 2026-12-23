@@ -11,8 +11,8 @@ export default defineConfig({
   plugins: [inlineScript(), solid()],
   test: {
     globals: false,
-    name: 'sandbox:unit',
-    include: ['src/**/*.spec.{ts,tsx}'],
+    name: 'sandbox',
+    include: ['src/**/*.spec.{ts,tsx}', 'src/**/*.test.ts', 'tests/**/*.test.ts'],
     environment: 'node',
   },
   define: {

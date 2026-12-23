@@ -286,7 +286,7 @@ function applyFrameStyle(frame: HTMLIFrameElement, box: FrameBox): void {
 }
 
 /** Returns how far each edge of the frame sits from the window's, before the docks take their room. */
-function getFrameEdges(placement: FrameBox['placement']): Record<'top' | 'right' | 'bottom' | 'left', string> {
+export function getFrameEdges(placement: FrameBox['placement']): Record<'top' | 'right' | 'bottom' | 'left', string> {
   switch (placement) {
     case 'full':
       return {

@@ -3,7 +3,7 @@
 
 import { asProductId } from '@parity/truapi';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { TrUApiProductProvider } from '@parity/truapi-host';
+import type { TrUApiProductProvider, WorkerEngine } from '@parity/truapi-host';
 import type { WorkerPairingHostRuntime } from '@parity/truapi-host/web';
 import { createDeferred, type Timers } from '@dotli/shared';
 import { createManualTimers, nth, recordLog } from '@dotli/shared/testing';
@@ -458,6 +458,31 @@ describe('page core', () => {
     expect(lingering).toEqual({ disposed: 0, pending: 1 });
     expect(nth(runtimes, 0).dispose).toHaveBeenCalledTimes(1);
     expect(timers.countPending()).toBe(0);
+  });
+
+  it('reuses a core only when the same product keeps the same worker engine factory', async () => {
+    const { core } = createHarness();
+    const engine = { start: vi.fn<WorkerEngine['start']>() };
+    const createWorkerEngine = () => engine;
+    core.setProduct({ label: 'doom' });
+    const plain = await core.acquire();
+
+    core.setProduct({ label: 'doom', createWorkerEngine });
+    const withEngine = await core.acquire();
+    expect(withEngine.runtime).not.toBe(plain.runtime);
+
+    core.setProduct({ label: 'doom', createWorkerEngine });
+    const sameEngine = await core.acquire();
+    expect(sameEngine.runtime).toBe(withEngine.runtime);
+
+    core.setProduct({ label: 'doom', createWorkerEngine: () => engine });
+    const newEngine = await core.acquire();
+    expect(newEngine.runtime).not.toBe(withEngine.runtime);
+
+    newEngine.release();
+    sameEngine.release();
+    withEngine.release();
+    plain.release();
   });
 
   it('As a user who changed product while a login held the old core, I end the login and the old core goes at once', async () => {
@@ -1113,14 +1138,14 @@ describe('page core', () => {
     // When the page names a product and it connects
     core.setProduct({ label: 'doom' });
     const lease = await core.acquire();
-    await lease.connect({ executionKind: 'Worker' });
+    await lease.connect();
 
     // Then the landing core paired as Polkadot Web and the product got its own
     expect(contexts.map(context => context.product.label)).toEqual(['dotli', 'doom']);
     expect(contexts[0]?.product.pairing?.label).toBe('Polkadot Web');
     expect(nth(runtimes, 1).createProvider).toHaveBeenCalledWith({
       productId: toProductId('doom'),
-      executionKind: 'Worker',
+      executionKind: 'App',
     });
   });
 

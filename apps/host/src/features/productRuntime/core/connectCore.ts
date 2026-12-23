@@ -15,8 +15,8 @@ type Params = {
   booted: BootedCoreRuntime;
   /** What the connection's frames report phone requests to. */
   phoneRequests: PhoneRequestTracker;
-  /** What the product runs as. */
-  executionKind: ExecutableKind;
+  /** What the product runs as. Workers are claimed through the runtime. */
+  executionKind: Exclude<ExecutableKind, 'Worker'>;
   /** Told when the core refuses the connection, or closes it without being asked. */
   onDown: (reason: Extract<CoreDownReason, 'refused' | 'closed'>) => void;
 };

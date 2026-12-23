@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { AuthState } from '@parity/truapi-host';
+import type { AuthState, WorkerEngine } from '@parity/truapi-host';
 import type {
   CreateWebWorkerPairingHostRuntimeOptions,
   WebWorkerHostCallbacks,
@@ -123,6 +123,16 @@ describe('local wallet core', () => {
     expect(create.mock.calls[0]?.[0]).toBeInstanceOf(FakeSigningWorker);
     expect(create.mock.calls[0]?.[2].role).toBe('signing');
     expect(runtimes[0]?.activateLocalSession).toHaveBeenCalledWith(ENTROPY, 'alice.42');
+  });
+
+  it('passes the worker engine to the existing signing host', async () => {
+    const create = createFakeRuntimeFactory();
+    const workerEngine = { start: vi.fn<WorkerEngine['start']>() };
+    const boot = createLocalWalletCoreBoot(buildParams());
+
+    await boot({ ...buildBootParams({ create }), workerEngine });
+
+    expect(create.mock.calls[0]?.[2].workerEngine).toBe(workerEngine);
   });
 
   it('As a local wallet user, I boot my core and my username is read for the identity account it reports', async () => {

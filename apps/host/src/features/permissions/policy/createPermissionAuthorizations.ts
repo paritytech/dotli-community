@@ -81,6 +81,13 @@ export function createPermissionAuthorizations() {
     return (await getStatuses(label, [permission])).at(0) ?? 'ask';
   }
 
+  /** A mediated scan asks the host, not the iframe's browser permission. Honor its saved grant. */
+  async function getMediatedCameraStatus(label: string): Promise<PermissionStatus> {
+    const provider = getProvider(label);
+    const [status] = (await provider?.getPermissionAuthorizationStatuses([getAuthorizationRequest('Camera')])) ?? [];
+    return status === 'Authorized' ? 'granted' : status === 'Denied' ? 'denied' : 'ask';
+  }
+
   async function setStatus({ label, permission, status }: SetStatusParams): Promise<void> {
     const provider = getProvider(label);
     if (provider === null) {
@@ -119,6 +126,7 @@ export function createPermissionAuthorizations() {
     getStatuses,
     /** `label`'s status of `permission`, `ask` while no connection of `label` is open. */
     getStatus,
+    getMediatedCameraStatus,
     /** Sets `label`'s status of `permission`. A no-op while no connection of `label` is open. */
     setStatus,
     /**

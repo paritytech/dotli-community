@@ -3,6 +3,7 @@
 
 // Tags and decodes wire frames for the debug panel. Chain frames get `remote_chain_*` tags, the names the panel keys on.
 
+import { isRecord } from '@dotli/shared';
 import * as WIRE_TABLE from '@parity/truapi/wire-table';
 import * as generated from '@parity/truapi';
 import {
@@ -15,6 +16,7 @@ import {
   type MethodIds,
 } from '@parity/truapi';
 import { CallError, Result, type Codec } from '@parity/truapi/scale';
+import { PHONE_METHODS } from '../signing/index.js';
 
 type WireCodec = {
   /** Decodes a frame's payload. Throws when the bytes are malformed. */
@@ -81,7 +83,6 @@ const WALLET_LINKAGE: readonly ChainLinkage[] = [
   {
     wireTableKey: 'SIGNING_CREATE_TRANSACTION',
     stem: 'CreateTransaction',
-    request: 'VersionedProductAccountTxPayload',
   },
   {
     wireTableKey: 'SIGNING_CREATE_TRANSACTION_WITH_LEGACY_ACCOUNT',
@@ -147,7 +148,11 @@ export function describeWireFrame(
  */
 function buildFrames(): Map<number, FrameEntry> {
   const frames = new Map<number, FrameEntry>();
-  for (const [exportName, ids] of Object.entries(WIRE_TABLE)) {
+  for (const [exportName, ids] of Object.entries<unknown>(WIRE_TABLE)) {
+    // Vite may include interop metadata in the namespace object during development.
+    if (!isWireMethod(ids)) {
+      continue;
+    }
     for (const [wireId, leg] of listLegs(ids)) {
       const tag = `${exportName.toLowerCase()}_${leg}`;
       const redacted = REDACTED_PREFIXES.some(prefix => tag.startsWith(prefix));
@@ -164,19 +169,33 @@ function buildFrames(): Map<number, FrameEntry> {
       });
     }
   }
-  for (const { wireTableKey, stem, request } of WALLET_LINKAGE) {
-    for (const [wireId, leg] of listLegs(WIRE_TABLE[wireTableKey])) {
+  for (const linkage of WALLET_LINKAGE) {
+    for (const [wireId, leg] of listLegs(WIRE_TABLE[linkage.wireTableKey])) {
       const entry = frames.get(wireId);
       if (entry !== undefined) {
-        const walletCodec =
-          leg === 'request' && request !== undefined
-            ? resolveCodec(request)
-            : resolveLegCodec(`VersionedHost${stem}`, leg);
-        frames.set(wireId, { ...entry, walletCodec });
+        frames.set(wireId, { ...entry, walletCodec: resolveWalletCodec(linkage, leg) });
       }
     }
   }
   return frames;
+}
+
+function resolveWalletCodec({ wireTableKey, stem, request }: ChainLinkage, leg: Leg): WireCodec | null {
+  if (wireTableKey === 'SIGNING_CREATE_TRANSACTION') {
+    return PHONE_METHODS.createTransaction[leg === 'request' ? 'request' : 'response'];
+  }
+  return leg === 'request' && request !== undefined
+    ? resolveCodec(request)
+    : resolveLegCodec(`VersionedHost${stem}`, leg);
+}
+
+function isWireMethod(value: unknown): value is MethodIds {
+  return (
+    isRecord(value) &&
+    typeof value['trait'] === 'number' &&
+    typeof value['method'] === 'number' &&
+    (value['kind'] === 'request' || value['kind'] === 'subscription')
+  );
 }
 
 /** Each leg of a method, with the key its frames carry. */

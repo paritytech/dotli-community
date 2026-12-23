@@ -8,7 +8,7 @@ import { createPersistentAtom } from '@dotli/stores-persistent';
 import type { PanelStorage } from './panelStorage.js';
 
 /** The panel's top-level tabs. Only `truapi` shows the captured events. */
-export type PanelSection = 'truapi' | 'resolution' | 'archive' | 'diagnostics' | 'wallet';
+export type PanelSection = 'truapi' | 'resolution' | 'archive' | 'runtime' | 'diagnostics' | 'wallet';
 
 type Params = {
   /** Where the tab is kept. */
@@ -18,7 +18,14 @@ type Params = {
 const SECTION_STORAGE_KEY = 'truapi-debug:section';
 
 /** Every panel section, in display order. */
-export const PANEL_SECTIONS: readonly PanelSection[] = ['truapi', 'resolution', 'archive', 'diagnostics', 'wallet'];
+export const PANEL_SECTIONS: readonly PanelSection[] = [
+  'truapi',
+  'resolution',
+  'archive',
+  'runtime',
+  'diagnostics',
+  'wallet',
+];
 
 /**
  * The panel's open tab, kept in `storage` from one mount to the next. TrUAPI when nothing there parses, and going back

@@ -4,6 +4,7 @@
 // Boots a page core as a signing host on the shared local wallet. The core keeps the session in memory only, so
 // every core activates on every boot.
 
+import type { WorkerEngine } from '@parity/truapi-host';
 import type {
   createWebWorkerPairingHostRuntime,
   WebWorkerHostCallbacks,
@@ -40,6 +41,8 @@ type BootParams = {
   callbacks: WebWorkerHostCallbacks;
   /** The product's host config, which boots with the active TLD as its network suffix. */
   hostConfig: WebWorkerHostConfig;
+  /** Runs the product worker once the page claims it. */
+  workerEngine?: WorkerEngine;
   /** The stored wallet the core signs with. */
   wallet: LocalWalletBoot;
   /** False once the core is gone, so a late re-activation stands down. */
@@ -59,6 +62,7 @@ export function createLocalWalletCoreBoot({
     create,
     callbacks,
     hostConfig,
+    workerEngine,
     wallet,
     isLive,
   }: BootParams): Promise<WorkerPairingHostRuntime> {
@@ -69,6 +73,7 @@ export function createLocalWalletCoreBoot({
       runtime = await create(new SigningWorker(), watched.callbacks, {
         hostConfig,
         role: 'signing',
+        ...(workerEngine === undefined ? undefined : { workerEngine }),
       });
     } catch (error) {
       // The caller that asked for the core hears this and reports it, so only the count is kept here.

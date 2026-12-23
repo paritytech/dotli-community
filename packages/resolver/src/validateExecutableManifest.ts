@@ -6,26 +6,29 @@
 import { isRecord } from '@dotli/shared';
 import { checkVersion, isNonEmptyString, parseManifestJson } from './manifestFieldChecks.js';
 import type { AppVersion, ExecutableManifest, ValidationResult, WorkerIncludes } from './manifestTypes.js';
+import { validateAppV2 } from './validateAppV2.js';
 
 const WORKER_SURFACES: readonly (keyof WorkerIncludes)[] = ['chat', 'pocket', 'input'];
 
-/** Checks every field of an executable manifest, collecting each error. A `$v` other than 1 skips the field checks. */
+/** Checks every field of a supported executable manifest, collecting each error. */
 export function validateExecutableManifest(input: unknown): ValidationResult<ExecutableManifest> {
   const errors: string[] = [];
   if (!isRecord(input)) {
     return { ok: false, errors: ['executable manifest must be an object'] };
   }
-  const unsupported = checkVersion(input, 'executable manifest');
+  const kind = input['kind'];
+  const unsupported = checkVersion(input, 'executable manifest', kind === 'app');
   if (unsupported !== null) {
     return unsupported;
   }
   if (!isAppVersion(input['appVersion'])) {
     errors.push('executable manifest appVersion must be [major, minor, patch] or [major, minor, patch, build]');
   }
-  const kind = input['kind'];
   switch (kind) {
     case 'app':
-      // No kind-specific fields.
+      if (input['$v'] === 2) {
+        errors.push(...validateAppV2(input, 'executable manifest '));
+      }
       break;
     case 'widget':
       errors.push(...validateWidgetFields(input));

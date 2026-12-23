@@ -1,8 +1,7 @@
 // Copyright 2026 Parity Technologies (UK) Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Wire codecs for the chain, resolver and manifest values the frame carries, composed from scale-ts. A manifest's `$v`
-// is not sent because only version 1 is carried.
+// Wire codecs for the chain, resolver and manifest values the frame carries, composed from scale-ts.
 
 import {
   Enum,
@@ -28,7 +27,14 @@ import type {
   SmoldotDbOutcome,
 } from '@dotli/chains';
 import type { ChainRole } from '@dotli/config';
-import type { AppVersion, ExecutableManifest, ManifestResult, ResolvePhase, RootManifest } from '@dotli/resolver';
+import {
+  toExecutableManifestResult,
+  type AppVersion,
+  type ExecutableManifest,
+  type ManifestResult,
+  type ResolvePhase,
+  type RootManifest,
+} from '@dotli/resolver';
 
 /**
  * The codec of each field of `T`. Held to the type with `satisfies`, so a field added to the type fails the build until
@@ -184,10 +190,15 @@ export const executableManifestCodec: Codec<ExecutableManifest> = enhanceCodec(
     app: Struct({ appVersion: appVersionCodec }),
     widget: Struct({ appVersion: appVersionCodec, description: Option(str), dimensions: dimensionsCodec }),
     worker: Struct({ appVersion: appVersionCodec, entrypoint: str, includes: includesCodec }),
+    // App v2 uses the resolver's JSON schema, including runtime-specific capabilities.
+    appV2: str,
   }),
   (manifest: ExecutableManifest) => {
     switch (manifest.kind) {
       case 'app':
+        if (manifest.$v === 2) {
+          return { tag: 'appV2' as const, value: JSON.stringify(manifest) };
+        }
         return { tag: 'app' as const, value: { appVersion: manifest.appVersion } };
       case 'widget':
         return {
@@ -209,6 +220,13 @@ export const executableManifestCodec: Codec<ExecutableManifest> = enhanceCodec(
     switch (wire.tag) {
       case 'app':
         return { $v: 1, kind: 'app', ...wire.value };
+      case 'appV2': {
+        const result = toExecutableManifestResult(wire.value, 'app');
+        if (result.kind !== 'ok' || result.value.$v !== 2) {
+          throw new Error('Invalid App v2 in protocol response');
+        }
+        return result.value;
+      }
       case 'widget':
         return { $v: 1, kind: 'widget', ...wire.value };
       case 'worker':

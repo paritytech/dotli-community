@@ -16,6 +16,7 @@ import { sha256 } from 'multiformats/hashes/sha2';
 
 import type { HostMessages } from '../hostLink/createHostMessages.js';
 import { loadProduct, type LoadProductDeps, type SandboxParams } from './loadProduct.js';
+import { prepareArchive } from './prepareArchive.js';
 
 /** What one read was asked, its progress callback left out. */
 type Read = { transport: ArchiveTransport } & Omit<
@@ -48,8 +49,11 @@ function BLOCK_SOURCE(): Promise<Uint8Array> {
 function createParams(overrides: Partial<SandboxParams> = {}): SandboxParams {
   return {
     cid: CID,
+    parentOrigin: 'https://dot.li',
     backend: 'rpc-gateway',
     network: 'paseo-next-v2',
+    polkaVmEnabled: true,
+    executableManifest: null,
     fullReset: false,
     resolutionId: 'flow-1',
     ...overrides,
@@ -103,6 +107,7 @@ function createHarness(fetched: FetchResult | Error, overrides: Overrides = {}):
     },
     blockSource: null,
     decrypt: () => Promise.resolve(null),
+    prepareArchive: () => Promise.resolve({ kind: 'web', entrypoint: 'index.html' }),
     storeArchive(files) {
       events.push('store');
       stored.push(files);
@@ -220,6 +225,46 @@ describe('loadProduct', () => {
     expect(page.stored).toEqual([files]);
     expect(page.written).toEqual(['<main>app</main>']);
     expect(page.events.indexOf('store')).toBeLessThan(page.events.indexOf('write'));
+  });
+
+  it('As a visitor, I open a native app without writing or serving product HTML', async () => {
+    // Given
+    const files = { 'manifest.json': encode('{}'), 'app.polkavm': encode('program') };
+    const page = createHarness(
+      { type: 'archive', files },
+      {
+        prepareArchive: () => {
+          page.events.push('first native frame');
+          return Promise.resolve({ kind: 'native' });
+        },
+      },
+    );
+
+    // When
+    const outcome = await loadProduct({ params: createParams(), attempt: 1 }, page.deps);
+
+    // Then
+    expect(outcome).toEqual({ outcome: 'loaded' });
+    expect(page.events.slice(-2)).toEqual(['first native frame', 'loaded']);
+    expect(page.written).toEqual([]);
+    expect(page.stored).toEqual([]);
+  });
+
+  it('As a visitor, I am not shown a raw web page when my selected native app cannot start', async () => {
+    // Given
+    const params = createParams({ executableManifest: '{"$v":2,"kind":"app","runtime":{"kind":"polkavm"}}' });
+    const page = createHarness(
+      { type: 'single', content: encode('<main>unexpected</main>') },
+      { prepareArchive: files => prepareArchive({ files, sandbox: params, showStatus: () => {} }) },
+    );
+
+    // When
+    const outcome = await loadProduct({ params, attempt: 1 }, page.deps);
+
+    // Then
+    expect(outcome).toMatchObject({ outcome: 'failed', step: 'polkavm' });
+    expect(page.written).toEqual([]);
+    expect(page.events).not.toContain('loaded');
   });
 
   it('As a visitor, I open encrypted content and am served the files it decrypts to', async () => {

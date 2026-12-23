@@ -40,6 +40,26 @@ const TYPOGRAPHY_CSS: Record<TypographyStyle, CustomStyle> = {
     'line-height': '40px',
     'font-weight': '700',
   },
+  HeadlineMedium: {
+    'font-size': '28px',
+    'line-height': '36px',
+    'font-weight': '700',
+  },
+  HeadlineSmall: {
+    'font-size': '26px',
+    'line-height': '34px',
+    'font-weight': '700',
+  },
+  TitleExtraLarge: {
+    'font-size': '24px',
+    'line-height': '32px',
+    'font-weight': '700',
+  },
+  TitleLarge: {
+    'font-size': '22px',
+    'line-height': '30px',
+    'font-weight': '700',
+  },
   TitleMediumRegular: {
     'font-size': '24px',
     'line-height': '32px',

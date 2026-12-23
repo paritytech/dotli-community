@@ -15,16 +15,20 @@ export function parseManifestJson(json: string, what: string): ValidationResult<
   }
 }
 
-/** Returns the unsupported-version result for a `$v` other than 1, or `null` for a v1 manifest. */
-export function checkVersion(input: Record<string, unknown>, what: string): ValidationErr | null {
+/** Returns the unsupported-version result when this manifest kind does not recognize `$v`. */
+export function checkVersion(
+  input: Record<string, unknown>,
+  what: string,
+  supportsAppV2 = false,
+): ValidationErr | null {
   const version = input['$v'];
-  if (version === 1) {
+  if (version === 1 || (supportsAppV2 && version === 2)) {
     return null;
   }
   return {
     ok: false,
     unsupportedVersion: version,
-    errors: [`${what} $v ${JSON.stringify(version)} is not supported (expected 1)`],
+    errors: [`${what} $v ${JSON.stringify(version)} is not supported (expected ${supportsAppV2 ? '1 or 2' : '1'})`],
   };
 }
 

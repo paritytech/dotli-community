@@ -51,6 +51,29 @@ describe('codec values', () => {
     expect(decoded).toEqual([app, widget, worker, wideWidget]);
   });
 
+  it('As the frame, I send App v2 runtimes and capabilities unchanged', () => {
+    const manifests: ExecutableManifest[] = [
+      { $v: 2, kind: 'app', appVersion: [1, 2, 3], runtime: { kind: 'web', entrypoint: 'app/main.html' } },
+      {
+        $v: 2,
+        kind: 'app',
+        appVersion: [2, 0, 0, 'beta'],
+        runtime: {
+          kind: 'polkavm',
+          abiVersion: 1,
+          entrypoint: 'app.polkavm',
+          fallback: { kind: 'web', entrypoint: 'app/main.html' },
+        },
+        capabilities: {
+          graphics: { abiVersion: 1, profile: 'framebuffer', requiredFeatures: [] },
+          deviceInput: { abiVersion: 1, requiredFeatures: ['pointer', 'keyboard'] },
+        },
+      },
+    ];
+
+    expect(manifests.map(value => roundTrip(executableManifestCodec, value))).toStrictEqual(manifests);
+  });
+
   it('As the frame, I send every manifest result kind unchanged', () => {
     // Given
     const codec = manifestResultCodec(str);

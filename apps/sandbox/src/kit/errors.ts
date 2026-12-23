@@ -19,6 +19,15 @@ export class DecryptionCancelledError extends Error {
   }
 }
 
+/** The host settings did not grant native execution for this load. */
+export class NativeRuntimeDisabledError extends Error {
+  override name = 'NativeRuntimeDisabledError';
+
+  constructor() {
+    super('Native execution is disabled.');
+  }
+}
+
 /** The browser has no service workers, such as an in-app web view, which is the browser's limit, not a defect. */
 export class NoServiceWorkerError extends Error {
   override name = 'NoServiceWorkerError';

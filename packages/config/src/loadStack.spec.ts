@@ -6,25 +6,16 @@ import { loadStack } from './loadStack.js';
 import { NETWORK_NAMES } from './networkNames.js';
 
 describe('loadStack', () => {
-  it("As a user on any network, my core boots from that network's signed stack, and only a .dot network may use reserved values", async () => {
-    // Given every network the build knows
+  it.each(NETWORK_NAMES)('provides the signed stack and build config for %s', async network => {
+    const { pointer, config, descriptor } = await loadStack(network);
 
-    // When each one's stack loads
-    const stacks = await Promise.all(NETWORK_NAMES.map(loadStack));
-
-    // Then each carries a signed link and its descriptor, and only pcf-devnet may use the dot TLD
-    expect(
-      stacks.map(({ pointer, descriptor, allowsReservedValues }) => ({
-        signed: pointer.startsWith('polkadotapp://stack?key=0x'),
-        hasDescriptor: descriptor.length > 0,
-        allowsReservedValues,
-      })),
-    ).toEqual(
-      NETWORK_NAMES.map(network => ({
-        signed: true,
-        hasDescriptor: true,
-        allowsReservedValues: network === 'pcf-devnet',
-      })),
-    );
+    expect(pointer).toMatch(/^polkadotapp:\/\/stack\?key=0x[0-9a-f]{64}&url=/);
+    expect(descriptor.byteLength).toBeGreaterThan(0);
+    expect(JSON.parse(new TextDecoder().decode(config))).toEqual({
+      $v: 1,
+      name: network,
+      link: pointer,
+      reservedValues: { allowed: network === 'pcf-devnet' },
+    });
   });
 });

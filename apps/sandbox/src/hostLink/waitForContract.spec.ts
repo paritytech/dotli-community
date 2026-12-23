@@ -62,7 +62,10 @@ describe('waitForContract', () => {
     sandbox.receive(CONTRACT, sandbox.parent);
 
     // Then the wait resolves with the parsed contract, leaves no listener, and asks no more
-    await expect(contract).resolves.toMatchObject({ type: 'dotli:sandbox-contract', cid: 'bafy' });
+    await expect(contract).resolves.toMatchObject({
+      reply: { type: 'dotli:sandbox-contract', cid: 'bafy' },
+      parentOrigin: HOST,
+    });
     expect(sandbox.window.countListening()).toBe(0);
     await sandbox.timers.advance(INTERVAL_MS * 2);
     expect(sandbox.posts).toHaveLength(1);
@@ -81,7 +84,7 @@ describe('waitForContract', () => {
 
     // Then the request was re-posted each interval and no further ask goes out after the reply
     expect(asksBeforeReply).toBe(3);
-    await expect(contract).resolves.toMatchObject({ type: 'dotli:sandbox-contract' });
+    await expect(contract).resolves.toMatchObject({ reply: { type: 'dotli:sandbox-contract' }, parentOrigin: HOST });
     await sandbox.timers.advance(INTERVAL_MS);
     expect(sandbox.posts).toHaveLength(3);
   });
@@ -100,7 +103,7 @@ describe('waitForContract', () => {
 
     // Then the wait kept listening through the strays and resolves on the host's contract
     expect(listeningAfterStrays).toBe(1);
-    await expect(contract).resolves.toMatchObject({ type: 'dotli:sandbox-contract' });
+    await expect(contract).resolves.toMatchObject({ reply: { type: 'dotli:sandbox-contract' }, parentOrigin: HOST });
     expect(sandbox.window.countListening()).toBe(0);
   });
 

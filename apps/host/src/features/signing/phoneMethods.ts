@@ -4,9 +4,12 @@
 // Temporary: the core does not report phone requests to the host, so this infers them from relayed frames. Remove once https://github.com/paritytech/trinity-user-agents/issues/1552 lands.
 
 import {
+  ContactHandle,
   HostCreateTransactionError,
   HostCreateTransactionResponse,
+  ProductAccountId,
   ProductAccountTxPayload,
+  TxPayloadExtension,
   V01HostCreateTransactionError,
   VersionedHostAccountGetError,
   VersionedHostAccountGetRequest,
@@ -47,7 +50,17 @@ import {
   SIGNING_SIGN_RAW_UNWATERMARKED_DEPRECATED_WITH_LEGACY_ACCOUNT,
   SIGNING_SIGN_RAW_WITH_LEGACY_ACCOUNT,
 } from '@parity/truapi/wire-table';
-import { CallError, indexedTaggedUnion, Result, type CallErrorValue, type Codec } from '@parity/truapi/scale';
+import {
+  CallError,
+  Hex,
+  indexedTaggedUnion,
+  Result,
+  Struct,
+  u8,
+  Vector,
+  type CallErrorValue,
+  type Codec,
+} from '@parity/truapi/scale';
 
 /** What the phone is asked to do, which words the waiting step. */
 export type PhoneAsk = 'sign' | 'approve';
@@ -87,6 +100,15 @@ type Params<Request, Ok, Failure> = {
   ask: PhoneAsk;
 };
 
+const legacyProductTransaction = Struct({
+  signer: ProductAccountId,
+  genesisHash: Hex(32),
+  callData: Hex(),
+  extensions: Vector(TxPayloadExtension),
+  txExtVersion: u8,
+  contacts: Vector(ContactHandle),
+});
+
 /** Every method whose request goes to the paired phone, by name. */
 export const PHONE_METHODS = {
   signPayload: buildMethodEntry({
@@ -107,11 +129,22 @@ export const PHONE_METHODS = {
   }),
   createTransaction: buildMethodEntry({
     ids: SIGNING_CREATE_TRANSACTION,
-    // Composed here, since products built with an older SDK still send V1, which the core still serves.
-    request: indexedTaggedUnion({ V1: [0, ProductAccountTxPayload], V2: [1, ProductAccountTxPayload] }),
-    version: 'V2',
-    ok: indexedTaggedUnion({ V1: [0, HostCreateTransactionResponse], V2: [1, HostCreateTransactionResponse] }),
-    error: indexedTaggedUnion({ V1: [0, V01HostCreateTransactionError], V2: [1, HostCreateTransactionError] }),
+    request: indexedTaggedUnion({
+      V1: [0, legacyProductTransaction],
+      V2: [1, legacyProductTransaction],
+      V3: [2, ProductAccountTxPayload],
+    }),
+    version: 'V3',
+    ok: indexedTaggedUnion({
+      V1: [0, HostCreateTransactionResponse],
+      V2: [1, HostCreateTransactionResponse],
+      V3: [2, HostCreateTransactionResponse],
+    }),
+    error: indexedTaggedUnion({
+      V1: [0, V01HostCreateTransactionError],
+      V2: [1, HostCreateTransactionError],
+      V3: [2, HostCreateTransactionError],
+    }),
     ask: 'sign',
   }),
   createTransactionWithLegacyAccount: buildMethodEntry({

@@ -8,7 +8,7 @@
 // boot while nobody holds it goes at once.
 
 import type { ProductId } from '@parity/truapi';
-import type { ExecutableKind, TrUApiProductProvider } from '@parity/truapi-host';
+import type { ExecutableKind, TrUApiProductProvider, WorkerEngine } from '@parity/truapi-host';
 import type { WorkerPairingHostRuntime } from '@parity/truapi-host/web';
 import { createReporter, defineCount } from '@dotli/metrics';
 import {
@@ -54,6 +54,12 @@ export type PageProduct = {
   productId?: string | undefined;
   /** How pairing presents itself, when not as the product. */
   pairing?: { label: string; dotSuffix: boolean; hostGlobal: boolean };
+  /** Builds the engine for this core; the getters are available after boot. */
+  createWorkerEngine?: (
+    core: CoreContext,
+    getRuntime: () => WorkerPairingHostRuntime,
+    getProductId: () => ProductId,
+  ) => WorkerEngine;
 };
 
 /** One core's own collaborators, built when the core is dialed and handed on whole. */
@@ -136,8 +142,8 @@ type Params = {
 };
 
 type ConnectParams = {
-  /** What the product runs as. An app by default. */
-  executionKind?: ExecutableKind | undefined;
+  /** What the product runs as. An app by default; workers are claimed through the runtime. */
+  executionKind?: Exclude<ExecutableKind, 'Worker'> | undefined;
 };
 
 export type PageCore = ReturnType<typeof createPageCore>;
@@ -782,5 +788,9 @@ function readStale(coreId: symbol, booted: BootedCoreRuntime): Promise<PageCoreE
 }
 
 function servesProduct(core: Core, product: PageProduct): boolean {
-  return core.product.label === product.label && getAskedProductId(core.product) === getAskedProductId(product);
+  return (
+    core.product.label === product.label &&
+    getAskedProductId(core.product) === getAskedProductId(product) &&
+    core.product.createWorkerEngine === product.createWorkerEngine
+  );
 }

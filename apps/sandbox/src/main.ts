@@ -30,6 +30,7 @@ import { listenForArchiveFailures } from './archive/listenForArchiveFailures.js'
 import { offerReloadNotice } from './screens/offerReloadNotice.js';
 import { registerAppServiceWorker, type AppServiceWorker } from './archive/registerAppServiceWorker.js';
 import { storeArchiveInServiceWorker } from './archive/storeArchiveInServiceWorker.js';
+import { prepareArchive } from './boot/prepareArchive.js';
 
 listenForChunkFailures({
   target: window,
@@ -109,7 +110,7 @@ function configure(params: SandboxParams): void {
     blockSource = createBitswapBridge({
       window,
       parent: window.parent,
-      isHostOrigin,
+      isHostOrigin: origin => origin === params.parentOrigin,
     }).requestBlock;
   }
 }
@@ -140,6 +141,7 @@ runSandbox(
         readArchive,
         blockSource,
         decrypt: decryptIfNeeded,
+        prepareArchive: files => prepareArchive({ files, sandbox: input.params, showStatus: hostMessages.showStatus }),
         storeArchive: files =>
           storeArchiveInServiceWorker({ container: appWorker.container, files, pagePath: window.location.pathname }),
         prepareHtml: injectCheckerIfEnabled,

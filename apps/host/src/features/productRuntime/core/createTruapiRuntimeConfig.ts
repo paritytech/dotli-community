@@ -10,7 +10,7 @@ import { getOperatingSystem } from '../../../kit/getOperatingSystem.js';
  * The host config a product's core boots with, over the network's `stack`. Never throws. It names no product, since
  * the core parses the product id itself once it is up.
  */
-export function createTruapiRuntimeConfig(stack: BundledStack): WebWorkerHostConfig {
+export function createTruapiRuntimeConfig({ config, descriptor }: BundledStack): WebWorkerHostConfig {
   return {
     host: {
       name: 'Polkadot Web',
@@ -19,7 +19,7 @@ export function createTruapiRuntimeConfig(stack: BundledStack): WebWorkerHostCon
     platform: {
       type: getOperatingSystem(navigator.userAgent),
     },
-    stack,
+    stack: { config, descriptor },
     pairing: {
       deeplinkScheme: 'polkadotapp',
     },
